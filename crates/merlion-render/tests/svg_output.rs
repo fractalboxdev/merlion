@@ -69,6 +69,7 @@ fn node(id: &str, label: &str) -> Node {
         subgraph: None,
         span: Span::default(),
         reserve: Default::default(),
+        fixed_size: None,
     }
 }
 

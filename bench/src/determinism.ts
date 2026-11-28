@@ -9,7 +9,7 @@
  *
  * One corpus per diagram type on each side: `compat`, `compat-sequence`, `compat-state`,
  * `compat-gantt` and `compat-quadrant` are the mermaid sources; `sequence`, `state`, `gantt`
- * and `quadrant` are the core's own fixtures.
+ * and `quadrant` are the core's own fixtures, and `rings` holds flowcharts drawn as rings.
  */
 import { Command, FileSystem, Path } from "@effect/platform";
 import { Console, Effect, Schema } from "effect";
@@ -25,6 +25,7 @@ import {
   MERLION_WASM_DIR,
   QUADRANT_DIR,
   REPO_DIR,
+  RINGS_DIR,
   SEQUENCE_DIR,
   STATE_DIR,
 } from "./paths.ts";
@@ -43,6 +44,7 @@ export const CORPORA = {
   state: STATE_DIR,
   gantt: GANTT_DIR,
   quadrant: QUADRANT_DIR,
+  rings: RINGS_DIR,
 } as const;
 export const CORPUS_NAMES = Object.keys(CORPORA) as [Corpus, ...Corpus[]];
 export type Corpus = keyof typeof CORPORA;

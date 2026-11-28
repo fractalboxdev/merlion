@@ -60,6 +60,9 @@ pub struct Meta {
     /// `config.merlion.autoTone`: `Some(false)` turns the automatic tones off
     /// (specs/svg-output.md#automatic-tones).
     pub auto_tone: Option<bool>,
+    /// `config.merlion.rings`: `Some(false)` lays every cycle out in layers
+    /// (specs/layout.md#rings).
+    pub rings: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -279,6 +282,10 @@ pub struct Node {
     pub span: Span,
     /// Room the layout keeps beside the node on top of its shape.
     pub reserve: Reserve,
+    /// Outer `(w, h)` the layout gives the node in place of its measured shape: the
+    /// placeholder that stands for a ring (specs/layout.md#rings). `None` for every node
+    /// the parser makes.
+    pub fixed_size: Option<(f64, f64)>,
 }
 
 /// Room a node occupies beyond its shape, in px (specs/state.md#notes-2). The layout

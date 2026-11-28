@@ -2166,6 +2166,7 @@ impl P<'_, '_> {
                 subgraph: b.subgraph,
                 span: b.span,
                 reserve: Default::default(),
+                fixed_size: None,
             });
         }
         let resolve = |n: usize| -> Option<usize> {

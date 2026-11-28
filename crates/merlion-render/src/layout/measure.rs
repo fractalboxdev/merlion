@@ -691,6 +691,7 @@ mod tests {
             subgraph: None,
             span: Default::default(),
             reserve: Default::default(),
+            fixed_size: None,
         };
         assert_eq!(text_style(&chart, &node, 14.0).weight, Weight::Regular);
         node.classes.push(String::from("hot"));

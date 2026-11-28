@@ -1,6 +1,6 @@
 //! State-diagram lowering (specs/state.md#lowering): a `StateMachine` becomes the same
-//! graph a flowchart is, and [`layout_state`] runs [`crate::layout::layout_flowchart`]
-//! over it. None of the seven phases of specs/layout.md changes for a state machine,
+//! graph a flowchart is, and [`layout_state`] runs [`crate::layout::layout_graph`]
+//! over it, without rings (specs/layout.md#rings). None of the seven phases of specs/layout.md changes for a state machine,
 //! and this module adds none of its own.
 //!
 //! | Model | Lowered as |
@@ -272,6 +272,7 @@ pub fn lower(
             subgraph: cluster,
             span: state.span,
             reserve: Reserve::default(),
+            fixed_size: None,
         });
         if let Some(sub) = cluster.and_then(|c| l.graph.subgraphs.get_mut(c)) {
             sub.nodes.push(v);
@@ -697,7 +698,7 @@ pub fn layout_state(
         };
         reserve_notes(&mut lowering, &rep, &notes, dir);
     }
-    let mut graph = super::layout_flowchart(&lowering.graph, opts, fuel, diags)?;
+    let mut graph = super::layout_graph(&lowering.graph, opts, fuel, diags)?;
     let mut placed = place_notes(&graph, &lowering, &rep, &notes);
     fit_notes(&mut graph, &mut placed);
     Ok(StateLayout {

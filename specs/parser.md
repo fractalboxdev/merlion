@@ -33,13 +33,13 @@ Subgraph ids follow mermaid's resolution, which happens after the whole source i
 
 ## Front matter and directives
 
-- YAML front matter (`---` … `---`) accepts `title`, `config.flowchart.curve`, `config.layout`, `config.merlion.autoTone`, `accTitle`, `accDescr`.
+- YAML front matter (`---` … `---`) accepts `title`, `config.flowchart.curve`, `config.layout`, `config.merlion.autoTone`, `config.merlion.rings`, `accTitle`, `accDescr`.
 - Gantt also accepts top-level `displayMode` and `config.gantt` keys for display mode and axes ([gantt.md](gantt.md#directives-and-configuration)).
 - `config.quadrantChart` takes mermaid's quadrant chart keys, and the quadrant colours of `themeVariables` are read as fixed colours ([quadrant.md](quadrant.md#configuration)).
 - The front matter parser accepts a YAML subset: block mappings, plain and quoted scalars, and flow sequences. Anchors, aliases, tags, multi-document streams and duplicate keys are rejected with an `Error` (`E011 FrontMatterUnsupported`), which rules out alias-expansion attacks.
 - `%%{init: …}%%` accepts the same keys as JSON. The JSON parser rejects nesting deeper than 64 and strings longer than 4,096 bytes (`E012 DirectiveTooLarge`).
 - Every accepted key takes an enumerated or numeric value (`curve` is one of Mermaid's curve names, `layout` is `dagre`, `elk` or `merlion`, all laid out by Merlion's engine); a value outside its set is ignored with `W016`.
-- `merlion` holds Merlion's own keys. `merlion.autoTone` is `true` or `false` (a JSON boolean, or the YAML scalar `true` / `false`); `false` turns the automatic tones off for the diagram ([svg-output.md](svg-output.md#automatic-tones)), and `true` leaves the render option in charge. Any other `merlion.*` key, a non-boolean `autoTone` or a `merlion` value that is not a mapping gives `W016`.
+- `merlion` holds Merlion's own keys. `merlion.autoTone` is `true` or `false` (a JSON boolean, or the YAML scalar `true` / `false`); `false` turns the automatic tones off for the diagram ([svg-output.md](svg-output.md#automatic-tones)), and `true` leaves the render option in charge. `merlion.rings` takes the same values; `false` lays every flowchart cycle out in layers instead of drawing it as a ring ([layout.md](layout.md#rings)). Any other `merlion.*` key, a non-boolean `autoTone` or `rings`, or a `merlion` value that is not a mapping gives `W016`.
 - `theme`, `themeVariables` and `look` are accepted and ignored with `I011`, because themes are CSS ([svg-output.md](svg-output.md)). The quadrant colour keys of `themeVariables` are the exception: a quadrant chart reads them, and the `I011` for a `themeVariables` holding nothing else waits for the header, so only another diagram type reports it.
 - Unknown keys and values outside a key's set produce `W016` and are otherwise ignored.
 - Neither front matter nor `%%{init}%%` names a stylesheet; only the caller passes one ([integrations.md](integrations.md#cli)).

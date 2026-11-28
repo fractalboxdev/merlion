@@ -10,10 +10,11 @@
 //! - [`floor`], [`ceil`], [`round`], [`abs`], [`min`], [`max`], [`clamp`] are exact.
 //!
 //! - [`sin_cos_deg`] evaluates a Taylor series after reducing the angle to ±180°; it is
-//!   within 1e-15 of the exact value and serves `oklch()` hues only.
+//!   within 1e-15 of the exact value and serves `oklch()` hues and the slots and arcs of
+//!   rings (specs/layout.md#rings).
 //!
-//! The layout needs no trigonometry: every angle it uses is a multiple of 90° or comes
-//! from a vector that is normalised with [`hypot`].
+//! The layered engine needs no trigonometry: every angle it uses is a multiple of 90° or
+//! comes from a vector that is normalised with [`hypot`].
 
 /// Integer square root: the largest `r` with `r * r <= n` (bit-by-bit method, exact).
 fn isqrt_u128(n: u128) -> u128 {

@@ -1,0 +1,9 @@
+flowchart LR
+  subgraph left[Build loop]
+    a1[Write] --> a2[Test] --> a3[Release] --> a1
+  end
+  subgraph right[Learn loop]
+    b1[Measure] --> b2[Interview] --> b3[Analyse] --> b4[Decide] --> b1
+  end
+  a2 --> b4
+  b2 -.->|findings| a3

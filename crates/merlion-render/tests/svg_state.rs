@@ -102,6 +102,7 @@ fn node(id: &str, shape: Shape, text: &str) -> Node {
         subgraph: None,
         span: Span::default(),
         reserve: Default::default(),
+        fixed_size: None,
     }
 }
 

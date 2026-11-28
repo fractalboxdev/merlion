@@ -65,7 +65,7 @@ fn edge_wrap(o: &Opts, wrap: f64) -> f64 {
 /// Rounds of layer splitting (`TB`/`BT`) and of wrapping (`LR`/`RL`) per candidate.
 const MAX_FIT_ROUNDS: usize = 8;
 /// Label placement tries at most this many positions along an edge.
-const MAX_LABEL_SAMPLES: usize = 400;
+pub(super) const MAX_LABEL_SAMPLES: usize = 400;
 
 fn too_large_fuel(_: OutOfFuel) -> LayoutError {
     LayoutError::TooLarge { what: "fuel" }
@@ -203,7 +203,7 @@ fn remeasure(
         let Some(old) = m.node_label.get(v) else {
             continue;
         };
-        if !node.shape.draws_label() || !may_rewrap(o, old, wrap) {
+        if node.fixed_size.is_some() || !node.shape.draws_label() || !may_rewrap(o, old, wrap) {
             continue;
         }
         fuel.burn_optional(measure_cost(core::iter::once(node.label.as_str())))?;
@@ -252,12 +252,15 @@ fn measure_all(chart: &Flowchart, o: &Opts, wrap: f64, diags: &mut Diagnostics) 
     let mut size = Vec::with_capacity(chart.nodes.len());
     for node in &chart.nodes {
         let style = measure::text_style(chart, node, o.font_size);
-        let l = if node.shape.draws_label() {
+        let l = if node.fixed_size.is_none() && node.shape.draws_label() {
             clean_label(text::layout_node_label(&node.label, &style, wrap, diags))
         } else {
             LabelLayout::default()
         };
-        size.push(measure::node_size(node.shape, l.width, l.height));
+        size.push(
+            node.fixed_size
+                .unwrap_or_else(|| measure::node_size(node.shape, l.width, l.height)),
+        );
         node_label.push(l);
     }
     let base = TextStyle {
@@ -2207,19 +2210,23 @@ struct HintStats {
     survivors: usize,
 }
 
+pub(super) fn check_limits(chart: &Flowchart, opts: &RenderOptions) -> Result<(), LayoutError> {
+    if chart.nodes.len() > opts.limits.nodes {
+        return Err(LayoutError::TooLarge { what: "nodes" });
+    }
+    if chart.edges.len() > opts.limits.edges {
+        return Err(LayoutError::TooLarge { what: "edges" });
+    }
+    Ok(())
+}
+
 pub fn run(
     chart: &Flowchart,
     opts: &RenderOptions,
     fuel: &mut Fuel,
     diags: &mut Diagnostics,
 ) -> Result<Geometry, LayoutError> {
-    let lim = opts.limits;
-    if chart.nodes.len() > lim.nodes {
-        return Err(LayoutError::TooLarge { what: "nodes" });
-    }
-    if chart.edges.len() > lim.edges {
-        return Err(LayoutError::TooLarge { what: "edges" });
-    }
+    check_limits(chart, opts)?;
     let parsed = parse_hint(opts, fuel);
     match pack::components(chart) {
         Some(comps) => run_packed(chart, opts, parsed.as_ref(), &comps, fuel, diags),

@@ -4,7 +4,7 @@
  *   pnpm bench fetch
  *   pnpm bench run [--renderers merlion,mermaid-dagre,mermaid-elk] [--corpus compat] [--limit N] [--out-svgs] [--no-edits]
  *   pnpm bench report [--input results/<file>.json] [--out <file>.md]
- *   pnpm bench determinism [--corpus compat|compat-sequence|compat-state|compat-gantt|compat-quadrant|sequence|state|gantt|quadrant] [--font link|embed|system]
+ *   pnpm bench determinism [--corpus compat|compat-sequence|compat-state|compat-gantt|compat-quadrant|sequence|state|gantt|quadrant|rings] [--font link|embed|system]
  *   pnpm bench parity [--limit N] [--require-rsvg]
  *   pnpm bench sequence [--limit N] [--out-svgs]
  *   pnpm bench state [--limit N] [--out-svgs]

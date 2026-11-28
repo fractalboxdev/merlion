@@ -633,6 +633,7 @@ mod tests {
                 subgraph: *s,
                 span: Default::default(),
                 reserve: Default::default(),
+                fixed_size: None,
             });
         }
         Clusters::from_chart(&c)
