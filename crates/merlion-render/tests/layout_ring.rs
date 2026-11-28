@@ -6,9 +6,9 @@ mod support;
 
 use merlion_render::diag::Diagnostics;
 use merlion_render::fuel::Fuel;
-use merlion_render::geometry::Geometry;
-use merlion_render::layout::{layout_flowchart, LayoutError};
+use merlion_render::geometry::{chip_size, Geometry, Point};
 use merlion_render::layout::ring::{self, Ring};
+use merlion_render::layout::{layout_flowchart, LayoutError};
 use merlion_render::model::{Diagram, Flowchart, Shape};
 use merlion_render::options::{Direction, DirectionOption, RenderOptions};
 use merlion_render::parse::{parse, ParseOptions};
@@ -199,6 +199,69 @@ fn arcs_join_neighbours_and_bend_round_the_centre() {
     }
 }
 
+fn segment_enters_box(a: Point, b: Point, bounds: (f64, f64, f64, f64)) -> bool {
+    let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
+    for (start, delta, lo, hi) in [
+        (a.x, b.x - a.x, bounds.0 + 1e-6, bounds.2 - 1e-6),
+        (a.y, b.y - a.y, bounds.1 + 1e-6, bounds.3 - 1e-6),
+    ] {
+        if delta == 0.0 {
+            if start <= lo || start >= hi {
+                return false;
+            }
+        } else {
+            let (p, q) = ((lo - start) / delta, (hi - start) / delta);
+            enter = enter.max(p.min(q));
+            exit = exit.min(p.max(q));
+        }
+    }
+    enter < exit
+}
+
+fn assert_ring_clearance(c: &Flowchart, g: &Geometry) {
+    for ring in ring::find(c) {
+        for e in ring.edges {
+            for &v in &ring.members {
+                let bounds = node_box(g, v);
+                if v != c.edges[e].from && v != c.edges[e].to {
+                    assert!(
+                        g.edges[e]
+                            .points
+                            .windows(2)
+                            .all(|p| !segment_enters_box(p[0], p[1], bounds)),
+                        "arc {e} enters nonincident member {v}"
+                    );
+                }
+                if let Some(label) = &g.edges[e].label {
+                    let (w, h) = chip_size(&label.label);
+                    let node = &g.nodes[v];
+                    assert!(
+                        (label.x - node.x).abs() * 2.0 >= w + node.w
+                            || (label.y - node.y).abs() * 2.0 >= h + node.h,
+                        "arc {e}'s chip overlaps member {v}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tall_parsed_members_clear_nonincident_arcs_and_chips() {
+    let line = vec!["wide"; 15].join(" ");
+    let label = vec![line; 24].join("<br/>");
+    for edge_label in ["", "|inspect|"] {
+        let c = flowchart(&format!(
+            "flowchart LR\n subgraph cycle[Loop]\n a[\"{label}\"] -->{edge_label} b[x] -->{edge_label} c[x] -->{edge_label} a\n end\n"
+        ));
+        assert_eq!(c.nodes[0].label.len(), 1799);
+        let g = lay(&c, &RenderOptions::default());
+        assert!(g.nodes[0].h > 1000.0);
+        check(&c, &g);
+        assert_ring_clearance(&c, &g);
+    }
+}
+
 #[test]
 fn arc_labels_sit_on_their_arcs_clear_of_every_member() {
     let mut b = B::new();
@@ -209,6 +272,7 @@ fn arc_labels_sit_on_their_arcs_clear_of_every_member() {
     b.sub("pdca", "PDCA", None, &v);
     let g = run(&b.c);
     check(&b.c, &g);
+    assert_ring_clearance(&b.c, &g);
     for e in &g.edges {
         assert!(e.label.is_some());
     }

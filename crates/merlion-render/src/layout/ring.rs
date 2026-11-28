@@ -42,7 +42,7 @@ pub const MARGIN: f64 = 16.0;
 const MIN_RADIUS: f64 = 48.0;
 /// Radius growth per round while an arc is too short or a label chip overlaps a box.
 const GROW: f64 = 4.0;
-/// Rounds of growth before the radius is accepted as it is.
+/// Most rounds of growth before sizing rejects a ring that still has a collision.
 const MAX_GROW: usize = 256;
 /// Largest angle between two consecutive points of a drawn arc, in degrees.
 const ARC_STEP: f64 = 4.0;
@@ -250,6 +250,30 @@ impl Rect {
     }
 }
 
+/// Bounds of a clockwise circle arc, with angles in the slots' unwrapped range.
+fn arc_rect(r: f64, from: f64, to: f64) -> Rect {
+    let (ax, ay) = unit(from);
+    let (bx, by) = unit(to);
+    let (mut x0, mut x1) = (min(ax, bx) * r, max(ax, bx) * r);
+    let (mut y0, mut y1) = (min(ay, by) * r, max(ay, by) * r);
+    for quarter in -1..=4 {
+        let t = quarter as f64 * 90.0;
+        if t > from && t < to {
+            let (ux, uy) = unit(t);
+            x0 = min(x0, ux * r);
+            x1 = max(x1, ux * r);
+            y0 = min(y0, uy * r);
+            y1 = max(y1, uy * r);
+        }
+    }
+    Rect {
+        x: (x0 + x1) / 2.0,
+        y: (y0 + y1) / 2.0,
+        w: x1 - x0,
+        h: y1 - y0,
+    }
+}
+
 /// The angle in `[from, to]` where the circle of radius `r` leaves the region `inside`
 /// holds at `from` (or enters it, walking from `to` back toward `from`): sampled in
 /// half-degree steps, then bisected.
@@ -379,8 +403,20 @@ fn plan(sizes: &Sizes, fuel: &mut Fuel) -> Result<Plan, LayoutError> {
             .contains(x, y)
         }
     };
+    let mut fits = false;
     for _ in 0..MAX_GROW {
-        mandatory(fuel, arc_cost(n))?;
+        mandatory(fuel, arc_cost(n) + 2 * (n * n) as u64)?;
+        let boxes: Vec<Rect> = (0..n)
+            .map(|k| {
+                let (ux, uy) = unit(slot_angle(k, n, half));
+                Rect {
+                    x: ux * r,
+                    y: uy * r,
+                    w: bw,
+                    h: bh,
+                }
+            })
+            .collect();
         let mut ok = true;
         for k in 0..n {
             let (ta, tb) = (slot_angle(k, n, half), slot_angle(k + 1, n, half));
@@ -393,32 +429,39 @@ fn plan(sizes: &Sizes, fuel: &mut Fuel) -> Result<Plan, LayoutError> {
                 ok = false;
                 break;
             }
+            // Actual outlines clip a subset of the full slot-to-slot arc. Its box
+            // contains every drawn segment, even when endpoint sizes differ.
+            let arc = arc_rect(r, ta, tb);
+            if boxes
+                .iter()
+                .enumerate()
+                .any(|(j, b)| j != k && j != (k + 1) % n && arc.overlaps(b))
+            {
+                ok = false;
+                break;
+            }
             if cw > 0.0 {
-                let (mx, my) = unit((s + e) / 2.0);
-                let chip = Rect {
-                    x: mx * r,
-                    y: my * r,
-                    w: cw + 2.0 * LABEL_CLEAR,
-                    h: ch + 2.0 * LABEL_CLEAR,
-                };
-                let hits = |px: f64, py: f64| {
-                    chip.overlaps(&Rect {
-                        x: px,
-                        y: py,
-                        w: bw,
-                        h: bh,
-                    })
-                };
-                if hits(ax * r, ay * r) || hits(bx * r, by * r) {
+                // Actual arc endpoints lie in ta..s and e..tb. The chip's centre
+                // therefore lies on this interval, for every rotation and mirror.
+                let mut chip = arc_rect(r, (ta + e) / 2.0, (s + tb) / 2.0);
+                chip.w += cw + 2.0 * LABEL_CLEAR;
+                chip.h += ch + 2.0 * LABEL_CLEAR;
+                if boxes.iter().any(|b| chip.overlaps(b)) {
                     ok = false;
                     break;
                 }
             }
         }
         if ok {
+            fits = true;
             break;
         }
         r += GROW;
+    }
+    if !fits {
+        return Err(LayoutError::TooLarge {
+            what: "ring radius",
+        });
     }
     // The circle (arcs and their chips) and every slot's box bound the ring.
     let (mut x0, mut y0) = (-r - cw / 2.0, -r - ch / 2.0);
