@@ -7,7 +7,7 @@ mod support;
 use merlion_render::diag::Diagnostics;
 use merlion_render::fuel::Fuel;
 use merlion_render::geometry::Geometry;
-use merlion_render::layout::layout_flowchart;
+use merlion_render::layout::{layout_flowchart, LayoutError};
 use merlion_render::layout::ring::{self, Ring};
 use merlion_render::model::{Diagram, Flowchart, Shape};
 use merlion_render::options::{Direction, DirectionOption, RenderOptions};
@@ -368,6 +368,34 @@ fn state_diagrams_keep_their_cycles_in_layers() {
     .svg
     .expect("svg");
     assert!(svg.contains("data-merlion-back=\"true\""));
+}
+
+#[test]
+fn rings_respect_the_original_node_limit_before_measurement() {
+    let c = flowchart("flowchart LR\n a --> b --> c --> a\n");
+    let mut opts = RenderOptions::default();
+    opts.limits.nodes = 2;
+    let mut fuel = Fuel::new(opts.fuel);
+    let mut d = Diagnostics::new(false);
+    assert_eq!(
+        layout_flowchart(&c, &opts, &mut fuel, &mut d),
+        Err(LayoutError::TooLarge { what: "nodes" })
+    );
+    assert_eq!(fuel.used(), 0);
+}
+
+#[test]
+fn rings_respect_the_original_edge_limit_before_measurement() {
+    let c = flowchart("flowchart LR\n a --> b --> c --> a\n");
+    let mut opts = RenderOptions::default();
+    opts.limits.edges = 2;
+    let mut fuel = Fuel::new(opts.fuel);
+    let mut d = Diagnostics::new(false);
+    assert_eq!(
+        layout_flowchart(&c, &opts, &mut fuel, &mut d),
+        Err(LayoutError::TooLarge { what: "edges" })
+    );
+    assert_eq!(fuel.used(), 0);
 }
 
 #[test]

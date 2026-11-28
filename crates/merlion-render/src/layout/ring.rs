@@ -685,6 +685,7 @@ pub fn run(
     fuel: &mut Fuel,
     diags: &mut Diagnostics,
 ) -> Result<Geometry, LayoutError> {
+    pipeline::check_limits(chart, opts)?;
     let rings = find(chart);
     if rings.is_empty() {
         return pipeline::run(chart, opts, fuel, diags);

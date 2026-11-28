@@ -2210,19 +2210,23 @@ struct HintStats {
     survivors: usize,
 }
 
+pub(super) fn check_limits(chart: &Flowchart, opts: &RenderOptions) -> Result<(), LayoutError> {
+    if chart.nodes.len() > opts.limits.nodes {
+        return Err(LayoutError::TooLarge { what: "nodes" });
+    }
+    if chart.edges.len() > opts.limits.edges {
+        return Err(LayoutError::TooLarge { what: "edges" });
+    }
+    Ok(())
+}
+
 pub fn run(
     chart: &Flowchart,
     opts: &RenderOptions,
     fuel: &mut Fuel,
     diags: &mut Diagnostics,
 ) -> Result<Geometry, LayoutError> {
-    let lim = opts.limits;
-    if chart.nodes.len() > lim.nodes {
-        return Err(LayoutError::TooLarge { what: "nodes" });
-    }
-    if chart.edges.len() > lim.edges {
-        return Err(LayoutError::TooLarge { what: "edges" });
-    }
+    check_limits(chart, opts)?;
     let parsed = parse_hint(opts, fuel);
     match pack::components(chart) {
         Some(comps) => run_packed(chart, opts, parsed.as_ref(), &comps, fuel, diags),
