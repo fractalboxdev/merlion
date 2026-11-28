@@ -18,6 +18,8 @@ export const STATE_DIR = join(REPO_DIR, "crates", "merlion-render", "tests", "fi
 export const GANTT_DIR = join(REPO_DIR, "crates", "merlion-render", "tests", "fixtures", "gantt");
 /** The core's quadrant chart fixtures. */
 export const QUADRANT_DIR = join(REPO_DIR, "crates", "merlion-render", "tests", "fixtures", "quadrant");
+/** Flowcharts whose cycles are drawn as rings (specs/layout.md#rings). */
+export const RINGS_DIR = join(REPO_DIR, "crates", "merlion-render", "tests", "fixtures", "rings");
 export const RESULTS_DIR = join(BENCH_DIR, "results");
 export const MERLION_BIN = join(REPO_DIR, "target", "release", "merlion");
 export const MERLION_WASM_DIR = join(REPO_DIR, "packages", "merlion-wasm");

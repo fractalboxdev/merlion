@@ -15,5 +15,6 @@
 | [0011](0011-continuous-container-fit.md) | Automatic orientation preserves continuous flow before wrapping | Proposed |
 | [0012](0012-chart-spec.md) | Charts from a JSON spec rendered by the core, not new Mermaid syntax | Proposed |
 | [0013](0013-quadrant-theme-variables.md) | Quadrant chart theme variables are fixed source colours | Proposed |
+| [0014](0014-rings.md) | Single-cycle subgraphs and components are drawn as rings | Proposed |
 
 A superseding decision is a new ADR; the old one keeps its text and changes status to `Superseded by <link>`.

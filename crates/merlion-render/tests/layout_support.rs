@@ -43,6 +43,7 @@ impl B {
             subgraph: None,
             span: Default::default(),
             reserve: Default::default(),
+            fixed_size: None,
         });
         self.c.nodes.len() - 1
     }

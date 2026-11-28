@@ -1,0 +1,15 @@
+flowchart LR
+  subgraph supply["Supply flywheel"]
+    s1["**1 Recruit sellers**<br/>sellers onboarded"] --> s2["**2 More listings**<br/>listings per seller"]
+    s2 --> s3["**3 Wider selection**<br/>categories covered"] --> s4["**4 Lower prices**<br/>median price change"]
+    s4 --> s5["**5 Faster delivery**<br/>days to doorstep"] --> s6["**6 Seller revenue**<br/>revenue per seller"] --> s1
+  end
+  subgraph demand["Demand flywheel"]
+    d1["**1 New buyers**<br/>signups by source"] --> d2["**2 First order**<br/>converted in 7 days"]
+    d2 --> d3["**3 Repeat orders**<br/>orders per buyer"] --> d4["**4 Reviews**<br/>reviews per order"]
+    d4 --> d5["**5 Referrals**<br/>invites accepted"] --> d6["**6 Retention**<br/>active after 90 days"] --> d1
+  end
+  catalog[("**Shared catalog**<br/>listings and reviews")]
+  s5 -->|listings| catalog
+  catalog -->|search results| d1
+  d5 -.->|price feedback| s4

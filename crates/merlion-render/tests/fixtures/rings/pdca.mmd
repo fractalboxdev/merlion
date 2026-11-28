@@ -1,0 +1,6 @@
+flowchart TB
+  customer[Customer request] --> plan
+  subgraph cycle[PDCA]
+    plan[Plan] -->|ship| do[Do] -->|observe| check[Check] -->|decide| act[Act] -->|repeat| plan
+  end
+  act --> report[Quarterly report]

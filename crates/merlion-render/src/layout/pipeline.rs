@@ -203,7 +203,7 @@ fn remeasure(
         let Some(old) = m.node_label.get(v) else {
             continue;
         };
-        if !node.shape.draws_label() || !may_rewrap(o, old, wrap) {
+        if node.fixed_size.is_some() || !node.shape.draws_label() || !may_rewrap(o, old, wrap) {
             continue;
         }
         fuel.burn_optional(measure_cost(core::iter::once(node.label.as_str())))?;
@@ -252,12 +252,15 @@ fn measure_all(chart: &Flowchart, o: &Opts, wrap: f64, diags: &mut Diagnostics) 
     let mut size = Vec::with_capacity(chart.nodes.len());
     for node in &chart.nodes {
         let style = measure::text_style(chart, node, o.font_size);
-        let l = if node.shape.draws_label() {
+        let l = if node.fixed_size.is_none() && node.shape.draws_label() {
             clean_label(text::layout_node_label(&node.label, &style, wrap, diags))
         } else {
             LabelLayout::default()
         };
-        size.push(measure::node_size(node.shape, l.width, l.height));
+        size.push(
+            node.fixed_size
+                .unwrap_or_else(|| measure::node_size(node.shape, l.width, l.height)),
+        );
         node_label.push(l);
     }
     let base = TextStyle {

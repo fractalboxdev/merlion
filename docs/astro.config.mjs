@@ -52,6 +52,7 @@ export default defineConfig({
             "guides/gantt-diagrams",
             "guides/quadrant-charts",
             "guides/charts",
+            "guides/rings",
             "guides/stable-layout",
             "guides/viewer",
             "guides/diagnostics",

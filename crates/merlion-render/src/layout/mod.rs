@@ -12,6 +12,7 @@
 //! | 6. Edge routing | [`route`] |
 //! | 7. Clusters | [`lgraph`], [`coords`], [`pipeline`] |
 //! | Stable layout | [`hint`], [`order`] |
+//! | Rings | [`ring`] |
 //!
 //! Sequence diagrams have a fixed geometry and run none of these phases: [`sequence`]
 //! (specs/sequence.md#layout). State diagrams run all of them: [`state`] lowers a state
@@ -30,6 +31,7 @@ mod order;
 mod pack;
 mod pipeline;
 pub mod quadrant;
+pub mod ring;
 mod route;
 pub mod sequence;
 pub mod state;
@@ -52,9 +54,21 @@ pub enum LayoutError {
     TooLarge { what: &'static str },
 }
 
-/// Measures labels (via `crate::text::layout_label`), lays out and routes the flowchart.
-/// Hint problems are `I020`/`I021`/`I022` diagnostics, never errors.
+/// Measures labels (via `crate::text::layout_label`), lays out and routes the flowchart,
+/// drawing its rings as rings ([`ring`]). Hint problems are `I020`/`I021`/`I022`
+/// diagnostics, never errors.
 pub fn layout_flowchart(
+    chart: &Flowchart,
+    opts: &RenderOptions,
+    fuel: &mut Fuel,
+    diags: &mut Diagnostics,
+) -> Result<Geometry, LayoutError> {
+    ring::run(chart, opts, fuel, diags)
+}
+
+/// [`layout_flowchart`] without rings: every cycle is laid out in layers. A lowered
+/// state machine takes this path (specs/state.md#lowering).
+pub fn layout_graph(
     chart: &Flowchart,
     opts: &RenderOptions,
     fuel: &mut Fuel,

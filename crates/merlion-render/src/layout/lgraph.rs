@@ -514,6 +514,7 @@ mod tests {
                 subgraph: *s,
                 span: Default::default(),
                 reserve: Default::default(),
+                fixed_size: None,
             });
         }
         c

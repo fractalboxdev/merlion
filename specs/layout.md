@@ -1,6 +1,6 @@
 # Layout
 
-Graph-shaped diagrams (flowchart, state, class, ER) use one layered layout engine. A state machine reaches it by lowering to the same graph a flowchart is, so it runs every phase below with no step of its own ([state.md](state.md#lowering)). The engine follows the Sugiyama framework with three additions: it fits the container, it keeps nodes stable across edits, and it layers flowcharts by control flow. The origin of the implementation is decided in [ADR-0004](adr/0004-layout-implementation.md). The algorithms are taken from the published literature cited below, never from code under an incompatible licence ([licensing.md](licensing.md)).
+Graph-shaped diagrams (flowchart, state, class, ER) use one layered layout engine. A state machine reaches it by lowering to the same graph a flowchart is, so it runs every phase below with no step of its own ([state.md](state.md#lowering)). The engine follows the Sugiyama framework with three additions: it fits the container, it keeps nodes stable across edits, and it layers flowcharts by control flow. A flowchart cycle that is the whole of a subgraph or of a connected component is drawn as a ring, and the engine lays out the rest around it ([Rings](#rings)). The origin of the implementation is decided in [ADR-0004](adr/0004-layout-implementation.md). The algorithms are taken from the published literature cited below, never from code under an incompatible licence ([licensing.md](licensing.md)).
 
 ## Options
 
@@ -84,6 +84,33 @@ After unwrapped routing, adjacent-layer label chips that still collide form a gr
 
 Clusters are laid out as compound nodes: each cluster's members occupy a contiguous span in every layer they touch, and the cluster box encloses them with 12 px padding plus the title height. An edge that crosses a cluster boundary enters or leaves through a port on the boundary. The title sits in the band at the top of the box, centred unless an edge route crosses its text or a fixed label chip covers it; it then moves along the band, within the padding, to the nearest position that leaves every crossing route room for its label chip, else to the nearest position clear of the routes themselves, else it stays centred. Edge-label chips treat titles as obstacles, like nodes.
 
+## Rings
+
+Laid out in layers, a cycle becomes a chain with one edge running back from its last node to its first. A flowchart draws two kinds of cycle as a ring instead: the members sit on a circle in cycle order and every cycle edge is an arc of that circle. The rationale is [ADR-0014](adr/0014-rings.md); the module is `layout/ring.rs`.
+
+### Which cycles are rings
+
+- A subgraph is a ring when it has no nested subgraph, has no `direction` statement of its own, holds 3 to 16 member nodes, and the edges among its members are exactly one directed cycle through all of them. A `~~~` edge, a self-loop, a chord or a second edge between two members disqualifies it.
+- A connected component whose nodes are all outside every subgraph is a ring under the same rule.
+- `config.merlion.rings: false` ([parser.md](parser.md#front-matter-and-directives)) lays every cycle out in layers. A `direction` statement inside a subgraph keeps that subgraph in layers.
+- A state diagram never forms a ring: its lowering runs the layered engine alone ([state.md](state.md#lowering)).
+- Ring membership depends on the graph alone, so a ring changes positions only; nodes, edges, labels and clusters match mermaid's as [parser.md](parser.md) requires.
+
+### Geometry
+
+- **Order.** Members follow the cycle from the subgraph's first declared member (for a component, the first declared node). Member `i` takes slot `(rot + i) mod n`, or `(rot − i) mod n` when mirrored.
+- **Slots.** Slot `k` of `n` sits at angle `−90° + (k + φ) · 360° / n`, clockwise from the positive x axis (screen y points down), on a circle of radius `r`; `φ` is `0` (a slot at the top) or `½`. Every slot is checked as the largest member box, so every rotation and mirror image keeps the clearances below.
+- **Radius.** `r` is the least radius of at least 48 px at which every pair of slot boxes is 32 px apart along x or along y; `φ` is the phase giving the smaller `r`, `0` on a tie. `r` then grows by 4 px, at most 256 times, until each arc's drawn part is at least 28 px long and each arc label chip, with 4 px clearance, overlaps no slot box.
+- **Arcs.** A cycle edge follows the circle from the point where it leaves its source's outline to the point where it meets its target's, the short way round, as a polyline with a point at least every 4°. Its label chip is centred on the arc's midpoint.
+- **Region.** The ring's region is the box around every slot box and the circle (widened by half the largest arc chip), plus a 16 px margin on each side and, for a subgraph, the title's height above. The engine lays out the chart with each ring replaced by one rectangular node of the region's size, placed in the ring's subgraph and carrying its first member's id. A ring's subgraph keeps its title out of the engine's title band, so its cluster box is the region plus the 12 px padding; the title is centred in the region's top band and moves along it off any route or label chip, as in [7. Clusters](#7-clusters-subgraphs).
+- **Turn.** After layout, each ring takes the rotation (`n` choices) and mirror image (2 choices) with the least sum of squared distances from each member to the nodes its other edges reach. In a first round, a partner in another ring counts at that ring's centre; in a second round, at its slot from the first round. Ties keep clockwise order with the first member in slot 0.
+
+### Edges that meet a ring
+
+- An edge between a ring member and a node outside its ring runs straight between the two outlines when the segment is at least 28 px long, passes no other node box within 6 px, crosses no arc, no title of a subgraph that is not a ring, no cluster box holding neither end, and no placed label chip. Its label chip then sits at the first of 0.5, 0.4, 0.6, 0.3, 0.7, 0.2 and 0.8 along the segment where it overlaps no node, title, chip or arc and lies wholly inside or wholly outside every cluster box. Without such a position the edge does not run straight.
+- An edge that does not run straight keeps the engine's route and label up to the region's boundary. It continues straight to the member when that continuation passes the same test; otherwise it turns at the boundary, follows the margin 8 px outside the ring's box the shorter way round to where the line from the ring's centre through the member meets it, and turns in to the member's outline.
+- **Fuel.** Sizing a ring draws `2n²` units plus `2n · (⌊720 / n⌋ + 41)` per round of growth, and drawing its arcs that much once more; these are mandatory. Each edge that meets a ring draws three units per obstacle as optional fuel before the tests above; without it, the engine's route ends with a straight segment from the region's boundary to the member's outline.
+
 ## Stable layout
 
 Formulated as the Constrained Incremental Graph Drawing Problem (C-IGDP; Charytitsch and Nascimento, 2026).
@@ -95,6 +122,7 @@ Formulated as the Constrained Incremental Graph Drawing Problem (C-IGDP; Charyti
 - **Procedure.** Phase 3 runs with the survivors' order fixed and only the new nodes free, then lets survivors move within the `stability` limit if that lowers crossings.
 - **Unchanged source.** When every node survives and the fresh phase 3 already places each at its hinted position, the fresh layout is kept whole. The hint carries real-node order only, so re-ordering under it could still move dummy nodes; keeping the fresh layout makes a render hinted with its own previous SVG byte-identical to that SVG.
 - **Fallback.** When fewer than 50% of the nodes survive, the hint is discarded (per component when components are packed, with `I020`/`I021` reporting the totals once) and the result is a fresh layout plus `I020 LayoutHintDiscarded`. When some but not all nodes survive, the render adds `I021 LayoutHintPartial` with the count of nodes treated as new.
+- **Rings.** A ring appears in the hint as its first member, in the layer and position its node took ([Rings](#rings)); its other members are not in the hint. The cycle order and the turn place them.
 - **Measure.** The benchmark reports the mean displacement of surviving nodes after a one-line edit ([benchmark.md](benchmark.md)).
 
 ## Fixed-geometry diagram types

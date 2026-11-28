@@ -158,7 +158,7 @@ Limits are fields of `options::Limits`: `nodes` bounds states, `edges` bounds tr
 
 ## Lowering
 
-`layout::state::lower` turns a `StateMachine` into a `model::Flowchart` plus the maps back to the model, and `layout::state::layout_state` runs `layout::layout_flowchart` over it. The lowered graph is the input format the layered engine already takes; nothing in [layout.md](layout.md) changes for it.
+`layout::state::lower` turns a `StateMachine` into a `model::Flowchart` plus the maps back to the model, and `layout::state::layout_state` runs `layout::layout_graph` over it: the layered engine without [rings](layout.md#rings), so a state cycle keeps its back edge. The lowered graph is the input format the layered engine already takes; nothing in [layout.md](layout.md) changes for it.
 
 | Model | Lowered as |
 |---|---|

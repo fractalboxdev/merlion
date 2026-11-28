@@ -8,7 +8,8 @@
 //! | `W016` | Warning | Unknown key, or a value outside the key's set, ignored |
 //! | `I011` | Info | `theme`, `themeVariables` or `look` ignored: themes are CSS |
 //!
-//! Merlion's own keys live under `merlion`: `merlion.autoTone` (`true` | `false`).
+//! Merlion's own keys live under `merlion`: `merlion.autoTone` and `merlion.rings`
+//! (`true` | `false`).
 //! `quadrantChart` and the quadrant colours of `themeVariables` configure quadrant
 //! charts (specs/quadrant.md#configuration).
 
@@ -144,9 +145,14 @@ pub fn apply_config(entries: &[Entry], idx: &LineIndex, meta: &mut Meta, diags: 
             "merlion" => match &e.value {
                 Value::Map(m) => {
                     for inner in m {
-                        if inner.key == "autoTone" {
+                        if inner.key == "autoTone" || inner.key == "rings" {
+                            let slot = if inner.key == "autoTone" {
+                                &mut meta.auto_tone
+                            } else {
+                                &mut meta.rings
+                            };
                             match bool_value(&inner.value) {
-                                Some(v) => meta.auto_tone = Some(v),
+                                Some(v) => *slot = Some(v),
                                 None => bad_value(inner, idx, diags, "`true` or `false`"),
                             }
                         } else {
@@ -462,6 +468,32 @@ mod tests {
         assert_eq!(codes(&d), alloc::vec![("W016", Severity::Warning); 3]);
         assert!(d.items[1].message.contains("`merlion.palette`"));
         assert_eq!(meta, Meta::default());
+    }
+
+    #[test]
+    fn merlion_rings_key() {
+        let idx = LineIndex::new("x");
+        for (v, want) in [
+            (Value::Bool(false), Some(false)),
+            (s("false"), Some(false)),
+            (Value::Bool(true), Some(true)),
+        ] {
+            let mut meta = Meta::default();
+            let mut d = Diagnostics::new(false);
+            let cfg = alloc::vec![entry("merlion", Value::Map(alloc::vec![entry("rings", v)]))];
+            apply_config(&cfg, &idx, &mut meta, &mut d);
+            assert!(d.items.is_empty(), "{:?}", d.items);
+            assert_eq!(meta.rings, want);
+        }
+        let mut meta = Meta::default();
+        let mut d = Diagnostics::new(false);
+        let cfg = alloc::vec![entry(
+            "merlion",
+            Value::Map(alloc::vec![entry("rings", s("off"))])
+        )];
+        apply_config(&cfg, &idx, &mut meta, &mut d);
+        assert_eq!(codes(&d), alloc::vec![("W016", Severity::Warning)]);
+        assert_eq!(meta.rings, None);
     }
 
     #[test]

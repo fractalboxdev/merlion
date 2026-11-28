@@ -1,0 +1,8 @@
+flowchart LR
+  subgraph company[Company]
+    subgraph wheel[Growth loop]
+      traffic((Traffic)) --> signup{Signs up?} --> revenue[(Revenue)] --> invest([Investment]) --> product[/Product/] --> traffic
+    end
+    board[Board]
+  end
+  board --> revenue
