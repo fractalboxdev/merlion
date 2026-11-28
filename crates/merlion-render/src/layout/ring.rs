@@ -17,7 +17,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::diag::Diagnostics;
-use crate::fuel::Fuel;
+use crate::fuel::{Fuel, OutOfFuel};
 use crate::geometry::{chip_size, EdgeGeom, EdgeLabelGeom, Geometry, NodeGeom, Point};
 use crate::math::{abs, clamp, hypot, max, min, sin_cos_deg};
 use crate::model::{Flowchart, Node, Reserve, Shape, Stroke};
@@ -1015,40 +1015,22 @@ fn expand(
             c.x + c.w - pipeline::CLUSTER_PAD - t.width / 2.0,
         );
         let segments: u64 = edges.iter().map(|g| g.points.len() as u64 + 1).sum();
-        let mut clear = |x: f64| {
-            if fuel.burn_optional(segments).is_err() {
-                return false;
-            }
+        let clear = |x: f64| {
+            fuel.burn_optional(segments)?;
             let r = Rect {
                 x,
                 y: c.label_y,
                 w: t.width + 2.0 * LABEL_CLEAR,
                 h: t.height,
             };
-            edges.iter().all(|g| {
+            Ok(edges.iter().all(|g| {
                 g.points
                     .windows(2)
                     .all(|w| !segment_hits_rect(w[0], w[1], &r))
                     && g.label.as_ref().is_none_or(|l| !chip_rect(l).overlaps(&r))
-            })
+            }))
         };
-        let centre = c.label_x;
-        let mut best = centre;
-        if !clear(centre) {
-            let mut k = 1.0;
-            while centre - k * TITLE_STEP >= lo || centre + k * TITLE_STEP <= hi {
-                let (l, r) = (centre - k * TITLE_STEP, centre + k * TITLE_STEP);
-                if l >= lo && clear(l) {
-                    best = l;
-                    break;
-                }
-                if r <= hi && clear(r) {
-                    best = r;
-                    break;
-                }
-                k += 1.0;
-            }
-        }
+        let best = title_x(c.label_x, lo, hi, clear);
         if let Some(c) = clusters.get_mut(s) {
             c.label_x = best;
         }
@@ -1371,6 +1353,39 @@ fn toward(points: &mut Vec<Point>, node: &NodeGeom, shape: Shape) {
 /// Step of a ring title's move along its band, in px.
 const TITLE_STEP: f64 = 4.0;
 
+/// Nearest sampled position clear of routes and chips. The band has at most the
+/// layered engine's number of candidates per side; fuel exhaustion keeps the centre.
+fn title_x(
+    centre: f64,
+    lo: f64,
+    hi: f64,
+    mut clear: impl FnMut(f64) -> Result<bool, OutOfFuel>,
+) -> f64 {
+    match clear(centre) {
+        Ok(false) => {}
+        Ok(true) | Err(_) => return centre,
+    }
+    let span = max(hi - lo, 0.0) / 2.0;
+    let step = max(TITLE_STEP, span / pipeline::MAX_LABEL_SAMPLES as f64);
+    for k in 1..=pipeline::MAX_LABEL_SAMPLES {
+        let off = step * k as f64;
+        if off > span {
+            break;
+        }
+        for x in [centre - off, centre + off] {
+            if x < lo || x > hi {
+                continue;
+            }
+            match clear(x) {
+                Ok(true) => return x,
+                Ok(false) => {}
+                Err(_) => return centre,
+            }
+        }
+    }
+    centre
+}
+
 /// Where a route ending at `at` after `prev` meets `node` when carried straight on.
 fn continuation(at: Point, prev: Point, node: &NodeGeom, shape: Shape) -> Option<Point> {
     let inside = |x: f64, y: f64| measure::inside(shape, node.w, node.h, x - node.x, y - node.y);
@@ -1505,4 +1520,50 @@ fn round_channel(q: Point, p: Point, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<
     };
     passed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(core::cmp::Ordering::Equal));
     passed.into_iter().map(|(_, c)| c).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_search_stops_at_the_first_failed_optional_burn() {
+        let mut fuel = Fuel::new(7);
+        fuel.set_reserve(3);
+        let mut attempts = 0;
+        let x = title_x(0.0, -1e12, 1e12, |_| {
+            attempts += 1;
+            fuel.burn_optional(2)?;
+            Ok(false)
+        });
+        assert_eq!(x, 0.0);
+        assert_eq!(attempts, 3);
+        assert_eq!(fuel.used(), 4);
+    }
+
+    #[test]
+    fn title_search_bounds_candidates_even_with_a_wide_band_and_full_fuel() {
+        let mut fuel = Fuel::new(10_000);
+        let mut tried = Vec::new();
+        let x = title_x(0.0, -1e12, 1e12, |x| {
+            tried.push(x);
+            fuel.burn_optional(1)?;
+            Ok(false)
+        });
+        assert_eq!(x, 0.0);
+        assert_eq!(tried.len(), 801);
+        assert_eq!(fuel.used(), tried.len() as u64);
+        assert!(tried.contains(&-1e12) && tried.contains(&1e12));
+    }
+
+    #[test]
+    fn title_search_keeps_the_nearest_clear_position() {
+        let mut fuel = Fuel::new(10);
+        let x = title_x(0.0, -100.0, 100.0, |x| {
+            fuel.burn_optional(1)?;
+            Ok(x <= -4.0)
+        });
+        assert_eq!(x, -4.0);
+        assert_eq!(fuel.used(), 2);
+    }
 }

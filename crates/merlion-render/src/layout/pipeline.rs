@@ -65,7 +65,7 @@ fn edge_wrap(o: &Opts, wrap: f64) -> f64 {
 /// Rounds of layer splitting (`TB`/`BT`) and of wrapping (`LR`/`RL`) per candidate.
 const MAX_FIT_ROUNDS: usize = 8;
 /// Label placement tries at most this many positions along an edge.
-const MAX_LABEL_SAMPLES: usize = 400;
+pub(super) const MAX_LABEL_SAMPLES: usize = 400;
 
 fn too_large_fuel(_: OutOfFuel) -> LayoutError {
     LayoutError::TooLarge { what: "fuel" }
