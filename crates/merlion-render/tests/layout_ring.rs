@@ -279,6 +279,37 @@ fn arc_labels_sit_on_their_arcs_clear_of_every_member() {
 }
 
 #[test]
+fn long_arc_label_chips_clear_each_other() {
+    for n in 3..=16 {
+        for repeats in [8, 32] {
+            let mut b = B::new();
+            let ids: Vec<String> = (0..n).map(|i| format!("n{i}")).collect();
+            let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+            let v = b.nodes(&refs);
+            let label = "repeat ".repeat(repeats);
+            for i in 0..n {
+                b.edge_l(v[i], v[(i + 1) % n], &label);
+            }
+            b.sub("cycle", "Loop", None, &v);
+            let g = lay(&b.c, &RenderOptions::default());
+            check(&b.c, &g);
+            assert_ring_clearance(&b.c, &g);
+            let chips: Vec<_> = g.edges.iter().map(|e| e.label.as_ref().unwrap()).collect();
+            for (i, a) in chips.iter().enumerate() {
+                let (aw, ah) = chip_size(&a.label);
+                for (j, b) in chips.iter().enumerate().skip(i + 1) {
+                    let (bw, bh) = chip_size(&b.label);
+                    assert!(
+                        (a.x - b.x).abs() * 2.0 >= aw + bw || (a.y - b.y).abs() * 2.0 >= ah + bh,
+                        "n={n}, repeats={repeats}: chips {i} and {j} overlap"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn every_direction_draws_the_same_ring_inside_its_cluster() {
     for dir in [Direction::TB, Direction::BT, Direction::LR, Direction::RL] {
         let mut b = B::new().dir(dir);

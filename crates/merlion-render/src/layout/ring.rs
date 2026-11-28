@@ -405,7 +405,7 @@ fn plan(sizes: &Sizes, fuel: &mut Fuel) -> Result<Plan, LayoutError> {
     };
     let mut fits = false;
     for _ in 0..MAX_GROW {
-        mandatory(fuel, arc_cost(n) + 2 * (n * n) as u64)?;
+        mandatory(fuel, arc_cost(n) + 3 * (n * n) as u64)?;
         let boxes: Vec<Rect> = (0..n)
             .map(|k| {
                 let (ux, uy) = unit(slot_angle(k, n, half));
@@ -417,6 +417,7 @@ fn plan(sizes: &Sizes, fuel: &mut Fuel) -> Result<Plan, LayoutError> {
                 }
             })
             .collect();
+        let mut chips: Vec<Rect> = Vec::with_capacity(n);
         let mut ok = true;
         for k in 0..n {
             let (ta, tb) = (slot_angle(k, n, half), slot_angle(k + 1, n, half));
@@ -446,10 +447,13 @@ fn plan(sizes: &Sizes, fuel: &mut Fuel) -> Result<Plan, LayoutError> {
                 let mut chip = arc_rect(r, (ta + e) / 2.0, (s + tb) / 2.0);
                 chip.w += cw + 2.0 * LABEL_CLEAR;
                 chip.h += ch + 2.0 * LABEL_CLEAR;
-                if boxes.iter().any(|b| chip.overlaps(b)) {
+                if boxes.iter().any(|b| chip.overlaps(b))
+                    || chips.iter().any(|other| chip.overlaps(other))
+                {
                     ok = false;
                     break;
                 }
+                chips.push(chip);
             }
         }
         if ok {
