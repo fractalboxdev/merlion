@@ -891,6 +891,45 @@ fn stacks_sum_exactly_in_series_order() {
     assert!((bottom - at(-3.0)).abs() < 1e-9 && bottom < plot.y + plot.h);
 }
 
+#[test]
+fn stack_diagnostics_include_errors_from_later_marks() {
+    let src = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear"},
+        "data":[{"a":"x","s1":"A","s2":"A","v":1e308},{"a":"x","s1":"A","s2":"B","v":1e308}],
+        "marks":[{"type":"bar","x":"a","y":"v","series":"s1","stack":true},
+                 {"type":"bar","x":"a","y":"v","series":"s2","stack":true}]}"#;
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|d| d.code == "E022"));
+    assert!(errors
+        .iter()
+        .any(|d| d.message.contains("already has a value") && d.message.contains("`/marks/0`")));
+    assert!(errors.iter().any(|d| d.message.starts_with("`/marks/1`")
+        && d.message.contains("sums past the binary64 range")));
+}
+
+#[test]
+fn stack_diagnostics_include_non_stacked_domain_errors() {
+    let src = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear","domain":[0,5]},
+        "data":[{"a":"x","s":"A","v":1},{"a":"x","s":"A","v":2}],
+        "marks":[{"type":"bar","x":"a","y":"v","series":"s","stack":true},
+                 {"type":"rule","y":{"value":7}}]}"#;
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|d| d.code == "E022"));
+    assert!(errors
+        .iter()
+        .any(|d| d.message.contains("already has a value")));
+    assert!(errors
+        .iter()
+        .any(|d| d.message == "`/marks/1`: 7 lies outside `/y/domain`"));
+}
+
 /// Each invalid fixture fails with its code and JSON path, and draws nothing.
 #[test]
 fn stacking_errors_name_their_json_path() {

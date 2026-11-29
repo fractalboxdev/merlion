@@ -212,10 +212,12 @@ pub fn iso_time(s: &str) -> Option<i64> {
 struct Ctx<'a> {
     positions: json::Positions<'a>,
     diags: &'a mut Diagnostics,
+    errors: usize,
 }
 
 impl Ctx<'_> {
     fn error(&mut self, code: &'static str, start: usize, end: usize, message: String) {
+        self.errors += 1;
         self.diags.emit_lazy(Severity::Error, code, || {
             (self.positions.span(start, end), message)
         });
@@ -507,6 +509,7 @@ fn resolve_values(
     let mut cx = Ctx {
         positions: json::Positions::new(src),
         diags,
+        errors: 0,
     };
     if spec.x.scale == spec.y.scale && spec.x.scale != ScaleType::Linear {
         cx.error(
@@ -907,9 +910,6 @@ fn resolve_values(
             stack(&mut cx, spec, mi, m, &series, dom, budget);
         }
     }
-    if cx.diags.has_errors() {
-        return None;
-    }
     // An authored domain is a promise about every value: a value outside it would draw
     // past the plot edge or be clipped, and a clipped bar misstates its value.
     for (axis_name, dom, on_x) in [("x", x_domain, true), ("y", y_domain, false)] {
@@ -983,6 +983,7 @@ fn stack(
     budget: &mut TextBudget,
 ) {
     use super::decimal::Dec;
+    let errors_before = cx.errors;
     let horizontal = m.horizontal;
     let area = m.kind == MarkType::Area;
     let with_total = spec.marks.get(mi).is_some_and(|s| s.total);
@@ -1085,7 +1086,7 @@ fn stack(
             ),
         );
     }
-    if cx.diags.has_errors() {
+    if cx.errors != errors_before {
         return;
     }
 
