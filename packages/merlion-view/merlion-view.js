@@ -200,13 +200,17 @@ export class MerlionView extends Base {
   }
 
   // Re-run the extensions against the current SVG; `interactive="off"` runs none. A Merlion
-  // SVG loads the interaction module on first sight (specs/viewer.md#interaction).
+  // SVG loads its interaction module on first sight (specs/viewer.md#interaction).
   #hook() {
     for (const off of this.#offs) off?.();
     this.tip(null);
     const svg = this.isConnected && this.getAttribute("interactive") !== "off" ? this.#svg : null;
     this.#offs = svg ? exts.map((f) => f(this, svg)) : [];
-    if (svg?.classList.contains("merlion") && !exts.length) import("./interact.js").catch(() => {});
+    // A chart loads the chart module, any other Merlion SVG the diagram module, each only while
+    // no registered extension covers it: one marked `chart` covers charts, any other diagrams.
+    const chart = svg?.classList.contains("merlion-chart");
+    if (svg?.classList.contains("merlion") && !exts.some((f) => !f.chart === !chart))
+      (chart ? import("./interact-chart.js") : import("./interact.js")).catch(() => {});
   }
 
   /** Current view { s, x, y }. */
@@ -262,7 +266,9 @@ export class MerlionView extends Base {
     // Side placement also caps height so long explanations remain scrollable.
     s.maxHeight = `${b.height}px`;
     s.maxWidth = `${Math.min(320, b.width * 0.9)}px`;
-    const q = place(el.getBoundingClientRect(), b, p.offsetWidth, p.offsetHeight);
+    // Whole pixels rounded up: a cap at the rounded-down offset width wraps the last word.
+    const r = p.getBoundingClientRect();
+    const q = place(el.getBoundingClientRect(), b, Math.ceil(r.width), Math.ceil(r.height));
     s.visibility = q ? "" : "hidden";
     if (!q) return;
     s.left = `${q.x}px`;

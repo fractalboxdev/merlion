@@ -109,3 +109,272 @@ for (const fullscreen of [false, true]) {
     } finally { await page.close(); }
   });
 }
+
+// Charts (specs/chart-interaction.md#testing): fixtures rendered by the CLI, inlined in
+// <merlion-view> hosts on a page that imports only the base element.
+const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js"].map((name) => [
+  `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
+]));
+const renderChart = (name, prefix) => {
+  const input = readFileSync(new URL(`crates/merlion-render/tests/fixtures/chart/${name}.json`, repo), "utf8");
+  const result = JSON.parse(execFileSync(binary, ["render", "--chart", "--json", "--id-prefix", prefix], { input, encoding: "utf8" }));
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  return result.svg;
+};
+
+/** A page of hosts, one per `[fixture, attributes]`; resolves once every host is interactive. */
+const openCharts = async (charts, { pan = false } = {}) => {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 1400 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  const fetched = [];
+  await page.context().route("**/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    fetched.push(path);
+    if (path === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><style>merlion-view{display:block;width:760px;${pan ? "height:300px;" : ""}margin:10px;--merlion-bg:white}</style><script type="module">import "/merlion-view.js";window.ready=true;</script>` });
+    if (chartModules.has(path)) return route.fulfill({ contentType: "application/javascript", body: chartModules.get(path) });
+    return route.abort();
+  });
+  await page.goto("http://merlion.test/");
+  await page.waitForFunction(() => window.ready);
+  const svgs = charts.map(([name], i) => renderChart(name, `chart-${i}`));
+  await page.evaluate(({ svgs, attrs }) => {
+    window.brushes = [];
+    svgs.forEach((svg, i) => {
+      const host = document.createElement("merlion-view");
+      host.setAttribute("controls", "always");
+      for (const [k, v] of Object.entries(attrs[i] ?? {})) host.setAttribute(k, v);
+      host.addEventListener("merlion-brush", (e) => window.brushes.push({ i, detail: e.detail }));
+      const drawing = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+      host.append(document.importNode(drawing, true));
+      document.body.append(host);
+    });
+    // viewBox units → client coordinates of host i's SVG.
+    window.at = (i, x, y) => {
+      const svg = document.querySelectorAll("merlion-view")[i].querySelector("svg");
+      const r = svg.getBoundingClientRect();
+      const b = svg.viewBox.baseVal;
+      const z = Math.min(r.width / b.width, r.height / b.height);
+      return [r.left + (r.width - b.width * z) / 2 + (x - b.x) * z, r.top + (r.height - b.height * z) / 2 + (y - b.y) * z];
+    };
+    window.html = () => [...document.querySelectorAll("merlion-view svg")].map((s) => s.outerHTML);
+  }, { svgs, attrs: charts.map(([, a]) => a) });
+  await page.waitForFunction((n) => [...document.querySelectorAll("merlion-view")].filter((h) => h.hasAttribute("data-merlion-interactive")).length === n, charts.length);
+  const host = (i = 0) => page.locator("merlion-view").nth(i);
+  const plot = (i = 0) => host(i).locator(":scope > svg").evaluate((svg) => svg.dataset.merlionPlot.split(" ").map(Number));
+  const move = async (i, x, y) => {
+    const [cx, cy] = await page.evaluate(([i, x, y]) => window.at(i, x, y), [i, x, y]);
+    await page.mouse.move(cx, cy);
+  };
+  const readout = () => page.evaluate(() => {
+    const pops = [...document.querySelectorAll("merlion-view")].map((h) => h.shadowRoot.querySelector('[part="tooltip"]') ?? h.querySelector('[part="tooltip"]'));
+    return pops.map((p) => (p?.isConnected ? [...p.children].map((d) => d.textContent) : null));
+  });
+  const guide = (i = 0) => host(i).locator(":scope > svg").evaluate((svg) => {
+    const g = svg.querySelector(":scope>.merlion-chart-guide");
+    return g && ["x1", "y1", "x2", "y2"].map((k) => +g.getAttribute(k));
+  });
+  return { page, fetched, host, plot, move, readout, guide };
+};
+
+/** The entries of the key whose index-axis text is `key`, as the readout lists them: each colour and text once. */
+const rows = (svg, key, onY = false) => svg.evaluate((svg, [key, onY]) => {
+  const sel = ".merlion-chart-bar>.merlion-chart-item,.merlion-chart-dot>.merlion-chart-item,.merlion-chart-point";
+  const seen = new Set();
+  return [...svg.querySelectorAll(sel)]
+    .filter((el) => (onY ? el.dataset.merlionY : el.dataset.merlionX) === key)
+    .map((el) => {
+      const d = el.dataset;
+      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "");
+      return [getComputedStyle(el).color, `■ ${d.merlionSeries != null ? `${d.merlionSeries}: ` : ""}${v}`];
+    })
+    .filter((r) => !seen.has(r.join()) && seen.add(r.join()))
+    .map((r) => r[1]);
+}, [key, onY]);
+
+test("a chart loads the chart module and not the diagram module", async () => {
+  const { page, fetched } = await openCharts([["time-lines"]]);
+  try {
+    assert.ok(fetched.includes("/interact-chart.js"));
+    assert.ok(!fetched.includes("/interact.js"), fetched.join(" "));
+  } finally { await page.close(); }
+});
+
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true]]) {
+  test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
+    const t = await openCharts([[name]]);
+    try {
+      const svg = t.host().locator(":scope > svg");
+      const [px, py, pw, ph] = await t.plot();
+      // Every entry's key and position along the index axis, from its geometry.
+      const keys = await svg.evaluate((svg, onY) => {
+        const m = new Map();
+        for (const el of svg.querySelectorAll(".merlion-chart-bar>.merlion-chart-item,.merlion-chart-dot>.merlion-chart-item,.merlion-chart-point")) {
+          const k = onY ? el.dataset.merlionY : el.dataset.merlionX;
+          const b = el.getBBox();
+          const [lo, hi] = onY ? [b.y, b.y + b.height] : [b.x, b.x + b.width];
+          const e = m.get(k) ?? [Infinity, -Infinity];
+          m.set(k, [Math.min(e[0], lo), Math.max(e[1], hi)]);
+        }
+        return [...m].map(([k, [lo, hi]]) => [k, (lo + hi) / 2]).sort((a, b) => a[1] - b[1]);
+      }, onY);
+      assert.ok(keys.length >= 2, name);
+      for (const [k, at] of [keys[0], keys[Math.floor(keys.length / 2)], keys.at(-1)]) {
+        // Point a little off the key, toward the plot's centre, still nearer it than its neighbours.
+        if (onY) await t.move(0, px + pw / 2, at + (at < py + ph / 2 ? 1 : -1));
+        else await t.move(0, at + (at < px + pw / 2 ? 1 : -1), py + ph / 2);
+        const g = await t.guide();
+        assert.ok(g, `${name} ${k}: a guide`);
+        if (onY) assert.deepEqual([g[1], g[3]].map((v) => +v.toFixed(2)), [+at.toFixed(2), +at.toFixed(2)], `${name} ${k}`);
+        else assert.deepEqual([g[0], g[2]].map((v) => +v.toFixed(2)), [+at.toFixed(2), +at.toFixed(2)], `${name} ${k}`);
+        const [shown] = await t.readout();
+        assert.deepEqual(shown, [k, ...(await rows(svg, k, onY))], `${name} ${k}`);
+        // Every row fits one line: the popover is never capped below its own width.
+        const heights = await t.page.evaluate(() => [...document.querySelector("merlion-view").shadowRoot.querySelector('[part="tooltip"]').children].map((d) => d.getBoundingClientRect().height));
+        assert.ok(heights.every((h) => h < 25), `${name} ${k}: ${heights}`);
+      }
+      // Out of the plot, the pointer's crosshair hides and the markup is back as it was.
+      await t.move(0, px - 20, py - 20);
+      assert.equal(await t.guide(), null);
+      assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-state")), false);
+      assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-lit").length), 0);
+    } finally { await t.page.close(); }
+  });
+}
+
+test("arrow keys walk the keys and announce each readout; Esc hides it, and a second Esc closes fullscreen", async () => {
+  const t = await openCharts([["area-range"]]);
+  try {
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    const [first] = await t.readout();
+    const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    assert.equal(await said(), [first[0], ...first.slice(1).map((r) => r.slice(2))].join(". "));
+    await t.page.keyboard.press("ArrowRight");
+    const [second] = await t.readout();
+    assert.notEqual(second[0], first[0]);
+    await t.page.keyboard.press("ArrowLeft");
+    assert.equal((await t.readout())[0][0], first[0]);
+    await t.page.keyboard.press("ArrowLeft");
+    const last = (await t.readout())[0][0];
+    assert.notEqual(last, first[0], "wraps to the last key");
+    const before = await t.host().locator(":scope > svg").evaluate((s) => s.style.transform);
+    assert.equal(before, "", "plain arrows never pan");
+    await t.page.keyboard.press("Escape");
+    assert.equal(await t.guide(), null);
+    await t.page.getByRole("button", { name: "Fullscreen", exact: true }).click();
+    await t.page.keyboard.press("ArrowDown");
+    assert.ok(await t.page.locator("dialog svg .merlion-chart-guide").count());
+    await t.page.keyboard.press("Escape");
+    assert.equal(await t.page.locator("dialog").evaluate((d) => d.open), true);
+    assert.equal(await t.page.locator("dialog svg .merlion-chart-guide").count(), 0);
+    await t.page.keyboard.press("Escape");
+    assert.equal(await t.page.locator("dialog").evaluate((d) => d.open), false);
+  } finally { await t.page.close(); }
+});
+
+test("the legend hides exactly one series' elements, and Show all restores the markup byte for byte", async () => {
+  const t = await openCharts([["grouped-bars"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const series = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-key")].map((k) => k.dataset.merlionSeries));
+    assert.ok(series.length >= 2);
+    await svg.locator(".merlion-chart-key").first().click();
+    const state = await svg.evaluate((s, name) => ({
+      hidden: [...s.querySelectorAll(".merlion-hidden")].map((el) => el.dataset.merlionSeries),
+      expected: s.querySelectorAll(`.merlion-chart-mark [data-merlion-series="${name}"],.merlion-chart-labels [data-merlion-series="${name}"]`).length,
+      labels: s.querySelectorAll(`.merlion-chart-labels [data-merlion-series="${name}"]`).length,
+      off: [...s.querySelectorAll(".merlion-chart-off")].map((k) => k.dataset.merlionSeries),
+    }), series[0]);
+    assert.ok(state.hidden.length > 0 && state.labels > 0);
+    assert.equal(state.hidden.length, state.expected);
+    assert.ok(state.hidden.every((s) => s === series[0]));
+    assert.deepEqual(state.off, [series[0]]);
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-hidden")), true);
+    // The hidden series leaves the readout.
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    const [shown] = await t.readout();
+    assert.ok(shown.slice(1).every((r) => !r.startsWith(`■ ${series[0]}:`)), shown.join(" | "));
+    await t.page.keyboard.press("Escape");
+    // Digit 2 toggles the second series.
+    await t.page.keyboard.press("2");
+    assert.deepEqual(await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-off")].map((k) => k.dataset.merlionSeries)), series.slice(0, 2));
+    await t.page.getByRole("button", { name: "Show all" }).click();
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-hidden")), false);
+  } finally { await t.page.close(); }
+});
+
+test("a drag across a time axis reports its range once, and a tap clears it", async () => {
+  const t = await openCharts([["area-range"]]);
+  try {
+    const [initial] = await t.page.evaluate(() => window.html());
+    const [px, py, pw, ph] = await t.plot();
+    const domain = await t.host().locator(":scope > svg").evaluate((s) => s.dataset.merlionXDomain.split(" ").map(Date.parse));
+    const drag = async (a, b) => {
+      await t.move(0, a, py + ph / 2);
+      await t.page.mouse.down();
+      await t.move(0, (a + b) / 2, py + ph / 2);
+      await t.move(0, b, py + ph / 2);
+      await t.page.mouse.up();
+    };
+    const [a, b] = [px + pw * 0.25, px + pw * 0.6];
+    await drag(a, b);
+    const brushes = await t.page.evaluate(() => window.brushes);
+    assert.equal(brushes.length, 1);
+    const value = (p) => domain[0] + ((p - px) / pw) * (domain[1] - domain[0]);
+    // The pointer lands on whole CSS px, so the range matches the dragged positions to a pixel's width.
+    const slack = ((domain[1] - domain[0]) / pw) * 1.5;
+    assert.ok(Math.abs(Date.parse(brushes[0].detail.from) - value(a)) <= slack, JSON.stringify(brushes[0]));
+    assert.ok(Math.abs(Date.parse(brushes[0].detail.to) - value(b)) <= slack, JSON.stringify(brushes[0]));
+    assert.match(brushes[0].detail.from, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    const rect = await t.host().locator(":scope > svg .merlion-chart-brush").evaluate((r) => [+r.getAttribute("y"), +r.getAttribute("height")]);
+    assert.deepEqual(rect, [py, ph]);
+    assert.equal(await t.page.evaluate(() => getSelection().toString()), "", "the drag selects no text");
+    // A tap inside the plot clears the brush.
+    const [cx, cy] = await t.page.evaluate(([x, y]) => window.at(0, x, y), [px + pw * 0.8, py + ph / 2]);
+    await t.page.mouse.click(cx, cy);
+    assert.deepEqual((await t.page.evaluate(() => window.brushes)).at(-1), { i: 0, detail: null });
+    assert.equal(await t.host().locator(":scope > svg .merlion-chart-brush").count(), 0);
+    await t.page.keyboard.press("Escape");
+    await t.move(0, px - 20, py - 20);
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+  } finally { await t.page.close(); }
+});
+
+test("zoomed in, a plot drag pans and reports nothing", async () => {
+  const t = await openCharts([["area-range"]], { pan: true });
+  try {
+    await t.host().focus();
+    for (let i = 0; i < 4; i++) await t.page.keyboard.press("+");
+    await t.page.waitForFunction(() => document.querySelector("merlion-view").hasAttribute("pannable"));
+    const before = await t.host().locator(":scope > svg").evaluate((s) => s.style.transform);
+    const box = await t.host().boundingBox();
+    await t.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await t.page.mouse.down();
+    await t.page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2, { steps: 4 });
+    await t.page.mouse.up();
+    assert.notEqual(await t.host().locator(":scope > svg").evaluate((s) => s.style.transform), before);
+    assert.deepEqual(await t.page.evaluate(() => window.brushes), []);
+  } finally { await t.page.close(); }
+});
+
+test("charts sharing a link attribute mirror the crosshair; another link value does not move", async () => {
+  const t = await openCharts([["area-range", { link: "a" }], ["area-range", { link: "a" }], ["area-range", { link: "b" }], ["grouped-bars", { link: "a" }]]);
+  try {
+    const [px, py, pw, ph] = await t.plot(0);
+    await t.move(0, px + pw / 2, py + ph / 2);
+    const [mine, linked, other, bars] = await t.readout();
+    assert.ok(mine);
+    assert.deepEqual(linked, mine);
+    assert.equal(other, null);
+    assert.equal(bars, null, "a band chart has no key with a date's text");
+    assert.deepEqual(await t.guide(1), await t.guide(0));
+    assert.equal(await t.guide(2), null);
+    // The follower announces nothing.
+    assert.equal(await t.host(1).evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent), "");
+    await t.move(0, px - 20, py - 20);
+    assert.equal(await t.guide(1), null);
+  } finally { await t.page.close(); }
+});

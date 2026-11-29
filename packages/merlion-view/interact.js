@@ -48,7 +48,8 @@ const same = (a, b) => a && b && a.n === b.n && a.e === b.e && a.c === b.c;
 /** The extension: attaches to one host and SVG and returns its cleanup (specs/interaction.md#loading). */
 export const interact = (host, svg) => {
   const edgeEls = all(svg, ".merlion-edge");
-  if (!svg.classList.contains("merlion") || edgeEls.some((g) => !g.dataset.merlionFrom)) return;
+  // A chart has its own module (interact-chart.js).
+  if (!svg.matches(".merlion:not(.merlion-chart)") || edgeEls.some((g) => !g.dataset.merlionFrom)) return;
 
   // Model, from data-merlion-* attributes and label text.
   const cls = all(svg, ".merlion-cluster").map((g) => ({ g, id: id(g), cl: clustersOf(g).map(id) }));

@@ -32,3 +32,12 @@ test("the host reserves a strip above the drawing for the controls", async () =>
   const src = (await import("node:fs")).readFileSync(new URL("../merlion-view.js", import.meta.url), "utf8");
   assert.match(src, /:host\(:not\(\[controls="never"\]\)\)\{padding-top:38px\}/);
 });
+
+test("interact-chart is its own export and loads outside a browser", async () => {
+  assert.equal(pkg.exports["./interact-chart"].default, "./interact-chart.js");
+  for (const f of ["interact-chart.js", "interact-chart.d.ts", "interact-chart-model.js"]) assert.ok(pkg.files.includes(f), f);
+  assert.ok(pkg.sideEffects.includes("./interact-chart.js"));
+  const mod = await import("../interact-chart.js");
+  assert.equal(typeof mod.chart, "function");
+  assert.equal(mod.chart.chart, true, "marked as the extension that covers charts");
+});
