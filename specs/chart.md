@@ -110,6 +110,15 @@
 ## SVG
 
 - The root has `class="merlion merlion-chart"` and `data-merlion-chart="1"`. `<title>` holds `title`; `<desc>` holds `description` or a generated sentence naming the mark types (`stacked bar`, `stacked area` for stacked marks), axes, row count and series count.
+- The root also carries the chart's scale, which the viewer's crosshair and brush read ([chart-interaction.md](chart-interaction.md), [ADR-0015](adr/0015-chart-interaction.md)):
+
+| Root attribute | Value |
+|---|---|
+| `data-merlion-plot` | `{x} {y} {w} {h}`: the plot box in viewBox units, with the same two-decimal numbers as the geometry |
+| `data-merlion-axes` | `{x type} {y type}`, each `band`, `linear` or `time` |
+| `data-merlion-x-domain` | Present when `x` is `linear` or `time`: `{min} {max}`, the domain the chart draws with, after widening. Linear: the shortest decimal that reads back as the same binary64 value, never with an exponent. Time: `YYYY-MM-DDTHH:MM:SSZ`, UTC |
+
+- An item's position along a linear or time `x` axis is `x + (v − min) / (max − min) × w` to the geometry's two decimals, with `v`, `min` and `max` read as numbers, or on a time axis as milliseconds since the Unix epoch.
 - Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
 
 | Attribute | Value |
@@ -121,7 +130,7 @@
 
 - Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
 - A stacked area's path has the class `merlion-chart-layer`; the stylesheet carries that rule only when the chart has a stacked area.
-- Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`.
+- Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
 - The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
 
@@ -158,6 +167,6 @@ Stacks normalised to 100%, labels inside stack segments, facets and small multip
 
 ## Validation
 
-- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the zero line, the legend rule, stack geometry and totals, and each error code with its JSON path, including one fixture per stacking error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, and each error code with its JSON path, including one fixture per stacking error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

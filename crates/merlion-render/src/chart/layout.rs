@@ -137,6 +137,8 @@ pub struct ChartGeometry {
     /// Grid lines run across the plot from value-axis ticks; a band axis has none.
     pub x_grid: bool,
     pub y_grid: bool,
+    /// The domain a linear or time `x` axis draws with; `None` on a band axis.
+    pub x_domain: Option<(f64, f64)>,
     pub x_title: Option<TextGeom>,
     pub y_title: Option<TextGeom>,
     /// The zero line of a linear value axis: (x1, y1, x2, y2).
@@ -1270,6 +1272,7 @@ pub fn layout(
         y_ticks,
         x_grid: r.x.scale != ScaleType::Band,
         y_grid: r.y.scale != ScaleType::Band,
+        x_domain: x_cont.map(|c| (c.d0, c.d1)),
         x_title,
         y_title,
         zero,

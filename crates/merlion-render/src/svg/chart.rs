@@ -11,10 +11,11 @@ use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
 use crate::chart::layout::{ChartGeometry, End, ItemGeom, Shape};
 use crate::chart::resolve::Resolved;
-use crate::chart::spec::{MarkType, Spec, Tone};
+use crate::chart::spec::{MarkType, ScaleType, Spec, Tone};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::math::min;
+use crate::model::gantt::calendar;
 use crate::numfmt::push_num;
 use crate::options::{FontMode, RenderOptions};
 use alloc::string::String;
@@ -116,6 +117,47 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
     }
     s.push('.');
     s
+}
+
+/// The plot box, the axis types and a continuous `x` domain on the root
+/// (specs/chart.md#svg): the viewer's crosshair and brush read them
+/// (specs/chart-interaction.md).
+fn push_scale(out: &mut String, spec: &Spec, geom: &ChartGeometry) {
+    let p = &geom.plot;
+    out.push_str(" data-merlion-plot=\"");
+    for (i, v) in [p.x, p.y, p.w, p.h].into_iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        push_num(out, v);
+    }
+    let _ = write!(
+        out,
+        "\" data-merlion-axes=\"{} {}\"",
+        spec.x.scale.as_str(),
+        spec.y.scale.as_str()
+    );
+    if let Some((d0, d1)) = geom.x_domain {
+        out.push_str(" data-merlion-x-domain=\"");
+        for (i, v) in [d0, d1].into_iter().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            if spec.x.scale == ScaleType::Time {
+                // Whole milliseconds: time values and the ±1 day widening are whole seconds.
+                let t = calendar::date_parts(v as i64);
+                let _ = write!(
+                    out,
+                    "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+                    t.year, t.month, t.day, t.hour, t.minute, t.second
+                );
+            } else {
+                // Shortest round-trip decimal, never an exponent, so `Number()` reads it back exactly.
+                let _ = write!(out, "{v}");
+            }
+        }
+        out.push('"');
+    }
 }
 
 fn series_class(k: usize) -> String {
@@ -493,6 +535,7 @@ pub fn draw_chart(
         &alloc::format!("{id}-title {id}-desc"),
     );
     out.push_str(" class=\"merlion merlion-chart\" data-merlion-chart=\"1\"");
+    push_scale(&mut out, spec, geom);
     attr(&mut out, "data-merlion-version", crate::VERSION);
     out.push_str(">\n");
     let _ = write!(out, "<title id=\"{id}-title\">");
@@ -673,9 +716,26 @@ pub fn draw_chart(
             text(&mut out, n, &small("merlion-chart-note"), &muted);
         }
         for it in &m.items {
-            if let Some(l) = &it.label {
-                text(&mut out, l, &small("merlion-chart-label"), &fg);
+            let Some(l) = &it.label else { continue };
+            // A label names its item's series, so hiding the series hides the label too
+            // (specs/chart-interaction.md#legend).
+            let series = it.series.and_then(|k| r.series.get(k));
+            let mut attrs = String::new();
+            if let Some(s) = series {
+                attrs.push_str(" data-merlion-series=\"");
+                push_escaped(&mut attrs, s);
+                attrs.push('"');
             }
+            label::push_label_with(
+                &mut out,
+                &l.label,
+                l.x,
+                l.y,
+                &small("merlion-chart-label"),
+                &fg,
+                &fg,
+                &attrs,
+            );
         }
         for t in &m.totals {
             text(
