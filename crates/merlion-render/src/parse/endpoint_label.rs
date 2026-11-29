@@ -21,12 +21,12 @@ use crate::model::state::StateKind;
 use crate::model::{Diagram, Flowchart, StateMachine};
 
 /// Records `W026` for each edge or transition of `diagram` whose label only repeats the
-/// names of its endpoints. Gantt and sequence diagrams have no such labels.
+/// names of its endpoints. Gantt, sequence and quadrant diagrams have no such labels.
 pub(crate) fn check(diagram: &Diagram, diags: &mut Diagnostics) {
     match diagram {
         Diagram::Flowchart(f) => flowchart(f, diags),
         Diagram::State(s) => state(s, diags),
-        Diagram::Gantt(_) | Diagram::Sequence(_) => {}
+        Diagram::Gantt(_) | Diagram::Sequence(_) | Diagram::Quadrant(_) => {}
     }
 }
 
