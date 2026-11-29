@@ -741,7 +741,7 @@ impl Reader<'_> {
                     );
                 }
             }
-        } else if mark.total {
+        } else if mark.kind == MarkType::Bar && mark.total {
             if let Some(v) = member("total") {
                 self.error(v.start, v.end, &child(path, "total"), "needs `stack: true`");
             }

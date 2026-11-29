@@ -930,6 +930,21 @@ fn stack_diagnostics_include_non_stacked_domain_errors() {
         .any(|d| d.message == "`/marks/1`: 7 lies outside `/y/domain`"));
 }
 
+#[test]
+fn area_total_without_stack_has_one_error() {
+    let src = r#"{"chart":1,"title":"t","x":{"type":"linear"},"y":{"type":"linear"},
+        "data":[{"a":1,"v":2}],"marks":[{"type":"area","x":"a","y":"v","total":true}]}"#;
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, "E021");
+    assert!(errors[0]
+        .message
+        .starts_with("`/marks/0/total`: does not apply"));
+}
+
 /// Each invalid fixture fails with its code and JSON path, and draws nothing.
 #[test]
 fn stacking_errors_name_their_json_path() {
