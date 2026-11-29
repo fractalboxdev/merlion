@@ -302,6 +302,16 @@ test("the legend hides exactly one series' elements, and Show all restores the m
     assert.deepEqual(await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-off")].map((k) => k.dataset.merlionSeries)), series.slice(0, 2));
     await t.page.getByRole("button", { name: "Show all" }).click();
     assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    // Hiding every series on the crosshair's key hides the crosshair with its readout.
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    for (const k of ["1", "2"]) await t.page.keyboard.press(k);
+    assert.equal(await t.guide(), null);
+    assert.deepEqual(await t.readout(), [null]);
+    assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-lit").length), 0);
+    await t.page.getByRole("button", { name: "Show all" }).click();
+    await t.page.keyboard.press("Escape");
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
     assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-hidden")), false);
   } finally { await t.page.close(); }
 });

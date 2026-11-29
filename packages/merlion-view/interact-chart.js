@@ -154,7 +154,8 @@ export const chart = (host, svg) => {
     if (!groups) return;
     const k = keys[at]?.k;
     relist();
-    at = -1;
+    // Repaint even at the same index: the key's entries changed, or the key left the list.
+    at = -2;
     show(keys.findIndex((x) => x.k === k), sticky ? "tap" : "ptr");
   };
   const toggle = (name) => {
