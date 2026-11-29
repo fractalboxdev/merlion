@@ -44,6 +44,10 @@ flowchart LR
 - With `prefers-reduced-motion`, zoom and reset jump instead of animating.
 - The element fills the height its container gives it and centres the SVG; the controls sit in its top-right corner.
 
+## Charts
+
+A [chart](/guides/charts/#interaction) inside `<merlion-view>` gets a crosshair that reads out every series at one `x`, a legend that hides series, a brush that reports an `x` range, and crosshairs linked across charts that share a `link` attribute. The element loads that module only for chart SVGs, so a page of diagrams never fetches it.
+
 ## Hidden block details
 
 A Mermaid `click` statement supplies an explanation and a source link without adding

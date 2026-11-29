@@ -134,3 +134,33 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - `stack` without `series`, or on an area with `y2` (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
+
+## Interaction
+
+Every item carries a `<title>` tooltip, but a tooltip shows one point at a time. Comparing two series in one month, or narrowing a year to a quarter, would otherwise mean replacing the SVG with a canvas chart. Inside [`<merlion-view>`](/guides/viewer/), a chart can be read and narrowed without that. The viewer reads the values the SVG already carries and never re-renders it:
+
+```html
+<script type="module">import "@fractalboxdev/merlion-view";</script>
+
+<merlion-view link="costs">
+  <svg class="merlion merlion-chart" …>…</svg>  <!-- renderChart(costs) -->
+</merlion-view>
+<merlion-view link="costs">
+  <svg class="merlion merlion-chart" …>…</svg>  <!-- renderChart(headcount) -->
+</merlion-view>
+```
+
+- **Crosshair.** Point at the plot and a guide snaps to the nearest month. The readout lists every series at that month, with each value exactly as the spec wrote it: `118.0`, not `118`. On a chart with a band `y` axis, such as the dumbbell above, the guide is horizontal and snaps to a team. With the chart focused, arrow keys move it point by point, and a screen reader announces each readout.
+- **Linked charts.** The two charts share `link="costs"`, so pointing at March on the costs chart moves the headcount chart's crosshair to March too.
+- **Legend.** Click a legend entry, or press `1` to `8`, to hide that series with its labels. Axes and stacks keep their place, so a hidden stack segment leaves a gap. **Show all** brings every series back.
+- **Brush.** Drag across a `time` or `linear` x axis and the host receives a `merlion-brush` event with the range in data units. The viewer does not redraw the chart. Your page re-renders it with that range as the domain:
+
+```js
+host.addEventListener("merlion-brush", (e) => {
+  if (!e.detail) return; // a tap or Esc cleared the brush
+  const { from, to } = e.detail; // "2026-03-01T00:00:00Z", "2026-06-15T00:00:00Z"
+  host.innerHTML = renderChart({ ...costs, x: { ...costs.x, domain: [from, to] } }, { width: 640 }).svg;
+});
+```
+
+`from` and `to` are numbers on a `linear` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. An authored domain must hold every value the chart draws, so filter the rows to the range before re-rendering. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
