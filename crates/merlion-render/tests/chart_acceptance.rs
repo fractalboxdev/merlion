@@ -892,6 +892,67 @@ fn stacks_sum_exactly_in_series_order() {
 }
 
 #[test]
+fn stack_keys_treat_signed_zeros_as_equal() {
+    for (a, b) in [("0", "-0"), ("-0", "0")] {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"linear"}},"y":{{"type":"linear"}},
+            "series":{{"domain":["A","B"]}},
+            "data":[{{"x":{b},"s":"B","v":2}},{{"x":{a},"s":"A","v":1}},
+                    {{"x":1,"s":"A","v":1}},{{"x":1,"s":"B","v":2}}],
+            "marks":[{{"type":"area","x":"x","y":"v","series":"s","stack":true}}]}}"#
+        );
+        let out = render_chart(&src, &strict());
+        assert_eq!(out.error, None, "{:?}", out.diagnostics);
+        let mut diagnostics = merlion_render::Diagnostics::new(true);
+        let spec = merlion_render::chart::spec::read(&src, 64, &mut diagnostics).unwrap();
+        let mut fuel = merlion_render::fuel::Fuel::new(u64::MAX);
+        let resolved =
+            merlion_render::chart::resolve::resolve(&src, &spec, &mut diagnostics, &mut fuel)
+                .unwrap()
+                .unwrap();
+        for (row, expected) in [
+            (0, (1.0, 3.0)),
+            (1, (0.0, 1.0)),
+            (2, (0.0, 1.0)),
+            (3, (1.0, 3.0)),
+        ] {
+            let segment = resolved.marks[0]
+                .items
+                .iter()
+                .find(|item| item.row == Some(row))
+                .unwrap()
+                .segment
+                .unwrap();
+            assert_eq!(
+                (segment.start, segment.end),
+                expected,
+                "row {row}, A={a}, B={b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stack_keys_reject_duplicate_series_across_signed_zeros() {
+    let src = r#"{"chart":1,"title":"t","x":{"type":"linear"},"y":{"type":"linear"},
+        "series":{"domain":["A","B"]},
+        "data":[{"x":-0,"s":"A","v":1},{"x":-0,"s":"B","v":2},
+                {"x":0,"s":"A","v":1},{"x":0,"s":"B","v":2}],
+        "marks":[{"type":"area","x":"x","y":"v","series":"s","stack":true}]}"#;
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for series in ["A", "B"] {
+        assert!(errors.iter().any(|d| d.code == "E022"
+            && d.message
+                .contains(&format!("series \"{series}\" already has a value"))));
+    }
+    assert!(render_chart(src, &strict()).svg.is_none());
+}
+
+#[test]
 fn stack_diagnostics_include_errors_from_later_marks() {
     let src = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear"},
         "data":[{"a":"x","s1":"A","s2":"A","v":1e308},{"a":"x","s1":"A","s2":"B","v":1e308}],

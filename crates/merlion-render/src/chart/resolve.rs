@@ -1014,9 +1014,14 @@ fn stack(
     let key_num = |i: usize| keys[i].as_ref().map(|v| v.pos.num());
     let mut order: Vec<usize> = (0..m.items.len()).filter(|&i| keys[i].is_some()).collect();
     order.sort_by(|&a, &b| {
-        key_num(a)
-            .unwrap_or(0.0)
-            .total_cmp(&key_num(b).unwrap_or(0.0))
+        let ka = key_num(a).unwrap_or(0.0);
+        let kb = key_num(b).unwrap_or(0.0);
+        let key_order = if ka == kb {
+            core::cmp::Ordering::Equal
+        } else {
+            ka.total_cmp(&kb)
+        };
+        key_order
             .then(m.items[a].series.cmp(&m.items[b].series))
             .then(a.cmp(&b))
     });
