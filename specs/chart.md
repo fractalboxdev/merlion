@@ -88,7 +88,7 @@
 - A computed value domain spans every stack. Every stack must lie inside an authored domain (`E022`, naming the stack and the sum it reaches). The zero rule of bars and areas without `y2` applies unchanged.
 - A stacked bar takes its category's whole bar width. Segments next to each other in one stack are separated by a 2 px gap; the outermost segment on each side of zero has the rounded end and the others are square.
 - A stacked area draws its layers in series order at 85% opacity, each outlined 1 px in the background colour, so the boundary between two layers shows.
-- `"total": true` on a stacked bar writes each stack's total beyond the stack's end: the exact sum of all its values, both signs, in plain decimal notation with as many fractional digits as the mark's most precise value. A total at or above zero sits beyond the positive end, a negative total beyond the negative end. `total` without `stack: true` fails with `E021`; an area takes no `total`.
+- `"total": true` on a stacked bar writes each stack's total beyond the stack's end: the exact sum of all its values, both signs, in plain decimal notation with as many fractional digits as the mark's most precise value. Precision counts digits as written, including the exponent, so a value such as `0e-99` gives every total 99 fractional digits, and a total longer than the drawn-text limit fails with `E004`. A total at or above zero sits beyond the positive end, a negative total beyond the negative end. `total` without `stack: true` fails with `E021`; an area takes no `total`.
 - A stacked bar takes no `label` (`E021` at `/marks/{i}/label`): its segments are too short to hold a label beside each, and their values are in the tooltips and the outline.
 
 ## Series and colour
@@ -119,7 +119,7 @@
 | `data-merlion-series` | The series name |
 | `data-merlion-points` | On a line or area path: the number of points |
 
-- Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's upper edge.
+- Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
 - A stacked area's path has the class `merlion-chart-layer`; the stylesheet carries that rule only when the chart has a stacked area.
 - Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
