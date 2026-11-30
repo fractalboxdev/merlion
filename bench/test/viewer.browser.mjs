@@ -1,4 +1,4 @@
-// Real-browser regressions for XML descriptions and native detail-panel scrolling.
+// Real-browser regressions for XML descriptions, native detail-panel scrolling and layer-map cards.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -16,13 +16,20 @@ const render = (source) => {
   assert.equal(result.error, null, JSON.stringify(result.diagnostics));
   return result.svg;
 };
+const renderLayerMap = (spec, width = 960) => {
+  const args = ["render", "--layer-map", "--json", "--id-prefix", "viewer-test", "--width", String(width)];
+  const result = JSON.parse(execFileSync(binary, args, { input: spec, encoding: "utf8" }));
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  return result;
+};
 let browser;
 before(async () => {
   browser = await chromium.launch(process.env.MERLION_BENCH_CHROMIUM ? { executablePath: process.env.MERLION_BENCH_CHROMIUM } : {});
 });
 after(async () => { await browser?.close(); });
 
-const open = async (svg, wide = false) => {
+// `box` sizes the host and the drawing for a diagram larger than the default 440 × 260 box.
+const open = async (svg, wide = false, box = null) => {
   const page = await browser.newPage({ viewport: { width: 1100, height: 700 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   await page.context().route("**/*", async (route) => {
@@ -34,7 +41,7 @@ const open = async (svg, wide = false) => {
   });
   await page.goto("http://merlion.test/");
   await page.waitForFunction(() => window.ready);
-  const parsed = await page.evaluate(({ svg, wide }) => {
+  const parsed = await page.evaluate(({ svg, wide, box }) => {
     const xml = new DOMParser().parseFromString(svg, "image/svg+xml");
     const error = xml.querySelector("parsererror")?.textContent;
     if (error) return { error };
@@ -43,11 +50,12 @@ const open = async (svg, wide = false) => {
     const host = document.createElement("merlion-view");
     host.setAttribute("controls", "always");
     const drawing = document.importNode(xml.documentElement, true);
-    drawing.style.cssText = `width:${wide ? 1000 : 400}px;max-width:none;flex:none`;
+    drawing.style.cssText = `width:${box?.draw ?? (wide ? 1000 : 400)}px;max-width:none;flex:none`;
+    if (box) host.style.cssText = `width:${box.width}px;height:${box.height}px`;
     host.append(drawing);
     document.body.append(host);
     return { description };
-  }, { svg, wide });
+  }, { svg, wide, box });
   assert.equal(parsed.error, undefined);
   await page.waitForFunction(() => document.querySelector("merlion-view")?.hasAttribute("data-merlion-interactive"));
   return { page, description: parsed.description };
@@ -437,4 +445,112 @@ test("a late extension registration keeps a chart's hidden series and brush", as
     assert.deepEqual(await svg.evaluate((s) => [s.querySelectorAll(".merlion-hidden").length, !!s.querySelector(".merlion-chart-brush")]), before);
     assert.equal((await t.page.evaluate(() => window.brushes)).length, 1, "no event: the brush is unchanged");
   } finally { await t.page.close(); }
+});
+
+// A layer map draws cards with no edges (specs/layer-map.md#viewer): the viewer pins a card, shows its
+// detail and zone / row path in the popover, walks every card in authored order with announcements,
+// and restores the markup exactly when it clears.
+test("layer-map cards pin, show their detail, walk in authored order and clear", async () => {
+  const spec = readFileSync(new URL("crates/merlion-render/tests/fixtures/layer-map/platform.json", repo), "utf8");
+  const { svg, outline } = renderLayerMap(spec);
+  const { page } = await open(svg, false, { width: 980, height: 600, draw: 900 });
+  try {
+    const host = page.locator("merlion-view");
+    const drawing = page.locator("merlion-view > svg");
+    const before = await drawing.evaluate((el) => el.outerHTML);
+    assert.equal(await host.getAttribute("aria-label"), "How the product organisation is layered");
+    const state = () => page.evaluate(() => {
+      const host = document.querySelector("merlion-view");
+      const pop = host.shadowRoot.querySelector('[part="tooltip"]');
+      return {
+        lit: [...host.querySelectorAll(".merlion-lit")].map((el) => el.dataset.merlionId),
+        primary: [...host.querySelectorAll(".merlion-primary")].map((el) => el.dataset.merlionId),
+        active: [...host.querySelectorAll(".merlion-active")].map((el) => el.dataset.merlionId),
+        pinned: host.hasAttribute("data-merlion-state"),
+        popover: pop?.isConnected ? [...pop.children].map((d) => d.textContent) : null,
+        said: host.shadowRoot.querySelector('[role="status"]').textContent,
+        dimmed: [...host.querySelectorAll(".merlion-node")].filter((g) => getComputedStyle(g).opacity === "0.2").length,
+      };
+    });
+    const cards = await page.evaluate(() => [...document.querySelectorAll("merlion-view .merlion-node")].map((g) => g.dataset.merlionId));
+    assert.equal(cards.length, 19);
+
+    // A tap pins the card: it alone stays lit, and the popover holds its label, detail and path.
+    await page.locator('[data-merlion-id="billing"]').click();
+    let s = await state();
+    assert.deepEqual(s.primary, ["billing"]);
+    assert.deepEqual(s.lit, ["billing"]);
+    assert.equal(s.pinned, true);
+    assert.equal(s.dimmed, cards.length - 1);
+    assert.deepEqual(s.popover, ["Billing", "Invoices and usage metering", "Delivery / Services"]);
+    assert.equal(s.said, "Delivery / Services: Billing Invoices and usage metering");
+    // A second tap clears it.
+    await page.locator('[data-merlion-id="billing"]').click();
+    s = await state();
+    assert.deepEqual(s.primary, []);
+    assert.equal(s.pinned, false);
+    assert.equal(s.popover, null);
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+
+    // The arrow keys walk every card in authored order and announce its outline line.
+    // The outline's card lines follow its summary, description and adjacent-zone lines.
+    const lines = outline.split("\n").slice(3);
+    assert.equal(lines.length, cards.length);
+    await host.focus();
+    for (let i = 0; i < cards.length; i++) {
+      await page.keyboard.press("ArrowDown");
+      s = await state();
+      assert.deepEqual(s.active, [cards[i]], `step ${i}`);
+      assert.equal(s.said, lines[i], `step ${i}`);
+    }
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual((await state()).active, [cards[0]], "the walk wraps around");
+    await page.keyboard.press("ArrowUp");
+    assert.deepEqual((await state()).active, [cards.at(-1)]);
+    // The keyboard preview shows the same popover a tap does; Enter pins; Esc clears.
+    await page.keyboard.press("ArrowUp");
+    s = await state();
+    assert.deepEqual(s.active, ["payments"]);
+    assert.deepEqual(s.popover, ["Payment processor", "Cards and bank transfers", "External systems / Providers"]);
+    await page.keyboard.press("Enter");
+    assert.deepEqual((await state()).primary, ["payments"]);
+    await page.keyboard.press("Escape");
+    s = await state();
+    assert.deepEqual([s.primary, s.active, s.pinned], [[], [], false]);
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+
+    // A zone title collapses the zone under the cluster rules, and Show all restores the markup.
+    await page.locator('[data-merlion-id="delivery"] > .merlion-cluster-title').click();
+    const hidden = await page.evaluate(() => [...document.querySelectorAll("merlion-view .merlion-node.merlion-hidden")].map((g) => g.dataset.merlionId));
+    assert.deepEqual(hidden, ["admin-console", "web-app", "cli", "billing", "workspaces", "public-api", "ledger", "event-log"]);
+    assert.equal(await page.locator('[data-merlion-id="delivery"] .merlion-badge').textContent(), " +8");
+    await page.getByRole("button", { name: "Show all" }).click();
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+  } finally { await page.close(); }
+});
+
+// At a narrow width a card can break a long word; its join mark keeps the name the viewer rebuilds equal
+// to the outline line, so the walk still follows authored order and announces each line.
+test("layer-map cards with broken words keep the authored walk", async () => {
+  const card = (id, label, detail) => ({ id, label, ...(detail && { detail }) });
+  const spec = JSON.stringify({
+    layerMap: 1,
+    title: "Narrow",
+    zones: [{ id: "z", title: "Zone", rows: [{ id: "r", title: "Row", cards: [card("a", "Interoperability layer", "Bidirectionally synchronised"), card("b", "B"), card("c", "Characteristically"), card("d", "D")] }] }],
+  });
+  const { svg, outline } = renderLayerMap(spec, 240);
+  assert.ok(svg.includes('data-merlion-join="true"'));
+  const { page } = await open(svg);
+  try {
+    await page.locator("merlion-view").focus();
+    const lines = outline.split("\n").slice(1);
+    for (const [i, id] of ["a", "b", "c", "d"].entries()) {
+      await page.keyboard.press("ArrowDown");
+      const s = await page.evaluate(() => {
+        const host = document.querySelector("merlion-view");
+        return { active: host.querySelector(".merlion-active")?.dataset.merlionId, said: host.shadowRoot.querySelector('[role="status"]').textContent };
+      });
+      assert.deepEqual(s, { active: id, said: lines[i] });
+    }
+  } finally { await page.close(); }
 });
