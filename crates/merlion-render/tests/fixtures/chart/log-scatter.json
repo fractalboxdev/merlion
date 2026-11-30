@@ -1,0 +1,91 @@
+{
+  "chart": 1,
+  "title": "Run time grew in proportion to input size",
+  "x": {
+    "type": "log",
+    "label": "Input size, rows"
+  },
+  "y": {
+    "type": "log",
+    "label": "Run time",
+    "format": {
+      "suffix": " s"
+    }
+  },
+  "data": [
+    {
+      "run": "Run A",
+      "rows": "10",
+      "time": "0.0020",
+      "fastest": "0.0015",
+      "slowest": "0.0031"
+    },
+    {
+      "run": "Run B",
+      "rows": "100",
+      "time": "0.015",
+      "fastest": "0.011",
+      "slowest": "0.022"
+    },
+    {
+      "run": "Run C",
+      "rows": "1000",
+      "time": "0.11",
+      "fastest": "0.090",
+      "slowest": "0.15"
+    },
+    {
+      "run": "Run D",
+      "rows": "10000",
+      "time": "0.92",
+      "fastest": "0.71",
+      "slowest": "1.3"
+    },
+    {
+      "run": "Run E",
+      "rows": "100000",
+      "time": "8.7",
+      "fastest": "6.5",
+      "slowest": "12"
+    },
+    {
+      "run": "Run F",
+      "rows": "1000000",
+      "time": "95",
+      "fastest": "70",
+      "slowest": "140"
+    },
+    {
+      "run": "Run G",
+      "rows": "10000000",
+      "time": "1100",
+      "fastest": "800",
+      "slowest": "1600"
+    }
+  ],
+  "marks": [
+    {
+      "type": "span",
+      "x": {
+        "value": 100000
+      },
+      "x2": {
+        "value": 10000000
+      },
+      "text": "Larger than memory"
+    },
+    {
+      "type": "interval",
+      "x": "rows",
+      "y": "fastest",
+      "y2": "slowest",
+      "tone": "neutral"
+    },
+    {
+      "type": "dot",
+      "x": "rows",
+      "y": "time",
+      "label": "time"
+    }
+  ]
+}

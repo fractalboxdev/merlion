@@ -1,0 +1,154 @@
+{
+  "chart": 1,
+  "title": "Both engines gained about a decade of throughput every two years",
+  "x": {
+    "type": "time",
+    "format": "%Y"
+  },
+  "y": {
+    "type": "log",
+    "label": "Records per second"
+  },
+  "data": [
+    {
+      "year": "2010",
+      "engine": "Batch",
+      "rate": "120",
+      "low": "80",
+      "high": "180"
+    },
+    {
+      "year": "2012",
+      "engine": "Batch",
+      "rate": "950",
+      "low": "610",
+      "high": "1400"
+    },
+    {
+      "year": "2014",
+      "engine": "Batch",
+      "rate": "8400",
+      "low": "5900",
+      "high": "12000"
+    },
+    {
+      "year": "2016",
+      "engine": "Batch",
+      "rate": "61000",
+      "low": "40000",
+      "high": "90000"
+    },
+    {
+      "year": "2018",
+      "engine": "Batch",
+      "rate": "520000",
+      "low": "350000",
+      "high": "800000"
+    },
+    {
+      "year": "2020",
+      "engine": "Batch",
+      "rate": "4800000",
+      "low": "3100000",
+      "high": "7200000"
+    },
+    {
+      "year": "2022",
+      "engine": "Batch",
+      "rate": "39000000",
+      "low": "26000000",
+      "high": "60000000"
+    },
+    {
+      "year": "2024",
+      "engine": "Batch",
+      "rate": "310000000",
+      "low": "200000000",
+      "high": "470000000"
+    },
+    {
+      "year": "2026",
+      "engine": "Batch",
+      "rate": "2600000000",
+      "low": "1700000000",
+      "high": "3900000000"
+    },
+    {
+      "year": "2010",
+      "engine": "Streaming",
+      "rate": "3.5"
+    },
+    {
+      "year": "2012",
+      "engine": "Streaming",
+      "rate": "41"
+    },
+    {
+      "year": "2014",
+      "engine": "Streaming",
+      "rate": "380"
+    },
+    {
+      "year": "2016",
+      "engine": "Streaming",
+      "rate": "2900"
+    },
+    {
+      "year": "2018",
+      "engine": "Streaming",
+      "rate": "27000"
+    },
+    {
+      "year": "2020",
+      "engine": "Streaming",
+      "rate": "250000"
+    },
+    {
+      "year": "2022",
+      "engine": "Streaming",
+      "rate": "2100000"
+    },
+    {
+      "year": "2024",
+      "engine": "Streaming",
+      "rate": "19000000"
+    },
+    {
+      "year": "2026",
+      "engine": "Streaming",
+      "rate": "160000000"
+    }
+  ],
+  "series": {
+    "domain": [
+      "Batch",
+      "Streaming"
+    ]
+  },
+  "marks": [
+    {
+      "type": "area",
+      "x": "year",
+      "y": "high",
+      "y2": "low",
+      "series": {
+        "value": "Batch"
+      }
+    },
+    {
+      "type": "line",
+      "x": "year",
+      "y": "rate",
+      "series": "engine",
+      "label": "engine"
+    },
+    {
+      "type": "rule",
+      "y": {
+        "value": "1000000"
+      },
+      "text": "Target",
+      "dash": true
+    }
+  ]
+}

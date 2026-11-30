@@ -1,0 +1,27 @@
+{
+  "chart": 1,
+  "title": "Bars do not draw on a log axis",
+  "x": {
+    "type": "band"
+  },
+  "y": {
+    "type": "log"
+  },
+  "data": [
+    {
+      "kind": "Solar",
+      "mwh": "3.5"
+    },
+    {
+      "kind": "Wind",
+      "mwh": "5.0"
+    }
+  ],
+  "marks": [
+    {
+      "type": "bar",
+      "x": "kind",
+      "y": "mwh"
+    }
+  ]
+}
