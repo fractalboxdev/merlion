@@ -107,6 +107,35 @@ pub fn push_label_with(
     detail_fill: &str,
     attrs: &str,
 ) {
+    let flow = Flow {
+        left: false,
+        joins: &[],
+    };
+    push_label_flow(out, label, cx, cy, class, fill, detail_fill, attrs, &flow);
+}
+
+/// How a label's lines sit and read back (specs/layer-map.md#svg).
+pub struct Flow<'a> {
+    /// Every line starts at the label's left edge instead of being centred.
+    pub left: bool,
+    /// Per line: it continues a word broken at the wrap width, so its `<tspan>` carries
+    /// `data-merlion-join="true"` (specs/interaction.md#text-reconstruction).
+    pub joins: &'a [bool],
+}
+
+/// [`push_label_with`] with the line placement and join marks of `flow`.
+#[allow(clippy::too_many_arguments)]
+pub fn push_label_flow(
+    out: &mut String,
+    label: &LabelLayout,
+    cx: f64,
+    cy: f64,
+    class: &str,
+    fill: &str,
+    detail_fill: &str,
+    attrs: &str,
+    flow: &Flow,
+) {
     if label
         .lines
         .iter()
@@ -128,7 +157,11 @@ pub fn push_label_with(
     let tiered = label.lines.iter().any(|l| l.detail);
     let mut line_top = top;
     for (i, line) in label.lines.iter().enumerate() {
-        let x0 = cx - safe(line.width) / 2.0;
+        let x0 = if flow.left {
+            cx - safe(label.width) / 2.0
+        } else {
+            cx - safe(line.width) / 2.0
+        };
         let y = if tiered {
             line_top + safe(line.ascent)
         } else {
@@ -138,6 +171,9 @@ pub fn push_label_with(
         out.push_str("<tspan");
         attr_num(out, "x", x0);
         attr_num(out, "y", y);
+        if flow.joins.get(i).copied().unwrap_or(false) {
+            out.push_str(" data-merlion-join=\"true\"");
+        }
         let detail = line.detail.then_some((line.size, detail_fill));
         match line.runs.as_slice() {
             [run] => {

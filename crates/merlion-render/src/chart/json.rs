@@ -87,7 +87,7 @@ pub fn span(src: &str, start: usize, end: usize) -> Span {
 
 /// Indexed source positions for repeated diagnostics. ASCII columns need only line
 /// starts; multibyte characters carry cumulative extra bytes for scalar columns.
-pub(super) struct Positions<'a> {
+pub(crate) struct Positions<'a> {
     src: &'a str,
     lines: Vec<usize>,
     wide: Vec<(usize, usize)>,

@@ -25,6 +25,7 @@ mod color;
 pub(crate) mod escape;
 pub mod gantt;
 mod label;
+pub mod layer_map;
 mod link;
 mod outline;
 mod path;

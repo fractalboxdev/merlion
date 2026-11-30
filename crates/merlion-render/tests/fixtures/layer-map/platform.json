@@ -1,0 +1,101 @@
+{
+  "layerMap": 1,
+  "title": "How the product organisation is layered",
+  "description": "Each zone is a boundary; each row compares one layer across the same three customer segments.",
+  "zones": [
+    {
+      "id": "commercial",
+      "title": "Commercial context",
+      "rows": [
+        {
+          "id": "segments",
+          "title": "Segments",
+          "cards": [
+            { "id": "enterprise", "label": "Enterprise", "detail": "Annual contracts, procurement review" },
+            { "id": "mid-market", "label": "Mid-market", "detail": "Self-serve trial, sales-assisted close" },
+            { "id": "developers", "label": "Developers", "detail": "Usage-based, card on file" }
+          ]
+        },
+        {
+          "id": "channels",
+          "title": "Channels",
+          "cards": [
+            { "id": "field-sales", "label": "Field sales" },
+            { "id": "inside-sales", "label": "Inside sales" },
+            { "id": "docs-site", "label": "Docs site", "role": "accent" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delivery",
+      "title": "Delivery",
+      "rows": [
+        {
+          "id": "experience",
+          "title": "Experience",
+          "cards": [
+            { "id": "admin-console", "label": "Admin console", "detail": "Seats, audit log, single sign-on" },
+            { "id": "web-app", "label": "Web app" },
+            { "id": "cli", "label": "CLI and SDKs" }
+          ]
+        },
+        {
+          "id": "services",
+          "title": "Services",
+          "cards": [
+            { "id": "billing", "label": "Billing", "role": "warn", "detail": "Invoices and usage metering" },
+            { "id": "workspaces", "label": "Workspaces" },
+            { "id": "public-api", "label": "Public API", "role": "ok" }
+          ]
+        },
+        {
+          "id": "data",
+          "title": "Data",
+          "cards": [
+            { "id": "ledger", "label": "Ledger", "role": "store" },
+            null,
+            { "id": "event-log", "label": "Event log", "role": "store", "detail": "Thirty days, then archived" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "offering",
+      "title": "Offering",
+      "rows": [
+        {
+          "id": "plans",
+          "title": "Plans",
+          "cards": [
+            { "id": "plan-enterprise", "label": "Enterprise plan" },
+            { "id": "plan-team", "label": "Team plan" },
+            { "id": "plan-free", "label": "Free tier", "role": "muted" }
+          ]
+        }
+      ]
+    }
+  ],
+  "adjacent": [
+    {
+      "id": "external",
+      "title": "External systems",
+      "rows": [
+        {
+          "id": "providers",
+          "title": "Providers",
+          "cards": [
+            { "id": "payments", "label": "Payment processor", "detail": "Cards and bank transfers" }
+          ]
+        },
+        {
+          "id": "identity",
+          "title": "Identity",
+          "cards": [
+            { "id": "idp", "label": "Customer identity providers" }
+          ]
+        }
+      ]
+    }
+  ]
+}
