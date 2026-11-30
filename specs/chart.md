@@ -29,15 +29,15 @@
 
 | Member | Applies to | Meaning |
 |---|---|---|
-| `type` | all | `"band"` (categories), `"linear"` (numbers) or `"time"` (UTC instants) |
+| `type` | all | `"band"` (categories), `"linear"` (numbers), `"log"` (numbers above zero on a logarithmic scale, [Log axes](#log-axes)) or `"time"` (UTC instants) |
 | `label` | all | Axis title, at most 80 characters. The `y` title sits above the plot at the left edge; the `x` title sits below the tick labels at the right edge |
-| `domain` | all | Band: the categories in drawing order, 1–500, each once. Linear or time: `[min, max]` with `min` below `max` |
+| `domain` | all | Band: the categories in drawing order, 1–500, each once. Linear, log or time: `[min, max]` with `min` below `max` |
 | `zero` | linear | `true` includes zero in the computed domain |
-| `format` | linear | `{ "decimals": 0–6, "prefix": ≤ 8 chars, "suffix": ≤ 8 chars, "group": boolean }` for tick labels; `group` (default `true`) separates thousands with `,` |
+| `format` | linear, log | `{ "decimals": 0–6, "prefix": ≤ 8 chars, "suffix": ≤ 8 chars, "group": boolean }` for tick labels; `group` (default `true`) separates thousands with `,` |
 | `format` | time | A D3 time format string the Gantt axis accepts ([gantt.md](gantt.md#directives-and-configuration)), such as `"%b %Y"` |
 
 - `x` and `y` must not both be `band`, and must not both be `time` (`E021`).
-- Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
+- Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a log axis spans whole decades ([Log axes](#log-axes)); a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
 - A time axis that a candlestick draws on extends half the candle spacing, rounded up to a whole second, beyond its domain, computed or authored, at each end ([Candlesticks](#candlesticks)). With an authored domain, the drawn axis then runs past the authored ends; values are still checked against the authored domain, so the padding never rejects a value. A host that renders again with the drawn domain (`data-merlion-x-domain`) as an authored one sees it padded again.
 - With `domain`, every value drawn on the axis must lie inside it, or the chart fails with `E022`. A chart never clips a mark.
 - An authored value domain for a bar, or the `y` domain for an area without `y2`, must include zero (`E022`).
@@ -48,6 +48,7 @@
 | Axis | A value is | Rejected with `E022` |
 |---|---|---|
 | Linear | A JSON number, or a string matching `-?[0-9]+(\.[0-9]+)?` | `"6,538.76"`, `"1e3"`, `"+1"`, `" 1"`, `"n/a"`, `"5%"` |
+| Log | A linear value greater than zero | Every value a linear axis rejects, and `0`, `"0.00"`, `-2.5` |
 | Time | A string: `YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]Z`, read as UTC | A JSON number, an impossible date, a time without `Z` |
 | Band | A string, or a number's text as written | — |
 
@@ -61,12 +62,12 @@
 | `type` | Members | Axes | Draws |
 |---|---|---|---|
 | `bar` | `x`, `y`; `series`, `label`, `tone`, `stack`, `total` | One `band`, one `linear` | A bar from zero to the value. The value axis always includes zero; `zero: false` on it fails with `E021`. Bars of several series in one category sit side by side in series order, or stack with `stack` ([Stacking](#stacking)) |
-| `line` | `x`, `y`; `series`, `label`, `tone`, `dash` | `y` linear | One 2 px polyline per series through its rows in `x` order |
-| `area` | `x`, `y`; `y2`, `series`, `tone`, `stack` | `y` linear | A filled region between `y` and `y2`, or between `y` and zero without `y2`, or one layer of a stack with `stack` |
+| `line` | `x`, `y`; `series`, `label`, `tone`, `dash` | `y` linear or log | One 2 px polyline per series through its rows in `x` order |
+| `area` | `x`, `y`; `y2`, `series`, `tone`, `stack` | `y` linear, or log with `y2` | A filled region between `y` and `y2`, or between `y` and zero without `y2`, or one layer of a stack with `stack` |
 | `dot` | `x`, `y`; `series`, `label`, `tone` | Any | A circle of radius 4.5 px with a 1.5 px ring in the background colour |
-| `interval` | `x`, `y`, and exactly one of `x2`, `y2`; `series`, `label`, `tone`, `thickness` | The `x2` or `y2` axis linear or time | A segment from the value to the second value, with round caps |
-| `rule` | Exactly one of `x`, `y`; `text`, `tone`, `dash`, `thickness` | That axis linear or time | A line across the whole plot at the value |
-| `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear or time | A shaded band across the whole plot between the values |
+| `interval` | `x`, `y`, and exactly one of `x2`, `y2`; `series`, `label`, `tone`, `thickness` | The `x2` or `y2` axis linear, log or time | A segment from the value to the second value, with round caps |
+| `rule` | Exactly one of `x`, `y`; `text`, `tone`, `dash`, `thickness` | That axis linear, log or time | A line across the whole plot at the value |
+| `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear, log or time | A shaded band across the whole plot between the values |
 | `candlestick` | `x`, `open`, `high`, `low`, `close`; `label` | `x` band or time, `y` linear | A wick from `low` to `high` and a body from `open` to `close` ([Candlesticks](#candlesticks)) |
 
 - A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
@@ -108,6 +109,39 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - A row missing any of the five values, or its `label`, is not drawn and counts toward the mark's `I041`.
 - A candlestick adds no legend entry.
 
+## Log axes
+
+`"type": "log"` places each value at `log10` of the value, so equal ratios take equal lengths. [ADR-0018](adr/0018-log-axis-positions.md) records why positions come from fixed-point arithmetic on the written decimal.
+
+- Every value drawn on a log axis must be greater than zero. Zero or a negative value fails with `E022` naming its JSON path and the value as written: `` `/data/1/mwh`: a log axis needs a value greater than zero, found "0" ``.
+- Both ends of a log axis `domain` must be greater than zero (`E022` at `/{axis}/domain/{i}`).
+- A log axis must not set `zero` (`E021` at `/{axis}/zero`): it has no zero.
+- `line`, `dot`, `interval`, `rule` and `span` draw on a log axis, and so does an `area` with `y2`, which fills between two values above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, so each fails with `E021` at `/marks/{i}` when its value axis is log.
+- `x` and `y` may both be log.
+
+### Positions
+
+- A value's position, in decades, is `log10` of its text as written, a JSON number lexeme or a decimal string, never of its binary64 approximation. The integer part, `floor(log10)`, is exact. The fraction is `log10` of the first 19 significant digits, truncated, computed in integer arithmetic in units of 2^-64 decade and within 2^-59 decade of the exact value. The position is then rounded once to binary64.
+- A value written as a power of ten (`0.001`, `1e-3`, `1000.0`) sits at its integer exponent exactly, on the tick of that power.
+- A position never decreases as the value grows, across decade boundaries included.
+- A value sits `(p − p0) / (p1 − p0)` of the plot from the domain start, where `p`, `p0` and `p1` are the positions of the value and the domain ends. A tick at 10^k in a domain from 10^e0 to 10^e1 sits at exactly `(k − e0) / (e1 − e0)` of the plot.
+- Native and WASM output are byte-identical: no step calls a platform logarithm.
+
+### Domain
+
+- Without `domain`, a log axis spans whole decades, from the power of ten at or below the smallest value drawn on it to the power of ten at or above the largest. Each end then moves out to a multiple of the decade stride, so both ends are ticks.
+- A single value fills its decade: 30 alone gives 10 to 100. A single power of ten widens one decade each way: 100 alone gives 10 to 1,000.
+- An authored `domain` keeps its ends as written; they need not be ticks. Every value must lie inside it (`E022`), as on a linear axis.
+
+### Ticks
+
+- The decade stride is the smallest of 1, 2, 5, 10, 20, 50, … decades that spans at least 56 px of a `y` axis or 90 px of an `x` axis, the per-tick lengths of a linear axis, and at most 10,000 decades. Powers of ten at multiples of the stride are ticks.
+- With a stride of 1, ticks at 2 × 10^k and 5 × 10^k appear when `log10(2)` of a decade, the narrowest gap among 1, 2, 5 and 10, spans at least 56 px of a `y` axis or 90 px of an `x` axis.
+- If fewer than two of these ticks fall inside an authored domain, the axis takes linear ticks over the domain's values ([Layout](#layout)), each at the position of its exact decimal.
+- An axis has at most 64 ticks.
+- A tick label prints through the axis `format` from the tick's integer significand and exponent, never from a binary fraction, so `0.001`, `0.002` and `1,000,000,000` print exactly. Without `decimals`, the label of m × 10^k has max(−k, 0) fractional digits.
+- Each tick has a grid line carrying `data-merlion-value` with its label, as on a linear axis. A log axis has no zero line.
+
 ## Series and colour
 
 - Series take colours `--merlion-series-1` … `-8` in order: `series.domain` when given, else first appearance in marks, then rows. A series name outside `series.domain` fails with `E022`.
@@ -122,11 +156,11 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - A linear axis has about one tick per 56 px of height or 90 px of width, between 2 and 10, at the 1-2-5 steps of Heckbert's nice numbers. A tick label is printed from the integer multiple of its step, so it is exact. If widening to a whole step exceeds the finite binary64 range, the computed domain keeps that finite endpoint. A time axis uses the Gantt automatic interval for one tick per 90 px, aligned to UTC boundaries.
 - A band axis divides its length evenly among categories. A bar fills 72% of its category's step, at most 48 px per series on a vertical chart and 22 px per series on a horizontal one, where a stacked bar counts as one series; bars of one category are separated by a 2 px gap. A horizontal chart gives each category at least 28 px. Category labels wrap: below a vertical chart to their step, beside a horizontal chart to 180 px or 32% of the width.
 - Without `height`, a chart whose `y` axis is not `band` has a plot of `clamp(round(0.45 × width), 180, 380)` px.
-- Grid lines run from each tick of a linear or time axis across the plot. A zero line runs across the value axis of bars and areas, else across a linear `y` axis that spans zero.
+- Grid lines run from each tick of a linear, log or time axis across the plot. A zero line runs across the value axis of bars and areas, else across a linear `y` axis that spans zero. A log axis takes its ticks from [Log axes](#log-axes).
 
 ## SVG
 
-- The root has `class="merlion merlion-chart"` and `data-merlion-chart="1"`. `<title>` holds `title`; `<desc>` holds `description` or a generated sentence naming the mark types (`stacked bar`, `stacked area` for stacked marks), axes, row count and series count.
+- The root has `class="merlion merlion-chart"` and `data-merlion-chart="1"`. `<title>` holds `title`; `<desc>` holds `description` or a generated sentence naming the mark types (`stacked bar`, `stacked area` for stacked marks), axes with their types (`y axis Run time (log)`), row count and series count.
 - The root also carries the chart's scale, which the viewer's crosshair and brush read ([chart-interaction.md](chart-interaction.md), [ADR-0015](adr/0015-chart-interaction.md)):
 
 | Root attribute | Value |
@@ -158,8 +192,8 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -182,10 +216,11 @@ The fuel and drawn-text checks precede resolved-item allocation; exceeding eithe
 
 ## Out of scope
 
-Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, logarithmic scales, and annotations other than `rule` and `span`. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
+Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
 
 ## Validation
 
-- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, and each error code with its JSON path, including one fixture per stacking or candlestick error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick or log-axis error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

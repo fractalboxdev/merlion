@@ -149,6 +149,36 @@ Daily open, high, low and close, one candle per row:
 - Hover a candle, or read the outline, for `2026-03-02 | open 100.00 | high 100.38 | low 98.37 | close 99.35`: all four values as written.
 - A high below the open or close, or a low above them, fails with `E022` naming the cell.
 
+## A log axis
+
+When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
+
+```json
+{
+  "chart": 1,
+  "title": "Both engines gained about a decade of throughput every two years",
+  "x": { "type": "time", "format": "%Y" },
+  "y": { "type": "log", "label": "Records per second" },
+  "data": [
+    { "year": "2010", "engine": "Batch", "rate": "120" },
+    { "year": "2018", "engine": "Batch", "rate": "520000" },
+    { "year": "2026", "engine": "Batch", "rate": "2600000000" },
+    { "year": "2010", "engine": "Streaming", "rate": "3.5" },
+    { "year": "2018", "engine": "Streaming", "rate": "27000" },
+    { "year": "2026", "engine": "Streaming", "rate": "160000000" }
+  ],
+  "marks": [
+    { "type": "line", "x": "year", "y": "rate", "series": "engine", "label": "engine" },
+    { "type": "rule", "y": { "value": "1000000" }, "text": "Target", "dash": true }
+  ]
+}
+```
+
+- Ticks sit at powers of ten, with 2 and 5 between them when there is room. Labels go through `format`, so `0.002` prints as written and `1000000` as `1,000,000`.
+- Without `domain`, the axis spans whole decades around the values; a short chart labels every second or fifth decade.
+- A value written as a power of ten, such as `"1000000"` or the JSON number `1e6`, sits exactly on its grid line.
+- Every value, and each end of `domain`, must be above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, which a log axis does not have; an `area` with `y2` draws the band between two values.
+
 ## Values that fail loudly
 
 A chart that draws a wrong number is worse than one that does not draw. These fail with an error naming the JSON path:
@@ -161,6 +191,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - A stack that reaches past an authored `domain` (`E022`): the message names the stack and the sum it reaches.
 - `stack` without `series`, or on an area with `y2` (`E021`).
 - A candle whose high is below its open or close, or whose low is above them (`E022`).
+- Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 
