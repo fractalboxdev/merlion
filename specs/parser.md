@@ -119,8 +119,9 @@ The `fix` field lets an editor or an LLM loop apply the repair to the source tex
 | `E011` FrontMatterUnsupported | Error | YAML outside the accepted subset, or nested beyond 64 |
 | `E012` DirectiveTooLarge | Error | `%%{init}%%` JSON nested beyond 64 or with a string over 4,096 bytes |
 | `E013` StylesheetTooLarge | Error | Stylesheet over 64 KiB, 512 rules, 32 declarations per rule, 8 selectors per token rule, 16 theme names, 256 role selectors or block depth 2, or compiled output over 64 KiB ([svg-output.md](svg-output.md#stylesheet)) |
-| `E020`–`E023` | Error | Chart specs: invalid JSON, spec shape, value, more than eight series ([chart.md](chart.md#diagnostics)) |
+| `E020`–`E023` | Error | Chart specs: invalid JSON, spec shape, value, more than eight series ([chart.md](chart.md#diagnostics)). Layer-map specs use `E020` and `E021` with the same meanings ([layer-map.md](layer-map.md#diagnostics)) |
 | `E024` QuadrantValueOutOfRange | Error | A quadrant chart point coordinate outside 0–1 ([quadrant.md](quadrant.md#points)) |
+| `E025` LayerMapDuplicateId | Error | A layer-map id that an earlier zone, row or card already uses ([layer-map.md](layer-map.md#ids)) |
 | `W010` StyleRejected | Warning | Style property or value outside the accepted set, including a quadrant chart point style outside `radius`, `color`, `stroke-color` and `stroke-width` ([quadrant.md](quadrant.md#point-styles)) |
 | `W011` ClassNameRejected | Warning | `classDef` name outside `[A-Za-z_][A-Za-z0-9_-]{0,63}` |
 | `W012` LabelTruncated | Warning | Label longer than 4,096 bytes |
