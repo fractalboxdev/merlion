@@ -7,3 +7,5 @@ area-range.json 846146de4bab0e75 87993caeac84a390
 stacked-area.json 545f046150e8c7f9 54d5ec411a9c3159
 stacked-bars.json 8c2a838156e719b2 2fa12252adb4fc61
 stacked-signs.json a1fad1cd680ccbab 84f2c8de2c7baab7
+candles-time.json 0c7f74932c3bbaa3 e65e629cb3e268cb
+candles-band.json fe4790e5a8f41a3e 1d50f515c7aef5c5
