@@ -141,13 +141,14 @@ export type ChartValue = string | number;
 export type ChartChannel = string | { value: ChartValue };
 
 export interface ChartAxis {
-  type: "band" | "linear" | "time";
+  /** `"log"` places positive numbers by `log10`: ticks at powers of ten, no bars or stacked areas. */
+  type: "band" | "linear" | "log" | "time";
   label?: string;
-  /** Band: the categories in order. Linear or time: `[min, max]`. */
+  /** Band: the categories in order. Linear, log or time: `[min, max]`; log ends above zero. */
   domain?: ChartValue[];
   /** Linear only: include zero. Bars and areas without `y2` always do. */
   zero?: boolean;
-  /** Linear: tick label format. Time: a D3 time format such as `"%b %Y"`. */
+  /** Linear or log: tick label format. Time: a D3 time format such as `"%b %Y"`. */
   format?: { decimals?: number; prefix?: string; suffix?: string; group?: boolean } | string;
 }
 

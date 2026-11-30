@@ -259,7 +259,7 @@ fn read_value(
 ) -> Option<Val> {
     let pos = match axis.scale {
         ScaleType::Band => Pos::Cat(usize::MAX),
-        ScaleType::Linear => {
+        ScaleType::Linear | ScaleType::Log => {
             let v = if is_number {
                 text.parse::<f64>().ok().filter(|v| v.is_finite())
             } else {
@@ -275,6 +275,19 @@ fn read_value(
                         .any(|b| matches!(b, b'1'..=b'9'))
             });
             match v {
+                Some(v) if axis.scale == ScaleType::Log && v <= 0.0 => {
+                    cx.error(
+                        E_VALUE,
+                        at.0,
+                        at.1,
+                        alloc::format!(
+                            "`{}`: a log axis needs a value greater than zero, found \"{}\"",
+                            path,
+                            crate::diag::excerpt(text)
+                        ),
+                    );
+                    return None;
+                }
                 Some(v) => Pos::Num(v),
                 None => {
                     cx.error(
@@ -395,6 +408,11 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
     let continuous = |s: ScaleType| s != ScaleType::Band;
     match m.kind {
         Bar => {
+            if (xs == ScaleType::Band && ys == ScaleType::Log)
+                || (ys == ScaleType::Band && xs == ScaleType::Log)
+            {
+                return fail(cx, "a bar draws from zero, which a log axis does not have");
+            }
             let ok = (xs == ScaleType::Band && ys == ScaleType::Linear)
                 || (ys == ScaleType::Band && xs == ScaleType::Linear);
             if !ok {
@@ -413,8 +431,20 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
             }
         }
         Line | Area => {
-            if ys != ScaleType::Linear {
-                return fail(cx, "a line or area mark needs a linear y axis");
+            if ys != ScaleType::Linear && ys != ScaleType::Log {
+                return fail(cx, "a line or area mark needs a linear or log y axis");
+            }
+            if m.kind == Area && ys == ScaleType::Log && m.stack {
+                return fail(
+                    cx,
+                    "a stacked area stacks from zero, which a log axis does not have",
+                );
+            }
+            if m.kind == Area && ys == ScaleType::Log && m.y2.is_none() {
+                return fail(
+                    cx,
+                    "an area without `y2` fills to zero, which a log axis does not have",
+                );
             }
             if m.kind == Area && spec.y.zero == Some(false) && m.y2.is_none() {
                 return fail(
@@ -427,13 +457,13 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
         Interval => {
             let end_axis = if m.x2.is_some() { xs } else { ys };
             if !continuous(end_axis) {
-                return fail(cx, "an interval runs along a linear or time axis");
+                return fail(cx, "an interval runs along a linear, log or time axis");
             }
         }
         Rule | Span => {
             let axis = if m.x.is_some() { xs } else { ys };
             if !continuous(axis) {
-                return fail(cx, "a rule or span sits on a linear or time axis");
+                return fail(cx, "a rule or span sits on a linear, log or time axis");
             }
         }
         Candlestick => {
@@ -560,7 +590,7 @@ fn resolve_values(
         diags,
         errors: 0,
     };
-    if spec.x.scale == spec.y.scale && spec.x.scale != ScaleType::Linear {
+    if spec.x.scale == spec.y.scale && matches!(spec.x.scale, ScaleType::Band | ScaleType::Time) {
         cx.error(
             super::spec::E_SPEC,
             spec.y.start,

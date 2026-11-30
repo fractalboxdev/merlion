@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 
 use super::resolve::{Item, MarkData, Pos, Resolved, Val};
 use super::scale::{self, Step};
-use super::spec::{MarkType, ScaleType, Spec, Tone};
+use super::spec::{Axis, MarkType, ScaleType, Spec, Tone};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::layout::LayoutError;
@@ -178,12 +178,26 @@ impl Measure<'_> {
     }
 }
 
-/// A continuous axis: its domain and, for a linear one, the tick step.
+/// A continuous axis: its domain and, for a linear one, the tick step. A log axis holds
+/// its domain in decades and its decade stride.
 #[derive(Clone, Copy, Debug)]
 struct Continuous {
     d0: f64,
     d1: f64,
     step: Option<Step>,
+    log: bool,
+}
+
+impl Continuous {
+    /// Where the value `n`, written as `v`, sits along the axis: `n`, or on a log axis
+    /// `log10` of the text as written.
+    fn coord(&self, v: &Val, n: f64) -> f64 {
+        if self.log {
+            scale::log_coord(&v.raw).unwrap_or(self.d0)
+        } else {
+            n
+        }
+    }
 }
 
 /// Whether some bar or area uses axis `x` (true) or `y` (false) as its value axis.
@@ -195,7 +209,8 @@ fn needs_zero(r: &Resolved, on_x: bool) -> bool {
     })
 }
 
-fn values_on(r: &Resolved, on_x: bool) -> Vec<f64> {
+/// The values drawn on axis `x` (true) or `y` (false); on a log axis, in decades.
+fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
     let mut out = Vec::new();
     for m in &r.marks {
         for it in &m.items {
@@ -206,7 +221,11 @@ fn values_on(r: &Resolved, on_x: bool) -> Vec<f64> {
             };
             for v in vals.into_iter().flatten() {
                 if let Pos::Num(n) = v.pos {
-                    out.push(n);
+                    if log {
+                        out.extend(scale::log_coord(&v.raw));
+                    } else {
+                        out.push(n);
+                    }
                 }
             }
             // A stacked item spans its stack's extent along the value axis.
@@ -269,6 +288,7 @@ fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
         d0: c.d0 - pad,
         d1: c.d1 + pad,
         step: c.step,
+        log: c.log,
     };
     (padded, gap)
 }
@@ -288,9 +308,14 @@ fn continuous(
     per_tick: f64,
 ) -> Continuous {
     let count = clamp(round(length / per_tick), 2.0, 10.0);
+    let log = scale_type == ScaleType::Log;
     if let Some((d0, d1)) = authored {
-        let step = (scale_type == ScaleType::Linear).then(|| scale::domain_step(d0, d1, count));
-        return Continuous { d0, d1, step };
+        let step = match scale_type {
+            ScaleType::Linear => Some(scale::domain_step(d0, d1, count)),
+            ScaleType::Log => Some(scale::decade_stride(length / (d1 - d0), per_tick)),
+            _ => None,
+        };
+        return Continuous { d0, d1, step, log };
     }
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
@@ -311,6 +336,16 @@ fn continuous(
             d0: lo,
             d1: hi,
             step: None,
+            log,
+        };
+    }
+    if log {
+        let (d0, d1, stride) = scale::log_domain(lo, hi, length, per_tick);
+        return Continuous {
+            d0,
+            d1,
+            step: Some(stride),
+            log,
         };
     }
     if zero || spec_zero == Some(true) {
@@ -324,21 +359,46 @@ fn continuous(
         d0,
         d1,
         step: Some(scale::domain_step(d0, d1, count)),
+        log,
     }
 }
 
-/// Tick values and labels of a continuous axis.
+/// The authored domain as the axis places it: `values`, or on a log axis `log10` of each
+/// end as written, in decades.
+fn authored(axis: &Axis, values: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    if axis.scale != ScaleType::Log {
+        return values;
+    }
+    let d = axis.domain.as_ref()?;
+    Some((
+        scale::log_coord(&d.first()?.text)?,
+        scale::log_coord(&d.get(1)?.text)?,
+    ))
+}
+
+/// Tick positions and labels of a continuous axis: values, or decades on a log axis.
+/// `values` is the authored domain of a log axis, for its linear ticks when too few
+/// powers of ten fall inside it.
 fn continuous_ticks(
     c: &Continuous,
-    scale_type: ScaleType,
-    spec: &super::spec::Axis,
+    spec: &Axis,
     length: f64,
+    per_tick: f64,
+    values: Option<(f64, f64)>,
 ) -> Vec<(f64, String)> {
-    match (scale_type, c.step) {
+    match (spec.scale, c.step) {
         (ScaleType::Linear, Some(step)) => scale::ticks(c.d0, c.d1, step, MAX_TICKS)
             .into_iter()
             .map(|t| (t.value, scale::tick_label(t, step, &spec.format)))
             .collect(),
+        (ScaleType::Log, Some(stride)) => scale::log_ticks(
+            (c.d0, c.d1),
+            stride,
+            (length, per_tick),
+            values,
+            &spec.format,
+            MAX_TICKS,
+        ),
         (ScaleType::Time, _) => scale::time_ticks(
             c.d0 as i64,
             c.d1 as i64,
@@ -463,8 +523,10 @@ pub fn layout(
     let horizontal = r.y.scale == ScaleType::Band;
     let x_zero = needs_zero(r, true);
     let y_zero = needs_zero(r, false);
-    let xs = values_on(r, true);
-    let ys = values_on(r, false);
+    let xs = values_on(r, true, r.x.scale == ScaleType::Log);
+    let ys = values_on(r, false, r.y.scale == ScaleType::Log);
+    let x_authored = authored(&spec.x, r.x_domain);
+    let y_authored = authored(&spec.y, r.y_domain);
     let mut marks_geom: Vec<MarkGeom>;
     let plot: Rect;
     let height: f64;
@@ -612,13 +674,13 @@ pub fn layout(
         let c = continuous(
             spec.x.zero,
             r.x.scale,
-            r.x_domain,
+            x_authored,
             &xs,
             x_zero,
             plot.w,
             90.0,
         );
-        for (v, s) in continuous_ticks(&c, r.x.scale, &spec.x, plot.w) {
+        for (v, s) in continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain) {
             let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
             let label = ms.text(&s, 200.0);
             let half = label.width / 2.0;
@@ -661,13 +723,13 @@ pub fn layout(
             let c = continuous(
                 spec.y.zero,
                 r.y.scale,
-                r.y_domain,
+                y_authored,
                 &ys,
                 y_zero,
                 plot_h,
                 56.0,
             );
-            y_labels = continuous_ticks(&c, r.y.scale, &spec.y, plot_h)
+            y_labels = continuous_ticks(&c, &spec.y, plot_h, 56.0, r.y_domain)
                 .into_iter()
                 .map(|(v, s)| (v, ms.text(&s, 200.0), s))
                 .collect();
@@ -699,6 +761,7 @@ pub fn layout(
             d0: 0.0,
             d1: 1.0,
             step: None,
+            log: false,
         });
         let plot_h = max(total - plot_y - bottom, 60.0);
         height = plot_y + plot_h + bottom;
@@ -751,7 +814,7 @@ pub fn layout(
             let c = continuous(
                 spec.x.zero,
                 r.x.scale,
-                r.x_domain,
+                x_authored,
                 &xs,
                 x_zero,
                 plot.w,
@@ -761,7 +824,7 @@ pub fn layout(
                 Some(_) => pad_for_candles(c, candle_gap(r)).0,
                 None => c,
             };
-            for (v, s) in continuous_ticks(&c, r.x.scale, &spec.x, plot.w) {
+            for (v, s) in continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain) {
                 let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
                 let label = ms.text(&s, 200.0);
                 let half = label.width / 2.0;
@@ -789,14 +852,18 @@ pub fn layout(
     let px = |v: &Val| -> f64 {
         match (v.pos, &x_band, &x_cont) {
             (Pos::Cat(i), Some(b), _) => b.centre(i),
-            (Pos::Num(n), _, Some(c)) => scale::map(n, c.d0, c.d1, plot.x, plot.x + plot.w),
+            (Pos::Num(n), _, Some(c)) => {
+                scale::map(c.coord(v, n), c.d0, c.d1, plot.x, plot.x + plot.w)
+            }
             _ => plot.x,
         }
     };
     let py = |v: &Val| -> f64 {
         match (v.pos, &y_band, &y_cont) {
             (Pos::Cat(i), Some(b), _) => b.centre(i),
-            (Pos::Num(n), _, Some(c)) => scale::map(n, c.d0, c.d1, plot.y + plot.h, plot.y),
+            (Pos::Num(n), _, Some(c)) => {
+                scale::map(c.coord(v, n), c.d0, c.d1, plot.y + plot.h, plot.y)
+            }
             _ => plot.y + plot.h,
         }
     };
