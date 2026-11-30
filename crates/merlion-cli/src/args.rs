@@ -33,7 +33,7 @@ shapes. `render --css` bakes it into the SVG: `--theme` picks a [data-theme] blo
 prefers-color-scheme: dark variant. --strict turns W017-W019 into errors.
 
 `--chart` reads a merlion-chart/1 JSON spec instead of Mermaid source: rows of values
-and marks that draw them (bar, line, area, dot, interval, rule, span).
+and marks that draw them (bar, line, area, dot, interval, candlestick, rule, span).
 
 Decisions, stores, terminals and top-level subgraphs take automatic tones unless an
 element has its own class or style; --no-auto-tone draws them untoned.

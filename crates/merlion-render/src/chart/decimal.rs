@@ -149,6 +149,44 @@ impl Dec {
         normalise(neg, digits, exp)
     }
 
+    /// The order of the exact values, without aligning their exponents.
+    pub fn compare(&self, other: &Dec) -> core::cmp::Ordering {
+        use core::cmp::Ordering;
+        match (self.is_negative(), other.is_negative()) {
+            (true, false) => return Ordering::Less,
+            (false, true) => return Ordering::Greater,
+            _ => {}
+        }
+        let magnitude = match (self.is_zero(), other.is_zero()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => {
+                // The leading digit's position, then the digits from the leading one down;
+                // the lowest stored digit is never zero, so a longer tail is larger.
+                let lead = |d: &Dec| d.exp + d.digits.len() as i64;
+                lead(self).cmp(&lead(other)).then_with(|| {
+                    let mut a = self.digits.iter().rev();
+                    let mut b = other.digits.iter().rev();
+                    loop {
+                        match (a.next(), b.next()) {
+                            (Some(x), Some(y)) if x == y => continue,
+                            (Some(x), Some(y)) => return x.cmp(y),
+                            (Some(_), None) => return Ordering::Greater,
+                            (None, Some(_)) => return Ordering::Less,
+                            (None, None) => return Ordering::Equal,
+                        }
+                    }
+                })
+            }
+        };
+        if self.is_negative() {
+            magnitude.reverse()
+        } else {
+            magnitude
+        }
+    }
+
     /// The coefficient's digits for a lower exponent `exp`, least significant first.
     fn aligned(&self, exp: i64) -> Vec<u8> {
         let shift = usize::try_from(self.exp - exp).unwrap_or(0);
@@ -342,6 +380,33 @@ mod tests {
         assert_eq!(zero.places, u32::MAX);
         for bad in ["", "-", "1.", ".5", "1e", "+1", "1,5", " 1"] {
             assert_eq!(Dec::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn comparison_orders_exact_values() {
+        use core::cmp::Ordering::{Equal, Greater, Less};
+        let cmp = |a: &str, b: &str| {
+            Dec::parse(a)
+                .unwrap()
+                .value
+                .compare(&Dec::parse(b).unwrap().value)
+        };
+        for (a, b, order) in [
+            ("1", "1.00", Equal),
+            ("0", "-0.0", Equal),
+            ("1.5e2", "150", Equal),
+            ("1", "1.00000000000000001", Less),
+            ("10", "9.99", Greater),
+            ("0.1", "0.09", Greater),
+            ("-2.40", "-2.4000001", Greater),
+            ("-1", "0", Less),
+            ("0", "0.001", Less),
+            ("1e300", "1e-300", Greater),
+            ("-1e300", "-1e-300", Less),
+        ] {
+            assert_eq!(cmp(a, b), order, "{a} vs {b}");
+            assert_eq!(cmp(b, a), order.reverse(), "{b} vs {a}");
         }
     }
 

@@ -152,11 +152,16 @@ export interface ChartAxis {
 }
 
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;
   y2?: ChartChannel;
+  /** Candlestick: the four values of each candle, on the linear `y` axis. */
+  open?: ChartChannel;
+  high?: ChartChannel;
+  low?: ChartChannel;
+  close?: ChartChannel;
   /** A field whose value names the series, or a constant series name. */
   series?: ChartChannel;
   /** A field whose value is drawn beside each mark, as written. */

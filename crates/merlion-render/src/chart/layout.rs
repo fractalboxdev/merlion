@@ -32,6 +32,9 @@ const MAX_BAR: f64 = 48.0;
 const MIN_ROW: f64 = 28.0;
 /// Surface gap between adjacent fills of one group (specs/chart.md#marks).
 const FILL_GAP: f64 = 2.0;
+/// Share of the spacing between candles a candle's body fills, and its widest body.
+const CANDLE_SHARE: f64 = 0.6;
+const MAX_CANDLE: f64 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
@@ -72,6 +75,15 @@ pub enum Shape {
     },
     Shade {
         rect: Rect,
+    },
+    /// A candle: a wick at `x` from `high` to `low`, under a body from open to close that
+    /// is hollow when `rising` and solid otherwise.
+    Candle {
+        x: f64,
+        high: f64,
+        low: f64,
+        body: Rect,
+        rising: bool,
     },
 }
 
@@ -201,6 +213,12 @@ fn values_on(r: &Resolved, on_x: bool) -> Vec<f64> {
             if let Some(s) = it.segment.filter(|_| m.horizontal == on_x) {
                 out.push(s.start);
                 out.push(s.end);
+            }
+            // A candle spans its low to its high.
+            if let Some(c) = it.ohlc.as_deref().filter(|_| !on_x) {
+                for v in [&c.low, &c.high] {
+                    out.push(v.pos.num());
+                }
             }
         }
     }
@@ -476,7 +494,9 @@ pub fn layout(
                     bottom_gutter = max(bottom_gutter, line_h + LABEL_GAP);
                 }
             }
-            (MarkType::Interval, false) => top_gutter = max(top_gutter, line_h + LABEL_GAP),
+            (MarkType::Interval | MarkType::Candlestick, false) => {
+                top_gutter = max(top_gutter, line_h + LABEL_GAP)
+            }
             (MarkType::Dot, true) => {
                 let w = label_width(&mut ms, m, None) + DOT_R + LABEL_GAP;
                 right_gutter = max(right_gutter, w);
@@ -779,6 +799,12 @@ pub fn layout(
             if let Some(v) = &it.x {
                 d.push(("data-merlion-x", v.raw.clone()));
             }
+            if let Some(c) = &it.ohlc {
+                d.push(("data-merlion-open", c.open.raw.clone()));
+                d.push(("data-merlion-high", c.high.raw.clone()));
+                d.push(("data-merlion-low", c.low.raw.clone()));
+                d.push(("data-merlion-close", c.close.raw.clone()));
+            }
             if let Some(v) = &it.y {
                 d.push(("data-merlion-y", v.raw.clone()));
             }
@@ -795,6 +821,22 @@ pub fn layout(
         };
         let tip_of = |it: &Item| {
             let mut t = Vec::new();
+            // `{x} | open {o} | high {h} | low {l} | close {c}`, each value as written.
+            if let Some(c) = &it.ohlc {
+                if let Some(x) = &it.x {
+                    t.push(x.raw.clone());
+                }
+                for (word, v) in [
+                    (" | open ", &c.open),
+                    (" | high ", &c.high),
+                    (" | low ", &c.low),
+                    (" | close ", &c.close),
+                ] {
+                    t.push(Rc::from(word));
+                    t.push(v.raw.clone());
+                }
+                return t;
+            }
             if matches!(m.kind, MarkType::Rule | MarkType::Span) {
                 if let Some(note) = &m.text {
                     t.push(Rc::from(note.as_str()));
@@ -1124,6 +1166,69 @@ pub fn layout(
                             x2,
                             y2,
                             width,
+                        },
+                        label,
+                        tip: tip_of(it),
+                        data: data_of(it),
+                    });
+                }
+            }
+            MarkType::Candlestick => {
+                // The spacing between candles: the category step on a band axis, else the
+                // closest two distinct instants, or the plot width for a single instant.
+                let spacing = match &x_band {
+                    Some(b) => b.step,
+                    None => {
+                        let mut xs: Vec<f64> = m
+                            .items
+                            .iter()
+                            .filter_map(|it| it.x.as_ref())
+                            .map(px)
+                            .collect();
+                        xs.sort_by(f64::total_cmp);
+                        xs.windows(2)
+                            .map(|w| w[1] - w[0])
+                            .filter(|d| *d > 0.0)
+                            .fold(plot.w, min)
+                    }
+                };
+                let body_w = clamp(spacing * CANDLE_SHARE, 1.0, MAX_CANDLE);
+                for it in &m.items {
+                    let (Some(xv), Some(c)) = (&it.x, &it.ohlc) else {
+                        continue;
+                    };
+                    let x = px(xv);
+                    let (open, close) = (py(&c.open), py(&c.close));
+                    // A doji, open equal to close, still draws a 1 px body line.
+                    let (top, h) = if (open - close).abs() < 1.0 {
+                        ((open + close) / 2.0 - 0.5, 1.0)
+                    } else {
+                        (min(open, close), (open - close).abs())
+                    };
+                    let body = Rect {
+                        x: x - body_w / 2.0,
+                        y: top,
+                        w: body_w,
+                        h,
+                    };
+                    let high = py(&c.high);
+                    let label = it.label.as_ref().map(|l| {
+                        let label = ms.text(l, 160.0);
+                        TextGeom {
+                            x,
+                            y: min(high, top) - LABEL_GAP - label.height / 2.0,
+                            label,
+                        }
+                    });
+                    g.items.push(ItemGeom {
+                        row: it.row,
+                        series: None,
+                        shape: Shape::Candle {
+                            x,
+                            high,
+                            low: py(&c.low),
+                            body,
+                            rising: c.rising,
                         },
                         label,
                         tip: tip_of(it),

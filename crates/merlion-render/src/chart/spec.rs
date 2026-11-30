@@ -75,6 +75,7 @@ pub enum MarkType {
     Interval,
     Rule,
     Span,
+    Candlestick,
 }
 
 impl MarkType {
@@ -87,6 +88,7 @@ impl MarkType {
             MarkType::Interval => "interval",
             MarkType::Rule => "rule",
             MarkType::Span => "span",
+            MarkType::Candlestick => "candlestick",
         }
     }
 }
@@ -105,6 +107,11 @@ pub struct Mark {
     pub y: Option<Channel>,
     pub x2: Option<Channel>,
     pub y2: Option<Channel>,
+    /// A candlestick's four values, on the `y` axis.
+    pub open: Option<Channel>,
+    pub high: Option<Channel>,
+    pub low: Option<Channel>,
+    pub close: Option<Channel>,
     pub series: Option<Channel>,
     pub label: Option<String>,
     pub text: Option<String>,
@@ -165,6 +172,27 @@ pub const MAX_TITLE: usize = 200;
 pub const MAX_DESCRIPTION: usize = 2_000;
 pub const MAX_LABEL: usize = 80;
 pub const MAX_AFFIX: usize = 8;
+
+/// Every member a mark object can have; each mark type accepts a subset.
+const MARK_MEMBERS: [&str; 17] = [
+    "type",
+    "x",
+    "y",
+    "x2",
+    "y2",
+    "series",
+    "label",
+    "text",
+    "tone",
+    "thickness",
+    "dash",
+    "stack",
+    "total",
+    "open",
+    "high",
+    "low",
+    "close",
+];
 
 struct Reader<'a> {
     positions: json::Positions<'a>,
@@ -506,25 +534,7 @@ impl Reader<'_> {
 
     fn mark(&mut self, v: &Value, path: &str) -> Option<Mark> {
         let m = self.members(v, path)?;
-        self.known(
-            m,
-            &[
-                "type",
-                "x",
-                "y",
-                "x2",
-                "y2",
-                "series",
-                "label",
-                "text",
-                "tone",
-                "thickness",
-                "dash",
-                "stack",
-                "total",
-            ],
-            path,
-        );
+        self.known(m, &MARK_MEMBERS, path);
         let kind = match m.iter().find(|(k, _)| k == "type") {
             Some((_, t)) => match t.as_str() {
                 Some("bar") => MarkType::Bar,
@@ -534,12 +544,13 @@ impl Reader<'_> {
                 Some("interval") => MarkType::Interval,
                 Some("rule") => MarkType::Rule,
                 Some("span") => MarkType::Span,
+                Some("candlestick") => MarkType::Candlestick,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\" or \"span\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\" or \"candlestick\"",
                     );
                     return None;
                 }
@@ -555,6 +566,10 @@ impl Reader<'_> {
             y: None,
             x2: None,
             y2: None,
+            open: None,
+            high: None,
+            low: None,
+            close: None,
             series: None,
             label: None,
             text: None,
@@ -573,6 +588,10 @@ impl Reader<'_> {
                 "y" => mark.y = self.channel(v, &p),
                 "x2" => mark.x2 = self.channel(v, &p),
                 "y2" => mark.y2 = self.channel(v, &p),
+                "open" => mark.open = self.channel(v, &p),
+                "high" => mark.high = self.channel(v, &p),
+                "low" => mark.low = self.channel(v, &p),
+                "close" => mark.close = self.channel(v, &p),
                 "series" => mark.series = self.channel(v, &p),
                 "label" => mark.label = self.field(v, &p),
                 "text" => mark.text = self.string(v, &p, MAX_LABEL),
@@ -632,26 +651,11 @@ impl Reader<'_> {
             ],
             Rule => &["type", "x", "y", "text", "tone", "dash", "thickness"],
             Span => &["type", "x", "y", "x2", "y2", "text"],
+            // A candle's colour comes from its direction, so it takes no `series` or `tone`.
+            Candlestick => &["type", "x", "open", "high", "low", "close", "label"],
         };
         for (k, v) in m {
-            if !allowed.contains(&k.as_str())
-                && [
-                    "type",
-                    "x",
-                    "y",
-                    "x2",
-                    "y2",
-                    "series",
-                    "label",
-                    "text",
-                    "tone",
-                    "thickness",
-                    "dash",
-                    "stack",
-                    "total",
-                ]
-                .contains(&k.as_str())
-            {
+            if !allowed.contains(&k.as_str()) && MARK_MEMBERS.contains(&k.as_str()) {
                 self.error(
                     v.start,
                     v.end,
@@ -686,6 +690,11 @@ impl Reader<'_> {
                         path,
                         "a rule mark needs exactly one of `x` and `y`",
                     );
+                }
+            }
+            Candlestick => {
+                for k in ["x", "open", "high", "low", "close"] {
+                    require(self, k);
                 }
             }
             Span => {
