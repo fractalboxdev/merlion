@@ -9,6 +9,8 @@
 //!   `merlion render --json`); `check` gives `{diagnostics, error}`.
 //! - `render_chart(…)` and `check_chart(…)` take a `merlion-chart/1` JSON spec
 //!   (specs/chart.md) in place of Mermaid source and return the same shapes.
+//! - `render_layer_map(…)` and `check_layer_map(…)` take a `merlion-layer-map/1` JSON
+//!   spec (specs/layer-map.md) and return the same shapes.
 //! - `compile_stylesheet(css_ptr, css_len, opts_ptr, opts_len) -> ptr` returns
 //!   `{css, palette, diagnostics, error}`: the compiled page CSS, the palette JSON of
 //!   the chosen themes (`index.d.ts` `Palette`) and the compiler's diagnostics.
@@ -54,6 +56,11 @@ pub fn render_chart_json(src: &[u8], opts: &[u8]) -> String {
     render_json_with(src, opts, merlion_render::render_chart)
 }
 
+/// The JSON of `render_layer_map` for already-copied inputs: the same shape as `render`.
+pub fn render_layer_map_json(src: &[u8], opts: &[u8]) -> String {
+    render_json_with(src, opts, merlion_render::render_layer_map)
+}
+
 fn render_json_with(
     src: &[u8],
     opts: &[u8],
@@ -97,6 +104,11 @@ pub fn check_json(src: &[u8], opts: &[u8]) -> String {
 /// The JSON of `check_chart` for already-copied inputs.
 pub fn check_chart_json(src: &[u8], opts: &[u8]) -> String {
     check_json_with(src, opts, merlion_render::check_chart)
+}
+
+/// The JSON of `check_layer_map` for already-copied inputs.
+pub fn check_layer_map_json(src: &[u8], opts: &[u8]) -> String {
+    check_json_with(src, opts, merlion_render::check_layer_map)
 }
 
 fn check_json_with(src: &[u8], opts: &[u8], checker: fn(&str, bool) -> Vec<Diagnostic>) -> String {
@@ -383,6 +395,39 @@ pub unsafe extern "C" fn check_chart(
     into_result(check_chart_json(src, opts))
 }
 
+/// Renders one `merlion-layer-map/1` JSON spec (specs/layer-map.md); returns a result
+/// buffer with the shape of [`render`]'s.
+///
+/// # Safety
+/// As for [`render`].
+#[no_mangle]
+pub unsafe extern "C" fn render_layer_map(
+    src_ptr: *const u8,
+    src_len: usize,
+    opts_ptr: *const u8,
+    opts_len: usize,
+) -> *mut u8 {
+    // SAFETY: forwarded caller contract.
+    let (src, opts) = unsafe { (host_bytes(src_ptr, src_len), host_bytes(opts_ptr, opts_len)) };
+    into_result(render_layer_map_json(src, opts))
+}
+
+/// Checks a layer-map spec without drawing it; returns `{diagnostics, error}`.
+///
+/// # Safety
+/// As for [`render`].
+#[no_mangle]
+pub unsafe extern "C" fn check_layer_map(
+    src_ptr: *const u8,
+    src_len: usize,
+    opts_ptr: *const u8,
+    opts_len: usize,
+) -> *mut u8 {
+    // SAFETY: forwarded caller contract.
+    let (src, opts) = unsafe { (host_bytes(src_ptr, src_len), host_bytes(opts_ptr, opts_len)) };
+    into_result(check_layer_map_json(src, opts))
+}
+
 /// Compiles a stylesheet; returns a result buffer with `{css, palette, diagnostics,
 /// error}`.
 ///
@@ -400,8 +445,8 @@ pub unsafe extern "C" fn compile_stylesheet(
     into_result(compile_stylesheet_json(css, opts))
 }
 
-/// Frees a result buffer from `render`, `check`, `render_chart`, `check_chart` or
-/// `compile_stylesheet`. Null is a no-op.
+/// Frees a result buffer from `render`, `check`, `render_chart`, `check_chart`,
+/// `render_layer_map`, `check_layer_map` or `compile_stylesheet`. Null is a no-op.
 ///
 /// # Safety
 /// `ptr` must be a result buffer not yet freed.
@@ -493,6 +538,17 @@ mod tests {
         assert!(out.starts_with(r#"{"svg":"<svg"#), "{out}");
         assert!(out.contains(r#""error":null"#), "{out}");
         let bad = check_chart_json(br#"{"chart":2}"#, b"");
+        assert!(bad.contains(r#""code":"E021""#), "{bad}");
+    }
+
+    #[test]
+    fn render_layer_map_json_has_the_render_shape() {
+        let spec = br#"{"layerMap":1,"title":"t","zones":[{"id":"z","title":"Z","rows":[{"id":"r","cards":[{"id":"a","label":"A"}]}]}]}"#;
+        let out = render_layer_map_json(spec, b"");
+        assert!(out.starts_with(r#"{"svg":"<svg"#), "{out}");
+        assert!(out.contains("merlion-layer-map"), "{out}");
+        assert!(out.contains(r#""error":null"#), "{out}");
+        let bad = check_layer_map_json(br#"{"layerMap":2}"#, b"");
         assert!(bad.contains(r#""code":"E021""#), "{bad}");
     }
 

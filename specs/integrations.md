@@ -9,8 +9,10 @@ merlion render [<input>] [-o <output>] [--width <px>] [--direction auto]
                [--css <file>] [--theme <name>] [--auto-dark <name>] [--no-auto-tone]
 merlion render --chart [<spec.json>] [-o <output>] [--width <px>] [--font …] [--strict]
                [--outline <file>] [--json] [--css <file>]
+merlion render --layer-map [<spec.json>] [-o <output>] [--width <px>] [--font …] [--strict]
+               [--outline <file>] [--json] [--css <file>] [--no-auto-tone]
 merlion css    [<input.css>] [-o <output.css>] [--strict] [--follow-symlinks]
-merlion check  [<input>...] [--chart] [--strict] [--fix]
+merlion check  [<input>...] [--chart | --layer-map] [--strict] [--fix]
 merlion outline [<input>] [--follow-symlinks]
 merlion --version
 ```
@@ -22,6 +24,7 @@ merlion --version
 - `--css` bakes a stylesheet into the output ([svg-output.md](svg-output.md#palette)). `--theme <name>` picks the `[data-theme="<name>"]` block over `:root`; the default is `:root` alone. `--auto-dark <name>` adds the named block as the `prefers-color-scheme: dark` variant. A name the stylesheet does not define is a usage error (exit 2). Neither flag reads the `:root:not([data-theme])` media block. A Markdown input parses the stylesheet once for all its blocks. Without `--css`, built-in roles still render in their default tones ([svg-output.md](svg-output.md#built-in-roles)).
 - Decisions, stores, terminals and top-level subgraphs take automatic tones ([svg-output.md](svg-output.md#automatic-tones)); `--no-auto-tone` sets `auto_tone: false` and draws them untoned, byte-identical to the core with that option.
 - `--chart` reads the input as a `merlion-chart/1` JSON spec ([chart.md](chart.md)) and renders it through `render_chart`; `check --chart` checks every input as one. A chart reads no layout hint, so `--chart` with `--hint` or `--batch` is a usage error.
+- `--layer-map` reads the input as a `merlion-layer-map/1` JSON spec ([layer-map.md](layer-map.md)) and renders it through `render_layer_map`; `check --layer-map` checks every input as one. A layer map reads no layout hint, so `--layer-map` with `--hint` or `--batch` is a usage error, as is `--layer-map` with `--chart`.
 - Front matter and `%%{init}%%` never name a stylesheet.
 - Exit codes: `0` every diagram rendered (warnings allowed); `1` at least one diagram failed to parse or render; `2` usage error; `3` at least one input exceeds limits (`TooLarge`) and none failed otherwise.
 
@@ -45,6 +48,8 @@ export function render(source: string, options?: RenderOptions): RenderResult;
 export function check(source: string, options?: { strict?: boolean }): Diagnostic[];
 export function renderChart(spec: ChartSpec | string, options?: RenderOptions): RenderResult;
 export function checkChart(spec: ChartSpec | string, options?: { strict?: boolean }): Diagnostic[];
+export function renderLayerMap(spec: LayerMapSpec | string, options?: RenderOptions): RenderResult;
+export function checkLayerMap(spec: LayerMapSpec | string, options?: { strict?: boolean }): Diagnostic[];
 export function compileStylesheet(
   css: string,
   options?: { theme?: string; autoDark?: string; strict?: boolean },

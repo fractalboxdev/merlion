@@ -83,6 +83,74 @@ fn chart_render_and_check_read_a_json_spec() {
 }
 
 #[test]
+fn layer_map_render_and_check_read_a_json_spec() {
+    let dir = tempdir("layer-map");
+    let src = include_str!("../../merlion-render/tests/fixtures/layer-map/platform.json");
+    fs::write(dir.join("platform.json"), src).unwrap();
+    let rendered = merlion(
+        &dir,
+        &[
+            "render",
+            "--layer-map",
+            "--strict",
+            "--width",
+            "960",
+            "platform.json",
+            "-o",
+            "platform.svg",
+            "--outline",
+            "platform.txt",
+        ],
+        None,
+    );
+    assert!(rendered.status.success(), "{}", stderr(&rendered));
+    let opts = merlion_render::RenderOptions {
+        strict: true,
+        target_width: 960.0,
+        ..Default::default()
+    };
+    let core = merlion_render::render_layer_map(src, &opts);
+    let svg = fs::read_to_string(dir.join("platform.svg")).unwrap();
+    assert_eq!(Some(svg.as_str()), core.svg.as_deref());
+    assert_eq!(
+        fs::read_to_string(dir.join("platform.txt")).unwrap(),
+        core.outline.unwrap()
+    );
+    // Standard input reads the same spec.
+    let piped = merlion(
+        &dir,
+        &["render", "--layer-map", "--width", "960"],
+        Some(src),
+    );
+    assert!(piped.status.success(), "{}", stderr(&piped));
+    assert_eq!(
+        stdout(&piped),
+        merlion_render::render_layer_map(
+            src,
+            &merlion_render::RenderOptions {
+                target_width: 960.0,
+                ..Default::default()
+            }
+        )
+        .svg
+        .unwrap()
+    );
+    let checked = merlion(
+        &dir,
+        &["check", "--layer-map", "--strict", "platform.json"],
+        None,
+    );
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    let bad = merlion(&dir, &["check", "--layer-map"], Some(r#"{"layerMap":1}"#));
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("E021"), "{}", stderr(&bad));
+    let usage = merlion(&dir, &["render", "--layer-map", "--chart"], None);
+    assert_eq!(usage.status.code(), Some(2));
+    let usage = merlion(&dir, &["render", "--layer-map", "--batch", "x"], None);
+    assert_eq!(usage.status.code(), Some(2));
+}
+
+#[test]
 fn default_orientation_avoids_wraps_and_source_remains_an_explicit_override() {
     let dir = tempdir("orientation");
     let source =
