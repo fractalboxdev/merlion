@@ -47,6 +47,23 @@ Task labels occupy a measured column beside the timeline. Axis labels use measur
 
 The output contains SVG text and shapes with the same CSS tokens as other Merlion diagrams. It has a title and a generated text alternative listing sections, task dates and statuses. The Markdown plugin uses `accTitle`, then the Gantt `title`, then a front-matter title for its caption.
 
-Gantt tasks carry schedule metadata for downstream tools; they have no task-details popover. See the [Gantt contract](/reference/specs/gantt/) for the attributes and the [viewer guide](/guides/viewer/) for pan and zoom.
+Gantt tasks carry schedule metadata for downstream tools; they have no task-details popover.
+
+A roadmap usually ties each bar to the work behind it. `click … href` links a task, its bar and its label, to that URL:
+
+```mermaid
+gantt
+  title Release links
+  dateFormat YYYY-MM-DD
+  todayMarker off
+  section API
+    Auth v2 :done, api_1, 2026-01-05, 12d
+    Rate limits :active, api_2, 2026-01-19, 5d
+    Launch :milestone, launch, 2026-01-26, 0d
+  click api_1 href "https://example.com/demo/pull/42"
+  click api_2,launch href "https://example.com/demo/issues/7"
+```
+
+The link is a plain `<a href>` in the SVG, so it needs no script and survives static export. Milestones and `vert` markers link the same way as spans, and several ids separated by commas share one URL. A URL that is not relative, `https`, `http` or `mailto` draws no link and reports `W013`, so a strict build fails on it; `click … call` reports `I031` and runs nothing. A schedule whose links are all accepted passes `merlion check --strict`. See the [Gantt contract](/reference/specs/gantt/) for the attributes and the [viewer guide](/guides/viewer/) for pan and zoom.
 
 Mermaid's complete language reference is the [official Gantt documentation](https://mermaid.js.org/syntax/gantt.html). Unsupported source syntax produces a diagnostic instead of an alternate schedule.

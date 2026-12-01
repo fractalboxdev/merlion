@@ -58,6 +58,8 @@ pub struct Task {
     /// Declaration indices of tasks used by `after` and `until`.
     pub dependencies: Vec<usize>,
     pub span: Span,
+    /// The URL of a `click … href` naming the task, already checked (specs/svg-output.md#links).
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

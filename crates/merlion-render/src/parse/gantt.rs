@@ -1,6 +1,6 @@
 //! Deterministic Gantt parsing and dependency resolution.
 
-use super::{cursor::LineIndex, label, ParseOptions, Stop};
+use super::{cursor::LineIndex, label, link, ParseOptions, Stop};
 use crate::{
     diag::{Diagnostic, Diagnostics, Fix, Severity, Span},
     model::{
@@ -155,6 +155,8 @@ pub(crate) fn parse_gantt(
     let mut inclusive = false;
     let mut today_off = false;
     let mut description: Option<(usize, String)> = None;
+    // `click … href` links, applied once every task is declared: (task ids, checked URL).
+    let mut links: Vec<(String, String)> = Vec::new();
     while pos < idx.src().len() {
         let next = idx.next_line_start(pos);
         let rawline = idx
@@ -334,26 +336,35 @@ pub(crate) fn parse_gantt(
                 }
             }
             "click" => {
-                let valid = value
-                    .split_once(char::is_whitespace)
-                    .is_some_and(|(id, action)| {
-                        !id.is_empty()
-                            && (action.trim_start().starts_with("call ")
-                                || action.trim_start().starts_with("href \""))
-                    });
-                if !valid {
+                let Some(action) = click(value) else {
                     return Err(fail(
                         diags,
                         span,
                         "click requires a task identifier and call or href action",
                     ));
+                };
+                if action.call {
+                    diags.emit(
+                        Severity::Info,
+                        "I031",
+                        span,
+                        "Gantt click callback dropped: the output never calls page JavaScript",
+                    );
                 }
-                diags.emit(
-                    Severity::Warning,
-                    "W016",
-                    span,
-                    "Gantt click actions are omitted from static output",
-                );
+                if let Some((a, b)) = action.href {
+                    // `value` borrows the source, so its offset locates the URL.
+                    let at = value.as_ptr() as usize - idx.src().as_ptr() as usize;
+                    let raw = value.get(a..b).unwrap_or("");
+                    match link::check_url(raw) {
+                        Some(url) => links.push((String::from(action.ids), url)),
+                        None => diags.emit(
+                            Severity::Warning,
+                            "W013",
+                            idx.span(at + a, at + b),
+                            "link URL is not relative, `https`, `http` or `mailto`; dropped",
+                        ),
+                    }
+                }
             }
             _ => {
                 let (name, data) = line.split_once(':').ok_or_else(|| {
@@ -468,6 +479,7 @@ pub(crate) fn parse_gantt(
                         flags,
                         dependencies: Vec::new(),
                         span,
+                        link: None,
                     },
                     start,
                     end,
@@ -649,8 +661,73 @@ pub(crate) fn parse_gantt(
     if !today_off {
         diags.emit(Severity::Info,"I038",idx.span(0,0),"the live today marker is omitted for deterministic rendering; use todayMarker off to make this explicit");
     }
+    // Each id names the task its dependencies would, the last declaration; a later click
+    // replaces an earlier one, and an id no task declares links nothing, as in Mermaid.
+    for (names, url) in links {
+        for name in names.split(',') {
+            if let Some(&i) = ids.get(name.trim()) {
+                raws[i].task.link = Some(url.clone());
+            }
+        }
+    }
     gantt.tasks = raws.into_iter().map(|r| r.task).collect();
     Ok(gantt)
+}
+
+/// A `click` statement's action (specs/gantt.md#directives-and-configuration).
+struct Click<'a> {
+    /// Comma-separated task ids.
+    ids: &'a str,
+    /// Byte range of the `href` URL inside the statement, between its quotes.
+    href: Option<(usize, usize)>,
+    call: bool,
+}
+
+/// Reads `<ids> href "<url>"`, `<ids> call <name>(<args>)`, or both in either order, as
+/// the pinned Mermaid grammar accepts them. `None` for anything else.
+fn click(value: &str) -> Option<Click<'_>> {
+    let (ids, _) = value.split_once(char::is_whitespace)?;
+    let mut action = Click {
+        ids,
+        href: None,
+        call: false,
+    };
+    let mut at = ids.len();
+    loop {
+        let rest = value.get(at..)?.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if let Some(after) = rest.strip_prefix("href") {
+            let quoted = after.trim_start();
+            if action.href.is_some() || quoted.len() == after.len() || !quoted.starts_with('"') {
+                return None;
+            }
+            let open = value.len() - quoted.len() + 1;
+            let close = open + value.get(open..)?.find('"')?;
+            action.href = Some((open, close));
+            at = close + 1;
+        } else {
+            let after = rest.strip_prefix("call")?;
+            let name = after.trim_start();
+            if action.call || name.len() == after.len() {
+                return None;
+            }
+            let start = value.len() - name.len();
+            let end = name
+                .find(|c: char| c == '(' || c.is_whitespace())
+                .unwrap_or(name.len());
+            if end == 0 {
+                return None;
+            }
+            at = start + end;
+            if value.get(at..)?.starts_with('(') {
+                at += value.get(at..)?.find(')')? + 1;
+            }
+            action.call = true;
+        }
+    }
+    (action.href.is_some() || action.call).then_some(action)
 }
 
 fn resolve_ids(

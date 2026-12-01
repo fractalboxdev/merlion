@@ -57,7 +57,14 @@ The live today marker is omitted with `I038`. `todayMarker off` states this expl
 
 `tickInterval` accepts a positive integer followed by a singular unit such as `1week` or `15minute`. When an explicit interval would draw more than 512 ticks, the static axis uses an aligned integer multiple of the authored interval and reports the coarser cadence with `I039`; task dates remain unchanged. Ordinary explicit intervals retain their cadence, and automatic intervals adapt to the schedule's range. `weekday monday` controls weekly tick alignment. `axisFormat` uses supported D3/strftime-style conversions, including year/month/day names and numbers, time, milliseconds and epoch timestamps. Unsupported conversions report an error instead of a literal percent token.
 
-Compact mode packs non-overlapping intervals within each section. YAML accepts top-level `displayMode: compact` as in pinned upstream examples, and `config.gantt` accepts `displayMode`, `topAxis`, `tickInterval` and `axisFormat`. Browser-specific layout settings do not control static SVG sizing; diagnostics expose ignored settings. Syntactically recognized Gantt `click … call` and `click … href` actions are omitted with `W016`; malformed action statements produce `E002`. No callback executes and no Gantt task link appears in static output.
+Compact mode packs non-overlapping intervals within each section. YAML accepts top-level `displayMode: compact` as in pinned upstream examples, and `config.gantt` accepts `displayMode`, `topAxis`, `tickInterval` and `axisFormat`. Browser-specific layout settings do not control static SVG sizing; diagnostics expose ignored settings. A `click` statement names one or more task ids separated by commas, with no spaces between them, then `href "<url>"`, `call <name>(<args>)`, or both in either order, as the pinned grammar accepts them:
+
+- `href "<url>"` links every named task under the shared URL rule ([svg-output.md § Links](svg-output.md#links)): the URL is kept when it is relative or its scheme is `https`, `http` or `mailto`, and any other URL draws no link and reports `W013` at the URL. A milestone and a `vert` marker take a link the same way as a span.
+- An id names the last task declared with it, the one its dependencies use. A later `click … href` on the same task replaces an earlier one. An id no task declares links nothing, as in the pinned reference.
+- `call <name>(<args>)` reports `I031` and runs nothing; the output never calls page JavaScript.
+- Any other action, a missing or unquoted URL, or a second `href` or `call` in one statement fails with `E002`.
+
+A schedule whose clicks are all accepted `href` links, or callbacks, passes a strict check.
 
 ## Model and SVG
 
@@ -72,7 +79,7 @@ The root has `class="merlion merlion-gantt"`. Each task group has `merlion-gantt
 | `data-merlion-section` | Section name, or empty for an unsectioned task |
 | `data-merlion-flags` | Space-separated active/done/crit/milestone/vert flags |
 
-Task marks use `merlion-shape`; visible labels use `merlion-gantt-task-text`. Ordinary task spans have a 2 px minimum visible width, even when the timeline projects their duration to less than a pixel; their start remains exact. Section backgrounds and headings, excluded-day shading, axis labels and grid lines have separate Gantt classes. CSS theme tokens and standalone literal paints follow the shared SVG contract. Labels reserve readable rows and sit outside short spans when necessary; a milestone remains a visible mark at zero duration.
+Task marks use `merlion-shape`; visible labels use `merlion-gantt-task-text`. A linked task's group, with its mark and label, sits inside `<a href="…">`, so one link covers both and the label is its accessible name. Ordinary task spans have a 2 px minimum visible width, even when the timeline projects their duration to less than a pixel; their start remains exact. Section backgrounds and headings, excluded-day shading, axis labels and grid lines have separate Gantt classes. CSS theme tokens and standalone literal paints follow the shared SVG contract. Labels reserve readable rows and sit outside short spans when necessary; a milestone remains a visible mark at zero duration.
 
 Grid lines carry `data-merlion-time` with their UTC millisecond timestamp. The compatibility geometry check calibrates task positions against those drawn axis lines, including global shifts relative to the axis.
 

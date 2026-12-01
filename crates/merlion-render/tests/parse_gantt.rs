@@ -312,7 +312,9 @@ fn inert_unsupported_tokens_diagnose_and_strict_mode_rejects() {
         "gantt\ntodayMarker off\nexcludes weekdays\nA:a,2024-01-01,1d\nclick a call callback()";
     let (result, diags) = try_parse(source);
     assert!(result.is_ok());
-    assert_eq!(diags.iter().filter(|d| d.code == "W016").count(), 2);
+    // `weekdays` is a rejected value; a dropped callback is information, as in flowcharts.
+    assert_eq!(diags.iter().filter(|d| d.code == "W016").count(), 1);
+    assert_eq!(diags.iter().filter(|d| d.code == "I031").count(), 1);
     let (result, _) = run(source, true, Limits::default());
     assert_eq!(result, Err(ParseError::Failed));
     let g = parse("dateFormat ss\nMarker:vert,01,\nPoint:milestone,p,02,0");
@@ -397,4 +399,125 @@ fn raw_reference_format_budgets_and_repair_semantics_are_bounded() {
         (after.tasks[0].start, after.tasks[0].end),
         "repair preserves explicit ISO end semantics with exclusions"
     );
+}
+
+/// `click … href` links the named tasks: spans, milestones and markers alike, with ids
+/// separated by commas, the last declaration of a repeated id, and a later click winning
+/// (specs/gantt.md#directives-and-configuration, specs/svg-output.md#links).
+#[test]
+fn click_href_links_the_named_tasks() {
+    let g = parse(concat!(
+        "A:a,2026-01-01,2d\nB:b,2026-01-03,1d\nM:milestone,m,2026-01-04,0d\nV:vert,v,2026-01-02,0d\n",
+        "Again:a,2026-01-05,1d\nC:c,2026-01-06,1d\nD:d,2026-01-07,1d\n",
+        "click a href \"https://example.com/a\"\n",
+        "click b,m,v href \"/docs/b\"\n",
+        "click c href \"https://example.com/first\"\nclick c href \"https://example.com/second\"\n",
+        "click d call track(d) href \"mailto:team@example.com\"\n",
+        "click missing href \"https://example.com/none\""
+    ));
+    let link = |i: usize| g.tasks[i].link.as_deref();
+    assert_eq!(
+        link(0),
+        None,
+        "the first `a` is shadowed by its later declaration"
+    );
+    assert_eq!(link(4), Some("https://example.com/a"));
+    assert_eq!([link(1), link(2), link(3)], [Some("/docs/b"); 3]);
+    assert_eq!(link(5), Some("https://example.com/second"));
+    assert_eq!(link(6), Some("mailto:team@example.com"));
+}
+
+/// Both orders of `call` and `href` link the task; the callback alone is information and
+/// a strict check passes (specs/parser.md, `I031`).
+#[test]
+fn a_linked_schedule_passes_a_strict_check() {
+    for action in [
+        "href \"https://example.com/a\"",
+        "call track(a) href \"https://example.com/a\"",
+        "href \"https://example.com/a\" call track(a)",
+        "call track(a)",
+        "call track",
+    ] {
+        let source = format!("gantt\ntodayMarker off\nA:a,2026-01-01,2d\nclick a {action}");
+        let (result, diags) = run(&source, true, Limits::default());
+        let Ok(Diagram::Gantt(g)) = result else {
+            panic!("{action}: {result:?} {diags:?}")
+        };
+        assert!(
+            diags.iter().all(|d| d.severity == Severity::Info),
+            "{action}: {diags:?}"
+        );
+        assert_eq!(
+            g.tasks[0].link.is_some(),
+            action.contains("href"),
+            "{action}"
+        );
+        assert_eq!(
+            diags.iter().any(|d| d.code == "I031"),
+            action.contains("call"),
+            "{action}"
+        );
+    }
+}
+
+/// A URL outside the accepted schemes links nothing and reports `W013` at the URL itself,
+/// so a strict check fails on it.
+#[test]
+fn a_rejected_scheme_is_located_and_draws_no_link() {
+    for url in [
+        "javascript:alert(1)",
+        "java\tscript:alert(1)",
+        "data:text/html,x",
+        "vbscript:x",
+        " ",
+    ] {
+        let source = format!("gantt\ntodayMarker off\nA:a,2026-01-01,2d\n  click a href \"{url}\"");
+        let (result, diags) = try_parse(&source);
+        let Ok(Diagram::Gantt(g)) = result else {
+            panic!("{url:?}: {result:?}")
+        };
+        assert_eq!(g.tasks[0].link, None, "{url:?}");
+        let w = diags
+            .iter()
+            .find(|d| d.code == "W013")
+            .unwrap_or_else(|| panic!("{url:?}: {diags:?}"));
+        assert_eq!(
+            (w.span.line, w.span.column),
+            (4, 17),
+            "{url:?}: the span starts at the URL"
+        );
+        assert_eq!(
+            w.span.byte_end - w.span.byte_start,
+            url.len() as u32,
+            "{url:?}"
+        );
+        let (strict, _) = run(&source, true, Limits::default());
+        assert_eq!(strict, Err(ParseError::Failed), "{url:?}");
+    }
+}
+
+/// A click that is neither `href "<url>"` nor `call <name>`, in any order, fails with `E002`.
+#[test]
+fn malformed_click_actions_fail() {
+    for action in [
+        "",
+        "href",
+        "href https://example.com",
+        "href \"https://example.com",
+        "hrefx \"https://example.com\"",
+        "href \"https://example.com\" href \"https://example.com/b\"",
+        "call",
+        "call (x)",
+        "call f(x",
+        "call f(x) call g(y)",
+        "href \"https://example.com\" extra",
+    ] {
+        let source = format!("gantt\ntodayMarker off\nA:a,2026-01-01,2d\nclick a {action}");
+        let (result, diags) = try_parse(&source);
+        assert_eq!(result, Err(ParseError::Failed), "{action:?}: {diags:?}");
+        assert!(
+            diags.iter().any(|d| d.code == "E002" && d.span.line == 4),
+            "{action:?}: {diags:?}"
+        );
+    }
 }

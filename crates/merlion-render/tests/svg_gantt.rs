@@ -53,6 +53,7 @@ fn model() -> Gantt {
                 end: (i as i64 + 1) * calendar::DAY_MS,
                 flags,
                 dependencies: if i > 0 { vec![i - 1] } else { vec![] },
+                link: None,
                 span: Span::default(),
             })
             .collect(),

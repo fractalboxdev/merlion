@@ -1,0 +1,15 @@
+gantt
+  title Release links
+  dateFormat YYYY-MM-DD
+  todayMarker off
+  section API
+    Auth v2 :done, api_1, 2026-01-05, 12d
+    Rate limits :active, api_2, 2026-01-19, 5d
+    Launch :milestone, launch, 2026-01-26, 0d
+  section Freeze
+    Code freeze :vert, freeze, 2026-01-15, 0d
+    Release notes :notes, 2026-01-20, 4d
+  click api_1 href "https://example.com/demo/pull/42"
+  click api_2,launch href "https://example.com/demo/issues/7?view=board&sort=new"
+  click freeze href "/handbook/freeze"
+  click notes call announce(notes) href "https://example.com/demo/notes"

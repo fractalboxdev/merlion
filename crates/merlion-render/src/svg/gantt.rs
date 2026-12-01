@@ -429,6 +429,13 @@ pub fn draw_gantt(
             class.push(' ');
             class.push_str(super::auto::MARKER);
         }
+        // A `click … href` wraps the task's group, shape and label together, in a link
+        // (specs/svg-output.md#links).
+        if let Some(url) = &t.link {
+            out.push_str("<a");
+            attr(&mut out, "href", url);
+            out.push('>');
+        }
         out.push_str("<g");
         attr(&mut out, "class", &class);
         attr(&mut out, "data-merlion-id", &t.id);
@@ -531,7 +538,11 @@ pub fn draw_gantt(
             &paint.text,
             &detail,
         );
-        out.push_str("</g>\n");
+        out.push_str("</g>");
+        if t.link.is_some() {
+            out.push_str("</a>");
+        }
+        out.push('\n');
     }
     for s in &geom.sections {
         text(
