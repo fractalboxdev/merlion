@@ -2,4 +2,5 @@
 //! (specs/architecture-map.md).
 
 pub mod icons;
+pub mod layout;
 pub mod spec;

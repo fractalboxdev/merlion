@@ -196,7 +196,7 @@ impl Measure<'_> {
 /// Per line of `label`, laid out from `text`: whether it continues a word the wrap broke
 /// rather than starting after a space. Wrapping drops exactly one space between two lines
 /// or none inside a broken word, so the lines are consecutive pieces of `text`.
-fn joins(text: &str, label: &LabelLayout) -> Vec<bool> {
+pub(crate) fn joins(text: &str, label: &LabelLayout) -> Vec<bool> {
     let mut out = Vec::with_capacity(label.lines.len());
     let mut rest = Some(text);
     for (i, line) in label.lines.iter().enumerate() {
