@@ -313,8 +313,8 @@ export function check(source, options) {
 }
 
 /**
- * A chart spec as JSON text: a string passes through unchanged, an object is
- * serialised with `JSON.stringify`.
+ * A chart or layer-map spec as JSON text: a string passes through unchanged, an object
+ * is serialised with `JSON.stringify`.
  * @param {string | object} spec
  * @returns {string}
  */
@@ -358,6 +358,45 @@ export function checkChart(spec, options) {
   checkSource(source);
   const opts = optionsJson(options, ["strict"]);
   const raw = guarded((ex) => call(ex, "check_chart", source, opts));
+  if (raw === null) return [internalError()];
+  rejectOptions(raw);
+  return raw.diagnostics.map(toDiagnostic);
+}
+
+/**
+ * Renders one `merlion-layer-map/1` spec (specs/layer-map.md). Same options and result
+ * shape as `render`; `direction`, `edgeStyle` and `hint` have no effect on a layer map.
+ * @param {string | object} spec
+ * @param {import("./index.d.ts").RenderOptions} [options]
+ * @returns {import("./index.d.ts").RenderResult}
+ */
+export function renderLayerMap(spec, options) {
+  const source = specText(spec);
+  checkSource(source);
+  const opts = optionsJson(options);
+  const raw = guarded((ex) => call(ex, "render_layer_map", source, opts));
+  if (raw === null) return internalResult();
+  rejectOptions(raw);
+  return {
+    svg: raw.svg,
+    outline: raw.outline,
+    diagnostics: raw.diagnostics.map(toDiagnostic),
+    error: raw.error,
+    fuelUsed: raw.fuel_used,
+  };
+}
+
+/**
+ * Checks a layer-map spec without drawing it: every error carries its JSON path.
+ * @param {string | object} spec
+ * @param {{ strict?: boolean }} [options]
+ * @returns {import("./index.d.ts").Diagnostic[]}
+ */
+export function checkLayerMap(spec, options) {
+  const source = specText(spec);
+  checkSource(source);
+  const opts = optionsJson(options, ["strict"]);
+  const raw = guarded((ex) => call(ex, "check_layer_map", source, opts));
   if (raw === null) return [internalError()];
   rejectOptions(raw);
   return raw.diagnostics.map(toDiagnostic);

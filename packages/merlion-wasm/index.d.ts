@@ -200,6 +200,50 @@ export interface ChartSpec {
 /** Renders a chart spec; a string is passed through, an object serialised. */
 export function renderChart(spec: ChartSpec | string, options?: RenderOptions): RenderResult;
 export function checkChart(spec: ChartSpec | string, options?: { strict?: boolean }): Diagnostic[];
+/** One item of a layer map: a node group in the SVG, keyed by `id`. */
+export interface LayerMapCard {
+  /** 1 to 64 ASCII letters, digits, `-` and `_`; unique across the map. */
+  id: string;
+  /** Plain text, at most 80 characters, drawn as the card's title. */
+  label: string;
+  /** Plain text, at most 400 characters, drawn below the label in smaller muted text. */
+  detail?: string;
+  /** A role class (`merlion-c-{role}`): `accent`, `ok`, `warn`, `danger`, `muted`, `store` or your own. */
+  role?: string;
+}
+
+/** A comparison layer: one card or `null` (an empty column) per column, in column order. */
+export interface LayerMapRow {
+  id: string;
+  /** Drawn in the gutter left of the cards, or above them at narrow widths. */
+  title?: string;
+  cards: (LayerMapCard | null)[];
+}
+
+/** A boundary holding ordered rows. */
+export interface LayerMapZone {
+  id: string;
+  title: string;
+  /** A cluster role class (`merlion-cc-{role}`): `group`, `series-1` … `series-8` or your own. */
+  role?: string;
+  rows: LayerMapRow[];
+}
+
+/** `merlion-layer-map/1` (specs/layer-map.md). Unknown members are errors. */
+export interface LayerMapSpec {
+  layerMap: 1;
+  /** The map's accessible name, written into `<title>`. */
+  title: string;
+  description?: string;
+  /** The main map's zones, top to bottom. */
+  zones: LayerMapZone[];
+  /** Zones beside the main map, or below it at narrow widths. */
+  adjacent?: LayerMapZone[];
+}
+
+/** Renders a layer-map spec; a string is passed through, an object serialised. */
+export function renderLayerMap(spec: LayerMapSpec | string, options?: RenderOptions): RenderResult;
+export function checkLayerMap(spec: LayerMapSpec | string, options?: { strict?: boolean }): Diagnostic[];
 /**
  * Compiles a stylesheet in Merlion's CSS subset. Over 64 KiB of UTF-8 returns `E013`
  * without calling the module; a theme name the stylesheet does not define throws

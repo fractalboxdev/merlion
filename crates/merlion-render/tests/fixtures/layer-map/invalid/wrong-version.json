@@ -1,0 +1,5 @@
+{
+  "title": "t",
+  "layerMap": 2,
+  "zones": [{ "id": "z", "title": "Zone", "rows": [{ "id": "r", "cards": [{ "id": "a", "label": "A" }] }] }]
+}

@@ -1,0 +1,12 @@
+{
+  "layerMap": 1,
+  "title": "t",
+  "zones": [
+    {
+      "id": "z",
+      "title": "Zone",
+      "role": "9lives",
+      "rows": [{ "id": "r", "cards": [{ "id": "a", "label": "A" }] }]
+    }
+  ]
+}

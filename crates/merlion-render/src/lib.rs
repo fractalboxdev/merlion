@@ -16,6 +16,7 @@ pub mod fuel;
 pub mod geometry;
 pub mod ids;
 pub mod json;
+pub mod layer_map;
 pub mod layout;
 pub mod math;
 pub mod model;
@@ -347,6 +348,17 @@ pub fn render_chart(spec: &str, opts: &RenderOptions) -> RenderResult {
 /// Checks a chart spec without drawing it.
 pub fn check_chart(spec: &str, strict: bool) -> Vec<Diagnostic> {
     chart::check(spec, strict)
+}
+
+/// Renders a `merlion-layer-map/1` JSON spec (specs/layer-map.md). Never panics;
+/// failures are reported in `error` and `diagnostics`.
+pub fn render_layer_map(spec: &str, opts: &RenderOptions) -> RenderResult {
+    layer_map::render(spec, opts)
+}
+
+/// Checks a layer-map spec without drawing it.
+pub fn check_layer_map(spec: &str, strict: bool) -> Vec<Diagnostic> {
+    layer_map::check(spec, strict)
 }
 
 /// Parses without rendering (`merlion check`).

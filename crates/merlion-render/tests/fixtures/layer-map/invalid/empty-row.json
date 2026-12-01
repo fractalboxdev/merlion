@@ -1,0 +1,13 @@
+{
+  "layerMap": 1,
+  "title": "t",
+  "zones": [
+    {
+      "id": "z",
+      "title": "Zone",
+      "rows": [
+        { "id": "r", "cards": [null, null] }
+      ]
+    }
+  ]
+}

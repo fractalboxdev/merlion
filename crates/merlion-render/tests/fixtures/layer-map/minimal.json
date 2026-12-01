@@ -1,0 +1,29 @@
+{
+  "layerMap": 1,
+  "title": "Release stages by team",
+  "zones": [
+    {
+      "id": "release",
+      "title": "Release",
+      "rows": [
+        {
+          "id": "stages",
+          "cards": [
+            { "id": "build", "label": "Build" },
+            { "id": "verify", "label": "Verify" },
+            { "id": "ship", "label": "Ship", "role": "ok" }
+          ]
+        },
+        {
+          "id": "owners",
+          "title": "Owner",
+          "cards": [
+            { "id": "platform-team", "label": "Platform team" },
+            null,
+            { "id": "release-team", "label": "Release team", "detail": "On call during the window" }
+          ]
+        }
+      ]
+    }
+  ]
+}

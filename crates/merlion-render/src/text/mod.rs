@@ -388,8 +388,44 @@ pub fn is_title_detail(text: &str) -> bool {
     parsed_is_title_detail(&markup::parse(text))
 }
 
+/// [`layout_label`] for plain text: no Markdown and no `<br>`, so every character is
+/// drawn as written, in one hard line that wraps at `max_width`. The caller filters the
+/// text first: a layer map's text members (specs/layer-map.md#text) hold no control
+/// characters, no bidirectional formatting characters and no runs of spaces.
+pub fn layout_plain(
+    text: &str,
+    style: &TextStyle,
+    max_width: f64,
+    diags: &mut Diagnostics,
+) -> LabelLayout {
+    let line = text
+        .chars()
+        .map(|c| markup::Styled {
+            c,
+            bold: false,
+            italic: false,
+            code: false,
+        })
+        .collect();
+    let parsed = markup::Parsed {
+        lines: alloc::vec![line],
+        bidi_stripped: false,
+    };
+    layout_parsed(parsed, style, max_width, diags, false)
+}
+
 fn layout(
     text: &str,
+    style: &TextStyle,
+    max_width: f64,
+    diags: &mut Diagnostics,
+    node: bool,
+) -> LabelLayout {
+    layout_parsed(markup::parse(text), style, max_width, diags, node)
+}
+
+fn layout_parsed(
+    parsed: markup::Parsed,
     style: &TextStyle,
     max_width: f64,
     diags: &mut Diagnostics,
@@ -413,7 +449,6 @@ fn layout(
         unmeasured: None,
     };
 
-    let parsed = markup::parse(text);
     if parsed.bidi_stripped {
         diags.emit_once(
             Severity::Warning,

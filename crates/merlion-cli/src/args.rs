@@ -16,9 +16,12 @@ Usage:
                  [--css <file.css> [--theme <name>] [--auto-dark <name>]]
   merlion render --chart [<spec.json>] [-o <output>] [--width <px>] [--font …] [--strict]
                  [--outline <file>] [--id-prefix <prefix>] [--json] [--css …]
+  merlion render --layer-map [<spec.json>] [-o <output>] [--width <px>] [--font …]
+                 [--strict] [--outline <file>] [--id-prefix <prefix>] [--json] [--css …]
+                 [--no-auto-tone]
   merlion render --batch <dir> [-o <outdir>] [--json-summary] [render options]
   merlion css [<input.css>] [-o <output.css>] [--strict] [--follow-symlinks]
-  merlion check [<input>...] [--chart] [--strict] [--fix] [--follow-symlinks]
+  merlion check [<input>...] [--chart | --layer-map] [--strict] [--fix] [--follow-symlinks]
   merlion outline [<input>] [--follow-symlinks]
   merlion --version
   merlion --help
@@ -34,6 +37,8 @@ prefers-color-scheme: dark variant. --strict turns W017-W019 into errors.
 
 `--chart` reads a merlion-chart/1 JSON spec instead of Mermaid source: rows of values
 and marks that draw them (bar, line, area, dot, interval, candlestick, rule, span).
+`--layer-map` reads a merlion-layer-map/1 JSON spec: zones of ordered rows of cards in
+stable columns.
 
 Decisions, stores, terminals and top-level subgraphs take automatic tones unless an
 element has its own class or style; --no-auto-tone draws them untoned.
@@ -65,6 +70,8 @@ pub struct RenderArgs {
     pub no_auto_tone: bool,
     /// The input is a `merlion-chart/1` JSON spec.
     pub chart: bool,
+    /// The input is a `merlion-layer-map/1` JSON spec.
+    pub layer_map: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,6 +87,8 @@ pub struct CheckArgs {
     pub inputs: Vec<PathBuf>,
     /// Every input is a `merlion-chart/1` JSON spec.
     pub chart: bool,
+    /// Every input is a `merlion-layer-map/1` JSON spec.
+    pub layer_map: bool,
     pub strict: bool,
     pub fix: bool,
     pub follow_symlinks: bool,
@@ -274,6 +283,7 @@ fn parse_render(mut it: impl Iterator<Item = Tok>) -> Result<RenderArgs, String>
             "--auto-dark" => r.auto_dark = Some(str_value(&name, inline, &mut it)?),
             "--no-auto-tone" => r.no_auto_tone = flag(&name, inline)?,
             "--chart" => r.chart = flag(&name, inline)?,
+            "--layer-map" => r.layer_map = flag(&name, inline)?,
             _ => return Err(format!("unknown option `{name}` for `render`")),
         }
     }
@@ -286,8 +296,14 @@ fn parse_render(mut it: impl Iterator<Item = Tok>) -> Result<RenderArgs, String>
     if r.hint.is_some() && r.no_hint {
         return Err("`--hint` and `--no-hint` conflict".into());
     }
+    if r.chart && r.layer_map {
+        return Err("`--chart` and `--layer-map` conflict".into());
+    }
     if r.chart && (r.batch.is_some() || r.hint.is_some()) {
         return Err("`--chart` renders one spec and reads no layout hint".into());
+    }
+    if r.layer_map && (r.batch.is_some() || r.hint.is_some()) {
+        return Err("`--layer-map` renders one spec and reads no layout hint".into());
     }
     if r.batch.is_some() {
         if inputs > 0 {
@@ -310,11 +326,15 @@ fn parse_check(it: impl Iterator<Item = Tok>) -> Result<CheckArgs, String> {
             Tok::Opt { name, inline } => match name.as_str() {
                 "--strict" => c.strict = flag(&name, inline)?,
                 "--chart" => c.chart = flag(&name, inline)?,
+                "--layer-map" => c.layer_map = flag(&name, inline)?,
                 "--fix" => c.fix = flag(&name, inline)?,
                 "--follow-symlinks" => c.follow_symlinks = flag(&name, inline)?,
                 _ => return Err(format!("unknown option `{name}` for `check`")),
             },
         }
+    }
+    if c.chart && c.layer_map {
+        return Err("`--chart` and `--layer-map` conflict".into());
     }
     Ok(c)
 }
@@ -494,6 +514,7 @@ mod tests {
             Ok(Command::Check(CheckArgs {
                 inputs: vec!["a.mmd".into(), "b.md".into()],
                 chart: false,
+                layer_map: false,
                 strict: true,
                 fix: true,
                 follow_symlinks: false,
@@ -503,6 +524,24 @@ mod tests {
             p(&["check", "--chart", "s.json"]),
             Ok(Command::Check(CheckArgs { chart: true, .. }))
         ));
+        assert!(matches!(
+            p(&["check", "--layer-map", "m.json"]),
+            Ok(Command::Check(CheckArgs {
+                layer_map: true,
+                chart: false,
+                ..
+            }))
+        ));
+        assert!(p(&["check", "--chart", "--layer-map"]).is_err());
+        assert!(matches!(
+            p(&["render", "--layer-map", "m.json"]),
+            Ok(Command::Render(RenderArgs {
+                layer_map: true,
+                ..
+            }))
+        ));
+        assert!(p(&["render", "--layer-map", "--chart"]).is_err());
+        assert!(p(&["render", "--layer-map", "--batch", "x"]).is_err());
         assert_eq!(
             p(&["outline", "a.mmd"]),
             Ok(Command::Outline {

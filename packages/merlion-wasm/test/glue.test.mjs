@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { init, initSync, render, check, renderChart, checkChart, compileStylesheet, __trapForTests } from "../index.js";
+import { init, initSync, render, check, renderChart, checkChart, renderLayerMap, checkLayerMap, compileStylesheet, __trapForTests } from "../index.js";
 
 const script = fileURLToPath(new URL("../scripts/build-wasm.sh", import.meta.url));
 const wasmPath = fileURLToPath(new URL("./merlion-test.wasm", import.meta.url));
@@ -15,6 +15,7 @@ let bytes;
 const VALID = "flowchart LR\nA-->B\n";
 const INVALID = "this is not a diagram\n";
 const CHART = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/chart/dumbbell.json", import.meta.url), "utf8");
+const LAYER_MAP = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/layer-map/platform.json", import.meta.url), "utf8");
 const GANTT = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/gantt/delivery.mmd", import.meta.url), "utf8");
 const QUADRANT = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/quadrant/campaigns.mmd", import.meta.url), "utf8");
 
@@ -148,6 +149,46 @@ test("every chart fixture renders the native bytes recorded in chart-digests.txt
     assert.equal(fnv1a64(blanked), svgDigest, name);
     assert.equal(fnv1a64(result.outline), outlineDigest, name);
   }
+});
+
+test("renderLayerMap takes a JSON string or an object and returns the render shape", () => {
+  initSync(bytes);
+  const result = renderLayerMap(LAYER_MAP, { width: 960, strict: true, idPrefix: "layers" });
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  assert.ok(result.svg.includes('class="merlion merlion-layer-map"'));
+  assert.ok(result.svg.includes('data-merlion-fit="beside"'));
+  assert.ok(result.outline.includes("Delivery / Services: Billing Invoices and usage metering"));
+  assert.deepEqual(Object.keys(result).sort(), ["diagnostics", "error", "fuelUsed", "outline", "svg"]);
+  assert.equal(renderLayerMap(JSON.parse(LAYER_MAP), { width: 960, strict: true, idPrefix: "layers" }).svg, result.svg);
+  assert.equal(checkLayerMap(LAYER_MAP, { strict: true }).some((d) => d.severity === "error"), false);
+});
+
+test("every layer-map fixture renders the native bytes recorded in layer-map-digests.txt", () => {
+  initSync(bytes);
+  const fixtures = new URL("../../../crates/merlion-render/tests/fixtures/", import.meta.url);
+  const lines = readFileSync(new URL("layer-map-digests.txt", fixtures), "utf8").trim().split("\n");
+  assert.ok(lines.length >= 2);
+  for (const line of lines) {
+    const [name, svgDigest, outlineDigest] = line.split(" ");
+    const spec = readFileSync(new URL(`layer-map/${name}`, fixtures), "utf8");
+    const result = renderLayerMap(spec);
+    assert.equal(result.error, null, `${name}: ${JSON.stringify(result.diagnostics)}`);
+    const blanked = result.svg.replace(/data-merlion-version="[^"]*"/, 'data-merlion-version=""');
+    assert.equal(fnv1a64(blanked), svgDigest, name);
+    assert.equal(fnv1a64(result.outline), outlineDigest, name);
+  }
+});
+
+test("checkLayerMap reports spec errors with their JSON path", () => {
+  initSync(bytes);
+  const zone = (id, cards) => ({ id, title: "Zone", rows: [{ id: `${id}-row`, cards }] });
+  const d = checkLayerMap({ layerMap: 1, title: "t", zones: [zone("a", [{ id: "x", label: "X" }]), zone("b", [{ id: "x", label: "Y" }])] });
+  const e = d.find((d) => d.code === "E025");
+  assert.ok(e, JSON.stringify(d));
+  assert.ok(e.message.startsWith("`/zones/1/rows/0/cards/0/id`"), e.message);
+  const unknown = checkLayerMap({ layerMap: 1, title: "t", zones: [zone("a", [{ id: "x", label: "X", colour: "red" }])] });
+  assert.ok(unknown.some((d) => d.code === "E021" && d.message.includes("/zones/0/rows/0/cards/0/colour")), JSON.stringify(unknown));
+  assert.throws(() => renderLayerMap(42), TypeError);
 });
 
 test("checkChart reports spec errors with their JSON path", () => {
