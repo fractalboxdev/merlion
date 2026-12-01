@@ -115,6 +115,7 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 
 - Every value drawn on a log axis must be greater than zero. Zero or a negative value fails with `E022` naming its JSON path and the value as written: `` `/data/1/mwh`: a log axis needs a value greater than zero, found "0" ``.
 - Both ends of a log axis `domain` must be greater than zero (`E022` at `/{axis}/domain/{i}`).
+- The ends of a log axis `domain` must have distinct positions. Ends whose `log10` rounds to one binary64 value, such as `[100000, 100000.0000000001]`, fail with `E022` at `/{axis}/domain`, although the two values differ.
 - A log axis must not set `zero` (`E021` at `/{axis}/zero`): it has no zero.
 - `line`, `dot`, `interval`, `rule` and `span` draw on a log axis, and so does an `area` with `y2`, which fills between two values above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, so each fails with `E021` at `/marks/{i}` when its value axis is log.
 - `x` and `y` may both be log.
@@ -129,15 +130,16 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 
 ### Domain
 
-- Without `domain`, a log axis spans whole decades, from the power of ten at or below the smallest value drawn on it to the power of ten at or above the largest. Each end then moves out to a multiple of the decade stride, so both ends are ticks.
+- Without `domain`, a log axis spans whole decades, from the power of ten at or below the smallest value drawn on it to the power of ten at or above the largest. Each end then moves out to a multiple of the decade stride, so both ends are ticks. Moving the ends out lengthens the domain; while one stride then spans less than 56 px of a `y` axis or 90 px of an `x` axis, the stride takes the next step of 1, 2, 5, 10, … and the ends move out to its multiples. 1 to 1,000 over 84 px of height takes a stride of 5 decades and the domain 1 to 100,000.
 - A single value fills its decade: 30 alone gives 10 to 100. A single power of ten widens one decade each way: 100 alone gives 10 to 1,000.
-- An authored `domain` keeps its ends as written; they need not be ticks. Every value must lie inside it (`E022`), as on a linear axis.
+- An authored `domain` keeps its ends as written; they need not be ticks. Every value must lie inside it (`E022`), as on a linear axis, compared by position: `10.0000000000000001` lies outside `[1, 10]`, although its binary64 value is 10.
 
 ### Ticks
 
 - The decade stride is the smallest of 1, 2, 5, 10, 20, 50, … decades that spans at least 56 px of a `y` axis or 90 px of an `x` axis, the per-tick lengths of a linear axis, and at most 10,000 decades. Powers of ten at multiples of the stride are ticks.
 - With a stride of 1, ticks at 2 × 10^k and 5 × 10^k appear when `log10(2)` of a decade, the narrowest gap among 1, 2, 5 and 10, spans at least 56 px of a `y` axis or 90 px of an `x` axis.
-- If fewer than two of these ticks fall inside an authored domain, the axis takes linear ticks over the domain's values ([Layout](#layout)), each at the position of its exact decimal.
+- If fewer than two of these ticks fall inside an authored domain, the axis takes linear ticks over the domain's values, each at the position of its exact decimal. Equal steps in value narrow toward the top of a log axis, so the step is the linear step ([Layout](#layout)) or the next 1-2-5 step above it whose top gap spans at least 56 px of a `y` axis or 90 px of an `x` axis: `[30, 45]` over 600 px of width ticks at 30, 35, 40 and 45.
+- Neighbouring ticks of a log axis are at least 56 px apart on a `y` axis and 90 px on an `x` axis.
 - An axis has at most 64 ticks.
 - A tick label prints through the axis `format` from the tick's integer significand and exponent, never from a binary fraction, so `0.001`, `0.002` and `1,000,000,000` print exactly. Without `decimals`, the label of m × 10^k has max(−k, 0) fractional digits.
 - Each tick has a grid line carrying `data-merlion-value` with its label, as on a linear axis. A log axis has no zero line.
@@ -193,7 +195,7 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
 | `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 

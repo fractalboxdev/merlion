@@ -1922,7 +1922,7 @@ fn log_powers_of_ten_sit_at_exact_fractions_of_the_plot() {
     let x = r#"{"type":"linear"}"#;
     for (y, height, values, e0, e1) in [
         (r#"{"type":"log"}"#, 2000, r#""0.001",1e9,"0.02""#, -3, 9),
-        (r#"{"type":"log"}"#, 400, r#""0.001",1e9,"0.02""#, -4, 10),
+        (r#"{"type":"log"}"#, 400, r#""0.001",1e9,"0.02""#, -5, 10),
         (
             r#"{"type":"log","domain":["0.001","1000000000"]}"#,
             2000,
@@ -2101,7 +2101,7 @@ fn computed_log_domains_widen_to_whole_decades() {
         (400, r#""30""#, "10", "100"),
         (400, "100", "10", "1,000"),
         (400, r#""0.0020""#, "0.001", "0.01"),
-        (200, r#""0.002",3e9"#, "0.00001", "10,000,000,000"),
+        (200, r#""0.002",3e9"#, "0.0000000001", "10,000,000,000"),
     ] {
         let g = geometry(&log_chart(x, y, height, values), 640.0);
         let (lo, hi) = (g.y_ticks.first().unwrap(), g.y_ticks.last().unwrap());
@@ -2126,6 +2126,12 @@ fn computed_log_domains_widen_to_whole_decades() {
     );
     let stride = exponents[1] - exponents[0];
     assert!(stride > 1 && exponents.windows(2).all(|w| w[1] - w[0] == stride));
+    // Widened to the stride, a stride still spans 56 px.
+    assert!(
+        g.y_ticks.windows(2).all(|w| w[0].pos - w[1].pos >= 56.0),
+        "{:?}",
+        g.y_ticks.iter().map(|t| t.pos).collect::<Vec<_>>()
+    );
 }
 
 /// Values on a log axis keep the text they were written as, and a value written as a
@@ -2226,4 +2232,43 @@ fn log_axis_errors_name_their_json_path() {
         {"type":"interval","x":"a","y":"v","y2":"w"},{"type":"rule","x":{"value":"100"}},
         {"type":"span","y":{"value":"1"},"y2":{"value":"1.5"}}]}"#;
     assert_eq!(render_chart(both, &strict()).error, None);
+}
+
+/// A log axis checks values against an authored domain by position, as it draws them, and
+/// rejects ends that share one binary64 position.
+#[test]
+fn log_domains_compare_positions_and_keep_a_length() {
+    let chart = |domain: &str, value: &str| {
+        format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"log","domain":{domain}}},"y":{{"type":"linear"}},
+        "data":[{{"a":{value},"v":1}}],"marks":[{{"type":"dot","x":"a","y":"v"}}]}}"#
+        )
+    };
+    let fails = |src: &str, start: &str| {
+        let errors: Vec<_> = check_chart(src, false)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+        assert_eq!(errors[0].code, "E022");
+        assert!(
+            errors[0].message.starts_with(start),
+            "{}",
+            errors[0].message
+        );
+        assert!(render_chart(src, &strict()).svg.is_none());
+    };
+    // Two binary64 values 1e-10 apart at 100,000 share one position in decades.
+    fails(
+        &chart("[100000,100000.0000000001]", "100000"),
+        "`/x/domain`: the ends are too close for a log axis",
+    );
+    // Read as binary64 this is 10, but as written it lies past the end of [1, 10].
+    fails(
+        &chart("[1,10]", r#""10.0000000000000001""#),
+        "`/marks/0`: 10.0000000000000001 lies outside `/x/domain`",
+    );
+    // Ends 1e-12 apart at 1 keep distinct positions and draw.
+    let near = chart(r#"["1","1.000000000001"]"#, r#""1.0000000000005""#);
+    assert_eq!(render_chart(&near, &strict()).error, None);
 }

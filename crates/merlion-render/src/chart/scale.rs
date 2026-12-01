@@ -72,6 +72,24 @@ impl Step {
         scaled(self.mantissa, self.exponent)
     }
 
+    /// The next step up the 1-2-5 progression.
+    fn up(self) -> Step {
+        match self.mantissa {
+            1 => Step {
+                mantissa: 2,
+                ..self
+            },
+            2 => Step {
+                mantissa: 5,
+                ..self
+            },
+            _ => Step {
+                mantissa: 1,
+                exponent: self.exponent + 1,
+            },
+        }
+    }
+
     /// `v / step`, computed as `v × 10^-e / m` so exact decimals stay exact.
     fn units(self, v: f64) -> f64 {
         if self.value() < f64::MIN_POSITIVE {
@@ -283,30 +301,31 @@ pub fn decade_stride(px_per_decade: f64, per_tick: f64) -> Step {
     };
     // 10^4 decades exceeds every binary64 span.
     while s.value() * px_per_decade < per_tick && s.exponent < 4 {
-        s = match s.mantissa {
-            1 => Step { mantissa: 2, ..s },
-            2 => Step { mantissa: 5, ..s },
-            _ => Step {
-                mantissa: 1,
-                exponent: s.exponent + 1,
-            },
-        };
+        s = s.up();
     }
     s
 }
 
 /// The computed domain of a log axis whose values span `lo..=hi` decades: whole decades
 /// at multiples of the decade stride for the axis `length`, so both ends are ticks. A
-/// single power of ten widens one decade each way. Returns the ends and the stride.
+/// single power of ten widens one decade each way. Moving the ends out to a multiple of
+/// the stride lengthens the domain, so the stride steps up until one stride still spans
+/// `per_tick` px of the widened domain. Returns the ends and the stride.
 pub fn log_domain(lo: f64, hi: f64, length: f64, per_tick: f64) -> (f64, f64, Step) {
     let (mut a, mut b) = (floor(lo), ceil(hi));
     if a == b {
         a -= 1.0;
         b += 1.0;
     }
-    let stride = decade_stride(length / (b - a), per_tick);
-    let s = stride.value();
-    (floor(a / s) * s, ceil(b / s) * s, stride)
+    let mut stride = decade_stride(length / (b - a), per_tick);
+    loop {
+        let s = stride.value();
+        let (d0, d1) = (floor(a / s) * s, ceil(b / s) * s);
+        if s * length / (d1 - d0) >= per_tick || stride.exponent >= 4 {
+            return (d0, d1, stride);
+        }
+        stride = stride.up();
+    }
 }
 
 /// Ticks of a log axis over `d0..=d1` decades, at most `max`: each power of ten at a
@@ -344,31 +363,45 @@ pub fn log_ticks(
         k += step;
     }
     match values {
-        Some((v0, v1)) if out.len() < 2 => linear_log_ticks(v0, v1, length, per_tick, format, max),
+        Some((v0, v1)) if out.len() < 2 => {
+            let count = clamp(round(length / per_tick), 2.0, 10.0);
+            linear_log_ticks((v0, v1), px_per_decade, count, per_tick, format, max)
+        }
         _ => out,
     }
 }
 
 /// Linear ticks over the values `v0..=v1` of a short log axis, each placed at `log10` of
-/// its exact decimal.
+/// its exact decimal. Equal steps in value narrow toward the top of a log axis, so the
+/// step starts at the linear step for `count` ticks and moves up the 1-2-5 progression
+/// until the top gap, the narrowest, spans at least `per_tick` px.
 fn linear_log_ticks(
-    v0: f64,
-    v1: f64,
-    length: f64,
+    (v0, v1): (f64, f64),
+    px_per_decade: f64,
+    count: f64,
     per_tick: f64,
     format: &NumberFormat,
     max: usize,
 ) -> Vec<(f64, String)> {
-    let count = clamp(round(length / per_tick), 2.0, 10.0);
-    let step = domain_step(v0, v1, count);
-    ticks(v0, v1, step, max)
-        .into_iter()
-        .filter_map(|t| {
-            let units = u64::try_from(i128::from(t.k) * i128::from(step.mantissa)).ok()?;
-            let at = decimal::log10_q64(units, i64::from(step.exponent)).map(decades)?;
-            Some((at, tick_label(t, step, format)))
-        })
-        .collect()
+    let mut step = domain_step(v0, v1, count);
+    loop {
+        let out: Vec<(f64, String)> = ticks(v0, v1, step, max)
+            .into_iter()
+            .filter_map(|t| {
+                let units = u64::try_from(i128::from(t.k) * i128::from(step.mantissa)).ok()?;
+                let at = decimal::log10_q64(units, i64::from(step.exponent)).map(decades)?;
+                Some((at, tick_label(t, step, format)))
+            })
+            .collect();
+        let fits = match out.as_slice() {
+            [.., a, b] => (b.0 - a.0) * px_per_decade >= per_tick,
+            _ => true,
+        };
+        if fits || step.exponent >= 308 {
+            return out;
+        }
+        step = step.up();
+    }
 }
 
 /// A time tick and its label.
@@ -684,6 +717,31 @@ mod tests {
         // Thirteen decades over 180 px need a stride of five; the ends move out to it.
         let (d0, d1, s) = log_domain(-2.7, 9.4, 180.0, 56.0);
         assert_eq!((d0, d1, s.value()), (-5.0, 10.0, 5.0));
+        // 1 to 1,000 over 84 px: a stride of 2 fits three decades, but widened to four it
+        // leaves 42 px a stride, so the stride steps up to 5.
+        let (d0, d1, s) = log_domain(0.0, 3.0, 84.0, 56.0);
+        assert_eq!((d0, d1, s.value()), (0.0, 5.0, 5.0));
+        // Every widened domain keeps a stride's share of the axis at `per_tick` or more.
+        for length in (40..=2000).step_by(7) {
+            for (lo, hi) in [
+                (0.0, 3.0),
+                (-2.7, 9.4),
+                (0.3, 0.4),
+                (-300.5, 300.2),
+                (1.0, 23.0),
+            ] {
+                let (d0, d1, s) = log_domain(lo, hi, f64::from(length), 56.0);
+                assert!(
+                    d0 <= floor(lo) && d1 >= ceil(hi),
+                    "{lo}..{hi} over {length}"
+                );
+                assert!(
+                    s.value() * f64::from(length) / (d1 - d0) >= 56.0 || s.exponent == 4,
+                    "{lo}..{hi} over {length}: {d0}..{d1} by {}",
+                    s.value()
+                );
+            }
+        }
     }
 
     #[test]
@@ -711,14 +769,48 @@ mod tests {
         assert_eq!(t.first().map(|t| t.0), Some(-4.0));
         assert_eq!(t.last().map(|t| t.1.as_str()), Some("10,000,000,000"));
         assert_eq!(t.len(), 8);
-        // A short authored domain with no 1, 2 or 5 inside takes linear ticks.
+        // A short authored domain with no 1, 2 or 5 inside takes linear ticks, with a step
+        // whose top gap, 40 to 45, spans 174 px; a step of 2 would leave 69 px from 42 to 44.
         let (a, b) = (log_coord("30").unwrap(), log_coord("45").unwrap());
         let t = log_ticks((a, b), one, (600.0, 90.0), Some((30.0, 45.0)), &f, 64);
-        assert_eq!(
-            labels(t.clone()),
-            ["30", "32", "34", "36", "38", "40", "42", "44"]
-        );
+        assert_eq!(labels(t.clone()), ["30", "35", "40", "45"]);
         assert_eq!(t[0].0, a);
         assert!(t.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    /// Neighbouring ticks of a log axis are never closer than `per_tick`: powers of ten,
+    /// subdivisions and the linear ticks of a short authored domain alike.
+    #[test]
+    fn log_ticks_keep_per_tick_apart() {
+        let f = fmt();
+        for (lo, hi) in [
+            ("30", "45"),
+            ("5", "50"),
+            ("100", "900"),
+            ("2", "9"),
+            ("1000", "1300"),
+            ("0.001", "1000000000"),
+            ("1", "100"),
+            ("0.37", "0.41"),
+        ] {
+            let (d0, d1) = (log_coord(lo).unwrap(), log_coord(hi).unwrap());
+            let values = (lo.parse().unwrap(), hi.parse().unwrap());
+            for length in (60..=1200).step_by(13) {
+                for per_tick in [56.0, 90.0] {
+                    let length = f64::from(length);
+                    let stride = decade_stride(length / (d1 - d0), per_tick);
+                    let t = log_ticks((d0, d1), stride, (length, per_tick), Some(values), &f, 64);
+                    for w in t.windows(2) {
+                        let gap = (w[1].0 - w[0].0) / (d1 - d0) * length;
+                        assert!(
+                            gap >= per_tick - 1e-9,
+                            "{lo}..{hi} over {length}: {} to {} is {gap} px",
+                            w[0].1,
+                            w[1].1
+                        );
+                    }
+                }
+            }
+        }
     }
 }

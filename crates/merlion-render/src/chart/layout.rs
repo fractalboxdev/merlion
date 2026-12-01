@@ -194,7 +194,12 @@ impl Continuous {
     /// `log10` of the text as written.
     fn coord(&self, v: &Val, n: f64) -> f64 {
         if self.log {
-            scale::log_coord(&v.raw).unwrap_or(self.d0)
+            let at = scale::log_coord(&v.raw);
+            debug_assert!(
+                at.is_some(),
+                "resolve admits only decimals above zero on a log axis"
+            );
+            at.unwrap_or(self.d0)
         } else {
             n
         }

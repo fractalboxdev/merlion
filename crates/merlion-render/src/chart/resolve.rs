@@ -1002,6 +1002,8 @@ fn resolve_values(
     // past the plot edge or be clipped, and a clipped bar misstates its value.
     for (axis_name, dom, on_x) in [("x", x_domain, true), ("y", y_domain, false)] {
         let Some((d0, d1)) = dom else { continue };
+        // A log axis places values by their written decimal, so it compares positions.
+        let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
             // A stack's extents were checked against the value axis as it was built.
             if m.stack && m.horizontal == on_x {
@@ -1025,7 +1027,11 @@ fn resolve_values(
                     .chain(candle.into_iter().flatten())
                 {
                     let n = v.pos.num();
-                    if n < d0 || n > d1 {
+                    let outside = match log {
+                        Some((q0, q1)) => log_q64(&v.raw).is_some_and(|q| q < q0 || q > q1),
+                        None => n < d0 || n > d1,
+                    };
+                    if outside {
                         let (s, e) = match it.row.and_then(|r| spec.data.get(r)) {
                             Some(row) => (row.start, row.end),
                             None => spec.marks.get(mi).map_or((0, 0), |m| (m.start, m.end)),
@@ -1407,7 +1413,36 @@ fn domain(cx: &mut Ctx, axis: &Axis, path: &str) -> Option<(f64, f64)> {
         );
         return None;
     }
+    // Positions on a log axis are binary64 decades; ends that round to one position leave
+    // the axis no length.
+    let at = |v: &Val| super::scale::log_coord(&v.raw);
+    if axis.scale == ScaleType::Log && !matches!((at(&lo), at(&hi)), (Some(a), Some(b)) if a < b) {
+        cx.error(
+            E_VALUE,
+            axis.start,
+            axis.end,
+            alloc::format!(
+                "`{}`: the ends are too close for a log axis: their log10 rounds to one binary64 value",
+                path
+            ),
+        );
+        return None;
+    }
     Some((lo.pos.num(), hi.pos.num()))
+}
+
+/// `log10` of a written value in units of 2^-64 decade (specs/chart.md#log-axes).
+fn log_q64(text: &str) -> Option<i128> {
+    super::decimal::Dec::parse(text)?.value.log10_q64()
+}
+
+/// The authored domain of a log axis as positions, to compare values with exactly.
+fn log_ends(axis: &Axis) -> Option<(i128, i128)> {
+    if axis.scale != ScaleType::Log {
+        return None;
+    }
+    let d = axis.domain.as_ref()?;
+    Some((log_q64(&d.first()?.text)?, log_q64(&d.get(1)?.text)?))
 }
 
 #[cfg(test)]
