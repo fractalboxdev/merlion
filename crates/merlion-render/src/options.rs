@@ -112,6 +112,9 @@ pub struct RenderOptions {
     /// (specs/svg-output.md#automatic-tones). Presentation only: it never affects
     /// measurement or layout.
     pub auto_tone: bool,
+    /// The view of an architecture map to draw (specs/architecture-map.md#views): its
+    /// lit elements draw normally and the rest dim. Other formats ignore it.
+    pub view: Option<String>,
 }
 
 impl Default for RenderOptions {
@@ -135,6 +138,7 @@ impl Default for RenderOptions {
             limits: Limits::default(),
             palette: None,
             auto_tone: true,
+            view: None,
         }
     }
 }
