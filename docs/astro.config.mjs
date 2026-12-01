@@ -53,6 +53,7 @@ export default defineConfig({
             "guides/quadrant-charts",
             "guides/charts",
             "guides/layer-maps",
+            "guides/architecture-maps",
             "guides/rings",
             "guides/stable-layout",
             "guides/viewer",

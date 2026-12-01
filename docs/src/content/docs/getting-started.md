@@ -130,5 +130,6 @@ This site is built that way. `docs/astro.config.mjs` registers the integration a
 - [Charts](/guides/charts/): data charts from a `merlion-chart/1` JSON spec: bars, lines, areas, dots, ranges, candlesticks and stacks on band, linear, time and log axes, with values kept exactly as written.
 - [Rings](/guides/rings/): a flowchart cycle drawn as a ring, for flywheels and loops.
 - [Layer maps](/guides/layer-maps/): zones of ordered rows of cards in aligned columns, from a `merlion-layer-map/1` JSON spec.
+- [Architecture maps](/guides/architecture-maps/): reference architectures with stage columns, nested zones, icons, routed flows and highlighted-path views, from a `merlion-architecture/1` JSON spec.
 - [The viewer](/guides/viewer/): pan, zoom and fullscreen for any SVG; pinning and keyboard traversal for diagrams; a crosshair, legend toggle, brush and linked hover for charts.
 - [How it works](/how-it-works/architecture/): the pipeline and every layout phase, drawn by Merlion.
