@@ -19,6 +19,7 @@ fn task(id: &str, start: i64, end: i64) -> Task {
         end,
         flags: TaskFlags::default(),
         dependencies: vec![],
+        link: None,
         span: Span::default(),
     }
 }

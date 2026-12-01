@@ -58,6 +58,9 @@ pub struct Task {
     /// Declaration indices of tasks used by `after` and `until`.
     pub dependencies: Vec<usize>,
     pub span: Span,
+    /// The link of a `click … href` naming the task (specs/svg-output.md#links). A Gantt
+    /// link carries no tooltip.
+    pub link: Option<crate::model::Link>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

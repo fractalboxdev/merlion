@@ -582,3 +582,20 @@ test("layer-map cards with broken words keep the authored walk", async () => {
     }
   } finally { await page.close(); }
 });
+
+test("Gantt task links take their labels as names and are reachable by keyboard", async () => {
+  const source = readFileSync(new URL("crates/merlion-render/tests/fixtures/gantt/links.mmd", repo), "utf8");
+  const { page } = await open(render(source), true);
+  try {
+    assert.equal(await page.getByRole("link", { name: /Auth v2/ }).getAttribute("href"), "https://example.com/demo/pull/42");
+    for (const name of [/Rate limits/, /Launch/, /Code freeze/, /Release notes/]) {
+      assert.equal(await page.getByRole("link", { name }).count(), 1, String(name));
+    }
+    // Each link holds the task's mark and its label.
+    const parts = await page.locator("merlion-view svg a").evaluateAll((as) => as.map((a) => [!!a.querySelector(".merlion-shape"), !!a.querySelector(".merlion-gantt-task-text")]));
+    assert.deepEqual(parts, Array(5).fill([true, true]));
+    await page.locator("merlion-view").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest("svg") && document.activeElement.localName), "a", "Tab from the host reaches the first task link");
+  } finally { await page.close(); }
+});
