@@ -1,6 +1,6 @@
 # `<merlion-view>`
 
-A custom element that adds pan, zoom and fullscreen to any SVG, and click-driven interaction to Merlion diagrams ([Interaction](#interaction)). It is optional: without JavaScript, or before the element upgrades, the SVG inside it renders as a normal static diagram.
+A custom element that adds pan, zoom and fullscreen to any SVG, click-driven interaction to Merlion diagrams, and a crosshair, legend toggle and brush to Merlion charts ([Interaction](#interaction)). It is optional: without JavaScript, or before the element upgrades, the SVG inside it renders as a normal static diagram.
 
 ```html
 <merlion-view>
@@ -18,7 +18,7 @@ A custom element that adds pan, zoom and fullscreen to any SVG, and click-driven
 | Drag on label text | Select text |
 | Double-click / double-tap on the background | Reset to fit |
 | `+` / `-` / `0` when focused | Zoom in, zoom out, reset |
-| Arrow keys when focused | Pan by 10%; with the interaction module, `Shift` + arrows pan and plain arrows move between nodes |
+| Arrow keys when focused | Pan by 10%; with an interaction module, `Shift` + arrows pan and plain arrows move between nodes, or between a chart's keys |
 | Fullscreen button | Moves the SVG element into a modal `<dialog>`, sized to the viewport, and moves it back when the dialog closes; `Esc` or the dialog's close button closes it. The SVG is moved, never cloned, so its ids stay unique on the page. The dialog carries its own zoom in, zoom out and reset buttons, because the host's controls sit under the modal's top layer; focus starts on the close button |
 
 - Zooming applies a CSS `transform` to the SVG element and never re-rasterises, so text stays vector-sharp.
@@ -53,15 +53,15 @@ What a primary pointer-down is over decides what its drag does. **Text** is any 
 
 ## Interaction
 
-`<merlion-view>` loads `@fractalboxdev/merlion-view/interact` with a dynamic `import()` the first time it adopts an SVG with class `merlion`, so every Merlion diagram is interactive by default: in the demo, in the documentation site and in any page that uses the element, with no integration change. `interactive="off"` on an element runs no extension on it and, if it is the only one, loads nothing. Pages whose diagrams are all non-Merlion SVGs never fetch the module. The behaviour is specified in [interaction.md](interaction.md).
+`<merlion-view>` loads `@fractalboxdev/merlion-view/interact` with a dynamic `import()` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram is interactive by default: in the demo, in the documentation site and in any page that uses the element, with no integration change. It loads `@fractalboxdev/merlion-view/interact-chart` the first time it adopts an SVG with both classes. Each import runs only while no registered extension covers that kind of SVG: an extension function with `chart = true` covers charts, any other covers diagrams. `interactive="off"` on an element runs no extension on it and, if it is the only one, loads nothing. Pages whose diagrams are all non-Merlion SVGs fetch neither module. The behaviour is specified in [interaction.md](interaction.md) for diagrams and [chart-interaction.md](chart-interaction.md) for charts.
 
 ### Extension hook
 
 | API | Contract |
 |---|---|
-| `MerlionView.extend(fn)` | `fn(host, svg)` runs whenever a host adopts an SVG, and again for hosts already on the page when `fn` registers late. It returns a cleanup function, called when the SVG changes, the host disconnects or `interactive` becomes `"off"`; a `view` method on it runs after every view change |
+| `MerlionView.extend(fn)` | `fn(host, svg)` runs whenever a host adopts an SVG, and again for hosts already on the page when `fn` registers late. It returns a cleanup function, called when the SVG changes, the host disconnects or `interactive` becomes `"off"`; a `view` method on it runs after every view change. A late registration runs only `fn` on the hosts already on the page; the extensions running there keep their state. `fn.chart = true` marks it as covering chart SVGs: an extension without it covers diagrams only, so the chart module still loads beside it for a chart SVG ([Interaction](#interaction)) |
 | `MerlionView.style(css)` | Appends rules to one constructed stylesheet that every host adopts into its root (`document` or the enclosing shadow root), since the shadow style cannot reach the slotted SVG. Adopted sheets apply under a CSP without `'unsafe-inline'` |
-| `host.tip(el, build)` | Shows the `part="tooltip"` popover next to `el`, filled by `build(popover)`; `tip(null)` hides it. The host places it ([interaction.md](interaction.md#placement)), moves it into the fullscreen dialog while that is open, and places it again after every view change and at the end of a zoom animation |
+| `host.tip(el, build)` | Shows the `part="tooltip"` popover next to `el`, filled by `build(popover)`; `tip(null)` hides it. The host places it ([interaction.md](interaction.md#placement)) from its size in whole pixels rounded up, moves it into the fullscreen dialog while that is open, and places it again after every view change and at the end of a zoom animation |
 | `host.say(text)` | Writes `text` to a visually hidden `role="status"`, `aria-live="polite"` region in the shadow root |
 | `host.tap(e)` | True when click `e` is a tap ([Gestures](#gestures)) |
 | **Show all** control | A controls-bar button shown while the host has `data-merlion-hidden`; clicking it dispatches `merlion-show-all` on the host |
@@ -73,8 +73,8 @@ When the user zooms out past the fit view and labels would render below 9 px on 
 
 ## Constraints
 
-- No dependencies. The base element is ≤ 6 KB minified and gzipped, the interaction module ≤ 3.5 KB, and each optional diagram or details module ≤ 1.25 KB. Each is bundled independently and enforced by `scripts/size.mjs`. The semantic-zoom selectors live in `merlion-themes.css`, which has its own CI budget of ≤ 8 KB gzipped.
-- Five modules, each fetched only where it does something. The base loads `interact.js` for an SVG with class `merlion`; `interact.js` loads `interact-seq.js` for one that also carries `merlion-sequence`, `interact-state.js` for one that carries `merlion-state`, and `interact-details.js` for one with an authored explanation. Sequence, state and details support are therefore free on diagrams that do not need them, and the interaction module carries the extension points — the keyboard's walk, a target's outline line, the element list a lit node lights, and a lit set supplied for a cluster — rather than either diagram type's rules ([interaction.md](interaction.md#loading)).
+- No dependencies. The base element is ≤ 6 KB minified and gzipped, the interaction module and the chart module ≤ 3.5 KB each, and each optional diagram or details module ≤ 1.25 KB. Each is bundled independently and enforced by `scripts/size.mjs`. The semantic-zoom selectors live in `merlion-themes.css`, which has its own CI budget of ≤ 8 KB gzipped.
+- Six modules, each fetched only where it does something. The base loads `interact-chart.js` for a chart SVG and `interact.js` for any other SVG with class `merlion`; `interact.js` loads `interact-seq.js` for one that also carries `merlion-sequence`, `interact-state.js` for one that carries `merlion-state`, and `interact-details.js` for one with an authored explanation. Sequence, state and details support are therefore free on diagrams that do not need them, and the interaction module carries the extension points — the keyboard's walk, a target's outline line, the element list a lit node lights, and a lit set supplied for a cluster — rather than either diagram type's rules ([interaction.md](interaction.md#loading)).
 - The interaction module includes keyboard routing, collapse behavior and lazy loaders for diagram-specific behavior and authored details. Collapse stays available without another fetch; the details module loads only when an SVG contains an authored explanation.
 - A diagram module's budget is 1.25 KB rather than 1 KB for the same reason. Naming the state a note travels with, and the cluster a keyboard target sits in, costs about 35 bytes gzipped each in a module that a round 1 KB left four bytes of room in, and every byte of a module fetched only for the diagram type that needs it is one a page of flowcharts never pays.
 - Works in every browser that supports custom elements, pointer events and `<dialog>`.

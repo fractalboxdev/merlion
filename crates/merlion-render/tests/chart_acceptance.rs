@@ -1136,3 +1136,152 @@ fn stack_totals_count_toward_the_text_limit() {
     let quiet = src.replace(r#","total":true"#, "");
     assert_eq!(render_chart(&quiet, &strict()).error, None);
 }
+
+/// The root's attributes as numbers: `data-merlion-plot` and, on a linear `x`,
+/// `data-merlion-x-domain`.
+fn numbers(svg: &str, name: &str) -> Vec<f64> {
+    let root = &svg[..svg.find('>').unwrap()];
+    attr(root, name)
+        .unwrap_or_else(|| panic!("{name} on the root"))
+        .split(' ')
+        .map(|v| v.parse::<f64>().unwrap())
+        .collect()
+}
+
+/// The chart root names its plot box, its axis types and a continuous `x` domain, and
+/// every item sits where that box and domain put it (specs/chart.md#svg).
+#[test]
+fn the_root_carries_the_plot_box_axes_and_x_domain() {
+    for (name, src) in FIXTURES {
+        let svg = render_chart(src, &strict()).svg.unwrap();
+        let root = &svg[..svg.find('>').unwrap()];
+        let plot = numbers(&svg, "data-merlion-plot");
+        let view: Vec<f64> = attr(root, "viewBox")
+            .unwrap()
+            .split(' ')
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(plot.len(), 4, "{name}");
+        assert!(plot[2] > 0.0 && plot[3] > 0.0, "{name}: {plot:?}");
+        assert!(
+            plot[0] >= 0.0 && plot[0] + plot[2] <= view[2] + 0.01,
+            "{name}: {plot:?}"
+        );
+        assert!(
+            plot[1] >= 0.0 && plot[1] + plot[3] <= view[3] + 0.01,
+            "{name}: {plot:?}"
+        );
+        let axes = attr(root, "data-merlion-axes").unwrap();
+        let x_band = axes.starts_with("band ");
+        assert!(
+            [
+                "band linear",
+                "linear band",
+                "time linear",
+                "linear linear",
+                "time band",
+                "band time",
+                "linear time"
+            ]
+            .contains(&axes),
+            "{name}: {axes}"
+        );
+        assert_eq!(
+            attr(root, "data-merlion-x-domain").is_some(),
+            !x_band,
+            "{name}"
+        );
+        // A grid line from a `y` tick spans the plot's width exactly.
+        for line in svg.split("<line class=\"merlion-chart-grid\"").skip(1) {
+            let n = |k: &str| attr(line, k).unwrap().parse::<f64>().unwrap();
+            if n("y1") == n("y2") {
+                assert!(
+                    (n("x1") - plot[0]).abs() < 0.011
+                        && (n("x2") - plot[0] - plot[2]).abs() < 0.011,
+                    "{name}"
+                );
+            } else {
+                assert!(
+                    (n("y1") - plot[1]).abs() < 0.011
+                        && (n("y2") - plot[1] - plot[3]).abs() < 0.011,
+                    "{name}"
+                );
+            }
+        }
+    }
+    // Dots on a linear `x`: the domain maps each value to its circle's centre.
+    let svg = render_chart(fixture("dumbbell"), &strict()).svg.unwrap();
+    let [x, _, w, _] = numbers(&svg, "data-merlion-plot")[..] else {
+        unreachable!()
+    };
+    let [d0, d1] = numbers(&svg, "data-merlion-x-domain")[..] else {
+        unreachable!()
+    };
+    assert_eq!((d0, d1), (40.0, 85.0));
+    let mut dots = 0;
+    for item in svg
+        .split("<g class=\"merlion-chart-item merlion-chart-s")
+        .skip(1)
+    {
+        let Some(cx) = item.split("<circle").nth(1).and_then(|c| attr(c, "cx")) else {
+            continue;
+        };
+        let v: f64 = attr(item, "data-merlion-x").unwrap().parse().unwrap();
+        let at = x + (v - d0) / (d1 - d0) * w;
+        assert!(
+            (cx.parse::<f64>().unwrap() - at).abs() < 0.011,
+            "{v}: {cx} vs {at}"
+        );
+        dots += 1;
+    }
+    assert!(dots > 0);
+    let time = render_chart(fixture("time-lines"), &strict()).svg.unwrap();
+    assert!(time.contains(" data-merlion-axes=\"time linear\" data-merlion-x-domain=\"2026-11-09T00:00:00Z 2026-11-23T00:00:00Z\""));
+    let bars = render_chart(fixture("grouped-bars"), &strict())
+        .svg
+        .unwrap();
+    assert!(!bars[..bars.find('>').unwrap()].contains("data-merlion-x-domain"));
+}
+
+/// A linear domain prints as the shortest decimal that reads back exactly; a single
+/// instant widens to ±1 day and prints as whole seconds.
+#[test]
+fn x_domains_print_exactly() {
+    let linear = r#"{"chart":1,"title":"t","x":{"type":"linear","domain":[0.1,0.3]},"y":{"type":"linear"},
+        "data":[{"a":0.2,"v":1}],"marks":[{"type":"dot","x":"a","y":"v"}]}"#;
+    let svg = render_chart(linear, &strict()).svg.unwrap();
+    assert_eq!(attr(&svg, "data-merlion-x-domain"), Some("0.1 0.3"));
+    let instant = r#"{"chart":1,"title":"t","x":{"type":"time"},"y":{"type":"linear"},
+        "data":[{"t":"2026-03-01T12:30:15Z","v":1}],"marks":[{"type":"dot","x":"t","y":"v"}]}"#;
+    let svg = render_chart(instant, &strict()).svg.unwrap();
+    assert_eq!(
+        attr(&svg, "data-merlion-x-domain"),
+        Some("2026-02-28T12:30:15Z 2026-03-02T12:30:15Z")
+    );
+}
+
+/// An item label names its item's series, so hiding a series in the viewer hides its
+/// labels (specs/chart-interaction.md#legend); a label without a series names none.
+#[test]
+fn item_labels_name_their_series() {
+    let svg = render_chart(fixture("grouped-bars"), &strict())
+        .svg
+        .unwrap();
+    let labels: Vec<&str> = svg
+        .split("<text class=\"merlion-chart-label ")
+        .skip(1)
+        .collect();
+    assert!(!labels.is_empty());
+    for l in &labels {
+        let head = &l[..l.find('>').unwrap()];
+        assert!(
+            ["Plan", "Actual"].contains(&attr(head, "data-merlion-series").unwrap()),
+            "{head}"
+        );
+    }
+    let plain = render_chart(fixture("ranked-bars"), &strict()).svg.unwrap();
+    let labels = plain.split("<text class=\"merlion-chart-label ").skip(1);
+    assert!(labels
+        .map(|l| &l[..l.find('>').unwrap()])
+        .all(|h| !h.contains("data-merlion-series")));
+}

@@ -113,11 +113,11 @@ Rules cost about 125 raw bytes and 17 gzip bytes per element, linear in V + E; r
 
 ### Loading
 
-- `<merlion-view>` imports `./interact.js` the first time it adopts an SVG with class `merlion`, so every Merlion diagram on a page is interactive with no extra script. `<merlion-view interactive="off">` runs no extension and loads nothing. Pages that wrap other renderers' SVGs never fetch the module. `import "@fractalboxdev/merlion-view/interact"` loads it eagerly.
+- `<merlion-view>` imports `./interact.js` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram on a page is interactive with no extra script. A chart loads `./interact-chart.js` instead ([chart-interaction.md](chart-interaction.md)). `<merlion-view interactive="off">` runs no extension and loads nothing. Pages that wrap other renderers' SVGs never fetch the module. `import "@fractalboxdev/merlion-view/interact"` loads it eagerly.
 - `interact.js` imports `./interact-seq.js` for an SVG that also carries `merlion-sequence` and `./interact-state.js` for one that carries `merlion-state`, and repaints when the module arrives. Each fills in the model `interact` has already read — a sequence's activation bars, each message's outline line, the messages at the end of the keyboard's walk, and a lit set for every fragment and box ([sequence.md](sequence.md#interaction)); a state machine's label-less state names, the walk in declaration order with each composite ahead of the states it holds, each note joined to its state, and a lit set for every composite state ([state.md](state.md#interaction)) — so the interaction module holds the extension points and no rule of either diagram type, and a page of flowcharts fetches neither the rules nor their bytes.
 - The module registers through the base element's extension hook, `MerlionView.extend(fn)`: `fn(host, svg)` runs whenever a host adopts an SVG and returns a cleanup function, called when the SVG changes, the host disconnects or `interactive` becomes `"off"`. A `view` method on the returned function runs after every view change.
 - The base element provides the viewer chrome that extensions share ([viewer.md](viewer.md#extension-hook)): `tip(el, build)` (the popover), `say(text)` (the live region), `tap(e)` (click qualification) and `MerlionView.style(css)` (rules for the slotted SVG).
-- The extension activates only for an SVG with class `merlion` whose `.merlion-edge` groups all carry `data-merlion-from` and `data-merlion-to`.
+- The extension activates only for an SVG with class `merlion`, without `merlion-chart`, whose `.merlion-edge` groups all carry `data-merlion-from` and `data-merlion-to`.
 - On activation it reads, in one pass each, the node groups (`data-merlion-id`, label text, enclosing clusters), the edge groups (`data-merlion-from`/`-to`, markers, label text) and the cluster groups, and builds per-node incidence lists: O(V + E). The core's node and edge ids ([SVG additions](#svg-additions)) are not needed.
 
 ### Gestures
@@ -279,13 +279,13 @@ The popover never overlaps `E`. Every view change (zoom, pan, fullscreen, resize
 | `@fractalboxdev/merlion-view/interact`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
 | Its detail module, loaded only for authored details | ≤ 1.25 KB, enforced by the same script |
 | Its sequence module, loaded only for a sequence diagram | ≤ 1.25 KB (984 B), enforced by the same script |
-| Its state module, loaded only for a state diagram | ≤ 1.25 KB (1,054 B), enforced by the same script |
-| Base `<merlion-view>` with the hook and the shared chrome | ≤ 6 KB (4,953 B), enforced by the same script |
+| Its state module, loaded only for a state diagram | ≤ 1.25 KB (1,055 B), enforced by the same script |
+| Base `<merlion-view>` with the hook and the shared chrome | ≤ 6 KB (5,251 B), enforced by the same script |
 | Model and text | Built once per adopted SVG, O(V + E); popover text is rebuilt per pin from the target only |
 | Per pin | Class removal on the old lit set, class addition on the new one, one layout read to place the popover |
 | Path mode | One breadth-first search per direction, O(V + E), bounded by the core's 2,000-node, 4,000-edge limits |
 
-The size script bundles each entry on its own, every on-demand import external: the base without `./interact.js`, the interaction module without the base or either diagram module, the sequence module alone, and the state module without `./interact-model.js`, which the interaction module has already loaded. The pure logic (adjacency, reachability, focus sets, collapse sets, tap outcome, text reconstruction, outline order) lives in `interact-model.js`; the gesture rules and popover placement live in `zoom.js`. Both run without a DOM and are tested with `node --test`.
+The size script bundles each entry on its own, every on-demand import external: the base without `./interact.js` and `./interact-chart.js`, the interaction module without the base or either diagram module, the sequence module alone, and the state module without `./interact-model.js`, which the interaction module has already loaded. The pure logic (adjacency, reachability, focus sets, collapse sets, tap outcome, text reconstruction, outline order) lives in `interact-model.js`; the gesture rules and popover placement live in `zoom.js`. Both run without a DOM and are tested with `node --test`.
 
 ## Determinism
 

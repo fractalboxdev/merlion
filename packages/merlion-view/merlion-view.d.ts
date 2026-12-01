@@ -5,7 +5,8 @@ import type { View } from "./zoom.js";
  * Importing the module registers the element when `customElements` exists.
  *
  * Attributes: `controls="always"` keeps the controls fully visible, `controls="never"` removes
- * them; `interactive="off"` runs no extension and skips loading the interaction module.
+ * them; `interactive="off"` runs no extension and skips loading the interaction modules;
+ * `link` groups charts whose crosshairs move together.
  * Set by the element: `tabindex`, `role`, `aria-label` (from the SVG `<title>`), `zoomed`,
  * `pannable`, the class `merlion-zoomed-out` and `data-merlion-rank-limit`.
  */
@@ -23,9 +24,14 @@ export declare class MerlionView extends HTMLElement {
   /**
    * Extension hook: `fn(host, svg)` runs whenever a host adopts an SVG and returns a cleanup
    * function, called when the SVG changes or the host disconnects; its optional `view` method
-   * runs after every view change.
+   * runs after every view change. A late registration runs only `fn` on hosts already on the
+   * page. A function with `chart = true` covers chart SVGs; the base loads `interact-chart.js`
+   * only while none is registered, and `interact.js` only while no other function is, so an
+   * extension without the flag runs beside the built-in chart module on a chart SVG.
    */
-  static extend(fn: (host: MerlionView, svg: SVGSVGElement) => ((() => void) & { view?: () => void }) | undefined): void;
+  static extend(
+    fn: ((host: MerlionView, svg: SVGSVGElement) => ((() => void) & { view?: () => void }) | undefined) & { chart?: boolean },
+  ): void;
   /** Add rules for the SVG inside every host (adopted by each host's root). */
   static style(css: string): void;
 }
