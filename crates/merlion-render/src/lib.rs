@@ -16,6 +16,7 @@ pub mod fuel;
 pub mod geometry;
 pub mod ids;
 pub mod json;
+pub mod jsonspec;
 pub mod architecture;
 pub mod layer_map;
 pub mod layout;
