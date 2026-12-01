@@ -122,26 +122,56 @@ struct Measure<'a> {
 }
 
 impl Measure<'_> {
-    /// `s` laid out at `size` and `weight`, wrapped at `wrap` px, with its join marks.
-    fn text(&mut self, s: &str, size: f64, weight: Weight, wrap: f64) -> (LabelLayout, Vec<bool>) {
+    /// `s` laid out at `size` and `weight`, wrapping where its measured width exceeds
+    /// `limit`, with its join marks. Measured widths are the font tables' own; the label
+    /// comes back with its width in drawn px, the measured width times the tolerance.
+    fn measured(
+        &mut self,
+        s: &str,
+        size: f64,
+        weight: Weight,
+        limit: f64,
+    ) -> (LabelLayout, Vec<bool>) {
         let style = TextStyle {
             font_size: size,
             weight,
             italic: false,
         };
-        let mut l = text::layout_plain(s, &style, wrap / self.tolerance, self.diags);
+        let mut l = text::layout_plain(s, &style, limit, self.diags);
         l.width *= self.tolerance;
         let j = joins(s, &l);
         (l, j)
     }
 
+    /// `s` wrapped to `wrap` drawn px.
+    fn text(&mut self, s: &str, size: f64, weight: Weight, wrap: f64) -> (LabelLayout, Vec<bool>) {
+        self.measured(s, size, weight, wrap / self.tolerance)
+    }
+
+    /// The measured width of `s` on one line, unscaled, so it compares exactly with the
+    /// limit the text wraps at.
+    fn natural(&mut self, s: &str, size: f64, weight: Weight) -> f64 {
+        let style = TextStyle {
+            font_size: size,
+            weight,
+            italic: false,
+        };
+        text::layout_plain(s, &style, f64::INFINITY, self.diags).width
+    }
+
+    /// The measured width a card `card` px wide holds on one line of its text.
+    fn card_limit(&self, card: f64) -> f64 {
+        (card - 2.0 * CARD_PAD_X) / self.tolerance
+    }
+
     /// A card's label and detail as one title + detail label (specs/svg-output.md#text).
-    fn card(&mut self, card: &Card, size: f64, wrap: f64) -> (LabelLayout, Vec<bool>) {
-        let (title, mut j) = self.text(&card.label, size, Weight::SemiBold, wrap);
+    fn card(&mut self, card: &Card, size: f64, width: f64) -> (LabelLayout, Vec<bool>) {
+        let limit = self.card_limit(width);
+        let (title, mut j) = self.measured(&card.label, size, Weight::SemiBold, limit);
         let Some(detail) = &card.detail else {
             return (title, j);
         };
-        let (detail, dj) = self.text(detail, size * DETAIL_SCALE, Weight::Regular, wrap);
+        let (detail, dj) = self.measured(detail, size * DETAIL_SCALE, Weight::Regular, limit);
         j.extend(dj);
         let mut lines = title.lines;
         if let Some(last) = lines.last_mut() {
@@ -192,6 +222,9 @@ struct Area<'s> {
     columns: usize,
     /// Width of the row-title gutter's text, 0 when no row has a title.
     gutter: f64,
+    /// The measured width row titles wrap at in the gutter: the widest title's own, so
+    /// the title that sizes the gutter never wraps, or the cap's.
+    gutter_limit: f64,
 }
 
 impl Area<'_> {
@@ -221,30 +254,35 @@ fn area<'s>(zones: &'s [Zone], adjacent: bool, small: f64, m: &mut Measure) -> A
     for row in zones.iter().flat_map(|z| z.rows.iter()) {
         columns = columns.max(row.cells.len());
         if let Some(t) = &row.title {
-            widest = max(
-                widest,
-                m.text(t, small, Weight::Regular, f64::INFINITY).0.width,
-            );
+            widest = max(widest, m.natural(t, small, Weight::Regular));
         }
     }
+    let drawn = widest * m.tolerance;
+    let (gutter, gutter_limit) = if drawn <= GUTTER_MAX {
+        (drawn, widest)
+    } else {
+        (GUTTER_MAX, GUTTER_MAX / m.tolerance)
+    };
     Area {
         zones,
         adjacent,
         columns,
-        gutter: min(widest, GUTTER_MAX),
+        gutter,
+        gutter_limit,
     }
 }
 
 /// The narrowest card that keeps row titles in a gutter or adjacent zones beside the
-/// map: [`CARD_COMFORT`], or wider to hold every word of every label and detail
-/// unbroken. A word too wide for a [`CARD_MAX`] card breaks at any width, so it does
-/// not count.
+/// map: [`CARD_COMFORT`], or the narrowest whole pixel width whose text limit holds
+/// every word of every label and detail unbroken, at most [`CARD_MAX`]. The check uses
+/// the limit the card's text wraps at, so a word that sets the width fits it. A word too
+/// wide for a [`CARD_MAX`] card breaks at any width, so it does not count.
 fn comfort(spec: &Spec, font: f64, m: &mut Measure) -> f64 {
-    let room = CARD_MAX - 2.0 * CARD_PAD_X;
+    let room = m.card_limit(CARD_MAX);
     let mut widest: f64 = 0.0;
     let mut fit = |text: &str, size: f64, weight: Weight, m: &mut Measure| {
         for word in text.split(' ') {
-            let w = m.text(word, size, weight, f64::INFINITY).0.width;
+            let w = m.natural(word, size, weight);
             if w <= room {
                 widest = max(widest, w);
             }
@@ -260,7 +298,11 @@ fn comfort(spec: &Spec, font: f64, m: &mut Measure) -> f64 {
             fit(d, font * DETAIL_SCALE, Weight::Regular, m);
         }
     }
-    max(CARD_COMFORT, ceil(widest + 2.0 * CARD_PAD_X))
+    let mut card = max(CARD_COMFORT, ceil(widest * m.tolerance + 2.0 * CARD_PAD_X));
+    while card < CARD_MAX && m.card_limit(card) < widest {
+        card += 1.0;
+    }
+    min(card, CARD_MAX)
 }
 
 struct Sizes {
@@ -296,14 +338,14 @@ fn zone(m: &mut Measure, z: &Zone, a: &Area, (x, y): (f64, f64), s: &Sizes) -> Z
             .enumerate()
             .filter_map(|(c, cell)| {
                 let card = cell.as_ref()?;
-                let (l, j) = m.card(card, s.font, s.card - 2.0 * CARD_PAD_X);
+                let (l, j) = m.card(card, s.font, s.card);
                 Some((c, l, j))
             })
             .collect();
         let h = texts.iter().fold(0.0, |a: f64, t| max(a, t.1.height)) + 2.0 * CARD_PAD_Y;
         let (title, cards_top, block) = match &row.title {
             Some(t) if gutter > 0.0 => {
-                let (l, j) = m.text(t, s.small, Weight::Regular, a.gutter);
+                let (l, j) = m.measured(t, s.small, Weight::Regular, a.gutter_limit);
                 let block = max(h, l.height);
                 let tb = TextBox {
                     cx: x + ZONE_PAD + l.width / 2.0,
@@ -455,6 +497,55 @@ mod tests {
             diags: &mut d,
         };
         m.text(text, 14.0, Weight::Regular, wrap)
+    }
+
+    /// The word that sets the comfort width fits a card of that width on one line, in
+    /// every font mode: the comfort check and the card's wrap use the same limit.
+    #[test]
+    fn the_word_that_sets_the_comfort_width_fits_it() {
+        let letters = "Interoperabilityguaranteedwmxkqzj";
+        let mut d = Diagnostics::new(false);
+        for tolerance in [1.06, 1.0] {
+            let mut m = Measure {
+                tolerance,
+                diags: &mut d,
+            };
+            for n in 1..=letters.len() {
+                for start in 0..6 {
+                    let word: alloc::string::String =
+                        letters.chars().cycle().skip(start).take(n).collect();
+                    let card = Card {
+                        id: "a".into(),
+                        label: word.clone(),
+                        detail: Some(word.clone()),
+                        role: None,
+                    };
+                    let spec = Spec {
+                        title: "t".into(),
+                        description: None,
+                        zones: alloc::vec![Zone {
+                            id: "z".into(),
+                            title: "Z".into(),
+                            role: None,
+                            rows: alloc::vec![super::super::spec::Row {
+                                id: "r".into(),
+                                title: None,
+                                cells: alloc::vec![Some(card.clone())],
+                            }],
+                        }],
+                        adjacent: alloc::vec![],
+                    };
+                    let width = comfort(&spec, 14.0, &mut m);
+                    assert!((CARD_COMFORT..=CARD_MAX).contains(&width));
+                    if m.natural(&word, 14.0, Weight::SemiBold) <= m.card_limit(CARD_MAX) {
+                        let (l, j) = m.card(&card, 14.0, width);
+                        // One label line and one detail line, neither broken.
+                        assert_eq!(l.lines.len(), 2, "{tolerance} {word:?} at {width}");
+                        assert!(j.iter().all(|x| !x), "{tolerance} {word:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

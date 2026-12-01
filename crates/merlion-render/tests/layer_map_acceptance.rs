@@ -666,3 +666,40 @@ fn layer_map_fixtures_render_the_recorded_bytes() {
         "layer-map output changed; rerun with MERLION_BLESS=1 when the change is intended"
     );
 }
+
+/// A row title that sizes the gutter fits it on one line in every font mode, including
+/// `system`, whose widths carry the 1.06 tolerance: the wrap limit is the width the
+/// title was measured at, never that width scaled and unscaled again.
+#[test]
+fn the_title_that_sizes_the_gutter_never_wraps() {
+    let letters = "Interoperabilityguaranteedwmxkq";
+    let mut checked = 0;
+    for font in [
+        merlion_render::FontMode::System,
+        merlion_render::FontMode::Link,
+    ] {
+        for n in 1..=letters.len() {
+            for start in 0..4 {
+                let word: String = letters.chars().cycle().skip(start).take(n).collect();
+                let src = format!(
+                    r#"{{"layerMap":1,"title":"t","zones":[{{"id":"z","title":"Zone","rows":[{{"id":"r","title":"{word}","cards":[{{"id":"a","label":"A"}}]}}]}}]}}"#
+                );
+                let g = geometry(&src, &RenderOptions { font, ..at(720.0) });
+                let (zone, row) = (&g.zones[0], &g.zones[0].rows[0]);
+                let title = row.title.as_ref().unwrap();
+                let gutter = row.cards[0].x - zone.x - layout::ZONE_PAD - layout::GUTTER_GAP;
+                // Below the cap the title alone sizes the gutter; at the cap it may wrap.
+                if gutter < layout::GUTTER_MAX {
+                    assert_eq!(
+                        title.label.lines.len(),
+                        1,
+                        "{font:?} {word:?} wraps in the gutter it sized"
+                    );
+                    assert!(title.joins.iter().all(|j| !j), "{font:?} {word:?}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "{checked} titles sized their gutter");
+}
