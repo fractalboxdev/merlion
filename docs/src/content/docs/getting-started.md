@@ -127,4 +127,7 @@ This site is built that way. `docs/astro.config.mjs` registers the integration a
 - [State diagrams](/guides/state-diagrams/): the `stateDiagram-v2` syntax, its diagnostics, theming and interaction.
 - [Gantt diagrams](/guides/gantt-diagrams/): schedules, dependencies, milestones and deterministic dates.
 - [Quadrant charts](/guides/quadrant-charts/): points on four labelled quadrants, styles and theme colours.
+- [Charts](/guides/charts/): data charts from a `merlion-chart/1` JSON spec: bars, lines, areas, dots, ranges and stacks, with values kept exactly as written.
+- [Rings](/guides/rings/): a flowchart cycle drawn as a ring, for flywheels and loops.
+- [The viewer](/guides/viewer/): pan, zoom and fullscreen for any SVG; pinning and keyboard traversal for diagrams; a crosshair, legend toggle, brush and linked hover for charts.
 - [How it works](/how-it-works/architecture/): the pipeline and every layout phase, drawn by Merlion.
