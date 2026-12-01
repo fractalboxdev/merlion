@@ -173,3 +173,47 @@ fn linked_tasks_render_inside_one_link_each() {
         .unwrap()
         .contains("<a "));
 }
+
+/// The SVG checks a link's URL again, so a model built without the parser cannot carry a
+/// rejected scheme into the output; it reports `W013` instead.
+#[test]
+fn a_model_link_outside_the_accepted_schemes_draws_no_link() {
+    use merlion_render::diag::Diagnostics;
+    use merlion_render::fuel::Fuel;
+    use merlion_render::layout::layout_gantt;
+    use merlion_render::model::{gantt::Gantt, Diagram, Link};
+    let Ok(Diagram::Gantt(mut g)) = merlion_render::parse::parse(
+        LINKS,
+        &merlion_render::parse::ParseOptions {
+            strict: false,
+            limits: Default::default(),
+        },
+        &mut Diagnostics::new(false),
+    ) else {
+        panic!("links fixture parses")
+    };
+    for (i, t) in g.tasks.iter_mut().enumerate() {
+        t.link = Some(Link {
+            url: String::from(if i == 0 {
+                "javascript:alert(1)"
+            } else {
+                "https://example.com/ok"
+            }),
+            target_blank: i == 1,
+            tooltip: None,
+        });
+    }
+    let g: Gantt = g;
+    let opts = RenderOptions::default();
+    let mut diags = Diagnostics::new(false);
+    let geom = layout_gantt(&g, &opts, &mut Fuel::new(opts.fuel), &mut diags).expect("layout");
+    let svg = merlion_render::svg::draw_gantt(&g, &geom, &opts, "m1", &mut diags).svg;
+    assert!(!svg.contains("javascript:"), "{svg}");
+    assert_eq!(svg.matches("<a ").count(), g.tasks.len() - 1);
+    assert_eq!(
+        svg.matches(" target=\"_blank\" rel=\"noopener noreferrer\"")
+            .count(),
+        1
+    );
+    assert!(diags.items.iter().any(|d| d.code == "W013"));
+}

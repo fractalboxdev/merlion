@@ -8,7 +8,7 @@ use super::theme::Role;
 use super::{
     attr, attr_num, label, safe_root_id, stroke_attr, theme, DrawOutput, Layer, Paint, Roles,
 };
-use crate::diag::Diagnostics;
+use crate::diag::{Diagnostics, Severity};
 use crate::geometry::gantt::{GanttGeometry, Rect, TextGeom};
 use crate::ids;
 use crate::model::gantt::{calendar, Gantt, TaskFlags};
@@ -430,10 +430,26 @@ pub fn draw_gantt(
             class.push_str(super::auto::MARKER);
         }
         // A `click … href` wraps the task's group, shape and label together, in a link
-        // (specs/svg-output.md#links).
-        if let Some(url) = &t.link {
+        // (specs/svg-output.md#links). The URL is checked again here, as for flowchart
+        // nodes, since a caller may build the model without the parser.
+        let href = t.link.as_ref().and_then(|l| {
+            let h = super::link::safe_href(&l.url);
+            if h.is_none() {
+                diags.emit(
+                    Severity::Warning,
+                    "W013",
+                    t.span,
+                    "link URL outside the accepted schemes dropped",
+                );
+            }
+            h.map(|h| (h, l.target_blank))
+        });
+        if let Some((h, blank)) = &href {
             out.push_str("<a");
-            attr(&mut out, "href", url);
+            attr(&mut out, "href", h);
+            if *blank {
+                out.push_str(" target=\"_blank\" rel=\"noopener noreferrer\"");
+            }
             out.push('>');
         }
         out.push_str("<g");
@@ -539,7 +555,7 @@ pub fn draw_gantt(
             &detail,
         );
         out.push_str("</g>");
-        if t.link.is_some() {
+        if href.is_some() {
             out.push_str("</a>");
         }
         out.push('\n');

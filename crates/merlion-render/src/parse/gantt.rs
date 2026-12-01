@@ -155,8 +155,8 @@ pub(crate) fn parse_gantt(
     let mut inclusive = false;
     let mut today_off = false;
     let mut description: Option<(usize, String)> = None;
-    // `click … href` links, applied once every task is declared: (task ids, checked URL).
-    let mut links: Vec<(String, String)> = Vec::new();
+    // `click … href` links, applied once every task is declared: (task ids, checked link).
+    let mut links: Vec<(String, crate::model::Link)> = Vec::new();
     while pos < idx.src().len() {
         let next = idx.next_line_start(pos);
         let rawline = idx
@@ -185,9 +185,7 @@ pub(crate) fn parse_gantt(
             }
             continue;
         }
-        let line = line
-            .split_once("%%")
-            .map_or(line, |(a, _)| a)
+        let line = before_comment(line)
             .trim_end()
             .trim_end_matches(';')
             .trim_end();
@@ -351,16 +349,40 @@ pub(crate) fn parse_gantt(
                         "Gantt click callback dropped: the output never calls page JavaScript",
                     );
                 }
+                if action.tooltip {
+                    diags.emit(
+                        Severity::Warning,
+                        "W016",
+                        span,
+                        "a Gantt task link takes no tooltip; ignored",
+                    );
+                }
                 if let Some((a, b)) = action.href {
                     // `value` borrows the source, so its offset locates the URL.
                     let at = value.as_ptr() as usize - idx.src().as_ptr() as usize;
+                    let url_span = idx.span(at + a, at + b);
                     let raw = value.get(a..b).unwrap_or("");
-                    match link::check_url(raw) {
-                        Some(url) => links.push((String::from(action.ids), url)),
+                    // One click can name every task, so a URL is bounded like a label.
+                    let max = opts.limits.label_bytes;
+                    match link::check_url(raw).filter(|_| raw.len() <= max) {
+                        Some(url) => links.push((
+                            String::from(action.ids),
+                            crate::model::Link {
+                                url,
+                                target_blank: action.target_blank,
+                                tooltip: None,
+                            },
+                        )),
+                        None if raw.len() > max => diags.emit(
+                            Severity::Warning,
+                            "W013",
+                            url_span,
+                            format!("link URL longer than {max} bytes; dropped"),
+                        ),
                         None => diags.emit(
                             Severity::Warning,
                             "W013",
-                            idx.span(at + a, at + b),
+                            url_span,
                             "link URL is not relative, `https`, `http` or `mailto`; dropped",
                         ),
                     }
@@ -674,24 +696,50 @@ pub(crate) fn parse_gantt(
     Ok(gantt)
 }
 
+/// The line up to its first `%%` comment. On a `click` line a `%%` inside a quoted URL is
+/// URL text, as the pinned lexer reads it; other lines keep the plain rule.
+fn before_comment(line: &str) -> &str {
+    let click = line
+        .strip_prefix("click")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace));
+    let b = line.as_bytes();
+    let mut quoted = false;
+    for i in 0..b.len() {
+        match b[i] {
+            b'"' if click => quoted = !quoted,
+            b'%' if !quoted && b.get(i + 1) == Some(&b'%') => return line.get(..i).unwrap_or(line),
+            _ => {}
+        }
+    }
+    line
+}
+
 /// A `click` statement's action (specs/gantt.md#directives-and-configuration).
 struct Click<'a> {
     /// Comma-separated task ids.
     ids: &'a str,
     /// Byte range of the `href` URL inside the statement, between its quotes.
     href: Option<(usize, usize)>,
+    /// `_blank` after the URL; `_self`, `_parent` and `_top` keep the default.
+    target_blank: bool,
+    /// A quoted tooltip after the URL, which a Gantt link does not draw.
+    tooltip: bool,
     call: bool,
 }
 
 /// Reads `<ids> href "<url>"`, `<ids> call <name>(<args>)`, or both in either order, as
-/// the pinned Mermaid grammar accepts them. `None` for anything else.
+/// the pinned Mermaid grammar accepts them, plus the flowchart's optional link target and
+/// quoted tooltip after the URL. `None` for anything else.
 fn click(value: &str) -> Option<Click<'_>> {
     let (ids, _) = value.split_once(char::is_whitespace)?;
     let mut action = Click {
         ids,
         href: None,
+        target_blank: false,
+        tooltip: false,
         call: false,
     };
+    let mut target = false;
     let mut at = ids.len();
     loop {
         let rest = value.get(at..)?.trim_start();
@@ -707,6 +755,23 @@ fn click(value: &str) -> Option<Click<'_>> {
             let close = open + value.get(open..)?.find('"')?;
             action.href = Some((open, close));
             at = close + 1;
+        } else if action.href.is_some() && !action.tooltip && rest.starts_with('"') {
+            let open = value.len() - rest.len() + 1;
+            at = open + value.get(open..)?.find('"')? + 1;
+            action.tooltip = true;
+        } else if let Some(word) = ["_self", "_blank", "_parent", "_top"]
+            .into_iter()
+            .find(|w| {
+                rest.strip_prefix(*w)
+                    .is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+            })
+        {
+            if action.href.is_none() || target {
+                return None;
+            }
+            target = true;
+            action.target_blank = word == "_blank";
+            at = value.len() - rest.len() + word.len();
         } else {
             let after = rest.strip_prefix("call")?;
             let name = after.trim_start();

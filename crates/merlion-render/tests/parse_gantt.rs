@@ -415,7 +415,7 @@ fn click_href_links_the_named_tasks() {
         "click d call track(d) href \"mailto:team@example.com\"\n",
         "click missing href \"https://example.com/none\""
     ));
-    let link = |i: usize| g.tasks[i].link.as_deref();
+    let link = |i: usize| g.tasks[i].link.as_ref().map(|l| l.url.as_str());
     assert_eq!(
         link(0),
         None,
@@ -511,6 +511,8 @@ fn malformed_click_actions_fail() {
         "call f(x",
         "call f(x) call g(y)",
         "href \"https://example.com\" extra",
+        "href \"https://example.com\" _blank _self",
+        "_blank href \"https://example.com\"",
     ] {
         let source = format!("gantt\ntodayMarker off\nA:a,2026-01-01,2d\nclick a {action}");
         let (result, diags) = try_parse(&source);
@@ -520,4 +522,72 @@ fn malformed_click_actions_fail() {
             "{action:?}: {diags:?}"
         );
     }
+}
+
+/// The flowchart's link target and tooltip after the URL are accepted: `_blank` opens a new
+/// tab, the tooltip is ignored with `W016`, and the link stays.
+#[test]
+fn a_link_target_and_tooltip_after_the_url_keep_the_link() {
+    for (action, blank, tooltip) in [
+        ("href \"https://example.com/a\" _blank", true, false),
+        ("href \"https://example.com/a\" _self", false, false),
+        (
+            "href \"https://example.com/a\" \"Open the PR\"",
+            false,
+            true,
+        ),
+        (
+            "href \"https://example.com/a\" \"Open the PR\" _blank call f(a)",
+            true,
+            true,
+        ),
+    ] {
+        let source = format!("gantt\ntodayMarker off\nA:a,2026-01-01,2d\nclick a {action}");
+        let (result, diags) = try_parse(&source);
+        let Ok(Diagram::Gantt(g)) = result else {
+            panic!("{action}: {result:?} {diags:?}")
+        };
+        let link = g.tasks[0].link.as_ref().expect(action);
+        assert_eq!(
+            (link.url.as_str(), link.target_blank),
+            ("https://example.com/a", blank),
+            "{action}"
+        );
+        assert_eq!(
+            diags.iter().any(|d| d.code == "W016"),
+            tooltip,
+            "{action}: {diags:?}"
+        );
+    }
+}
+
+/// A URL longer than the label limit is dropped with `W013`, since one click can copy it onto
+/// every task; a `%%` inside the quoted URL is URL text, not a comment.
+#[test]
+fn a_link_url_is_bounded_and_keeps_percent_signs() {
+    let long = format!("https://example.com/{}", "a".repeat(5000));
+    let source = format!(
+        "gantt\ntodayMarker off\nA:a,2026-01-01,2d\nB:b,2026-01-03,1d\nclick a,b href \"{long}\""
+    );
+    let (result, diags) = try_parse(&source);
+    let Ok(Diagram::Gantt(g)) = result else {
+        panic!("{result:?}")
+    };
+    assert!(g.tasks.iter().all(|t| t.link.is_none()));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "W013" && d.message.contains("longer than")),
+        "{diags:?}"
+    );
+    let g = parse("A:a,2026-01-01,2d\nclick a href \"https://example.com/q?x=100%%25\" %% the PR");
+    assert_eq!(
+        g.tasks[0].link.as_ref().map(|l| l.url.as_str()),
+        Some("https://example.com/q?x=100%%25")
+    );
+    let g = parse("A:a,2026-01-01,2d %% a comment with \"a quote\nclick a href \"/ok\"");
+    assert_eq!(
+        g.tasks[0].link.as_ref().map(|l| l.url.as_str()),
+        Some("/ok")
+    );
 }

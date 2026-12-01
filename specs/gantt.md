@@ -59,10 +59,12 @@ The live today marker is omitted with `I038`. `todayMarker off` states this expl
 
 Compact mode packs non-overlapping intervals within each section. YAML accepts top-level `displayMode: compact` as in pinned upstream examples, and `config.gantt` accepts `displayMode`, `topAxis`, `tickInterval` and `axisFormat`. Browser-specific layout settings do not control static SVG sizing; diagnostics expose ignored settings. A `click` statement names one or more task ids separated by commas, with no spaces between them, then `href "<url>"`, `call <name>(<args>)`, or both in either order, as the pinned grammar accepts them:
 
-- `href "<url>"` links every named task under the shared URL rule ([svg-output.md § Links](svg-output.md#links)): the URL is kept when it is relative or its scheme is `https`, `http` or `mailto`, and any other URL draws no link and reports `W013` at the URL. A milestone and a `vert` marker take a link the same way as a span.
+- `href "<url>"` links every named task under the shared URL rule ([svg-output.md § Links](svg-output.md#links)): the URL is kept when it is relative or its scheme is `https`, `http` or `mailto`, and any other URL draws no link and reports `W013` at the URL. A URL longer than `limits.label_bytes` draws no link and reports `W013`, since one statement can copy it onto every task. A milestone and a `vert` marker take a link the same way as a span.
+- After the URL, the flowchart's link target and tooltip are accepted: `_blank` opens a new browsing context (`target="_blank" rel="noopener noreferrer"`), `_self`, `_parent` and `_top` keep the default, and a quoted tooltip is ignored with `W016`, since a Gantt task draws none.
+- On a `click` line, `%%` inside a quoted URL is URL text; a `%%` outside quotes starts a comment, as on every line.
 - An id names the last task declared with it, the one its dependencies use. A later `click … href` on the same task replaces an earlier one. An id no task declares links nothing, as in the pinned reference.
 - `call <name>(<args>)` reports `I031` and runs nothing; the output never calls page JavaScript.
-- Any other action, a missing or unquoted URL, or a second `href` or `call` in one statement fails with `E002`.
+- Any other action, a missing or unquoted URL, a target before the URL, or a second `href`, `call` or target in one statement fails with `E002`.
 
 A schedule whose clicks are all accepted `href` links, or callbacks, passes a strict check.
 
