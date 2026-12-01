@@ -15,7 +15,7 @@ use super::spec::{MarkType, ScaleType, Spec, Tone};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::layout::LayoutError;
-use crate::math::{clamp, max, min, round};
+use crate::math::{ceil, clamp, max, min, round};
 use crate::model::gantt::calendar;
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
@@ -235,6 +235,49 @@ fn bar_groups(r: &Resolved) -> usize {
         .unwrap_or(1)
 }
 
+/// Whether some candlestick draws a candle.
+fn has_candles(r: &Resolved) -> bool {
+    r.marks
+        .iter()
+        .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty())
+}
+
+/// The smallest gap between two distinct candle instants on the x axis, or `None` when
+/// every candle sits at one instant.
+fn candle_gap(r: &Resolved) -> Option<f64> {
+    let mut xs: Vec<f64> = r
+        .marks
+        .iter()
+        .filter(|m| m.kind == MarkType::Candlestick)
+        .flat_map(|m| m.items.iter())
+        .filter_map(|it| it.x.as_ref().map(|v| v.pos.num()))
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|d| *d > 0.0)
+        .reduce(min)
+}
+
+/// A time domain under candles extended by half the candle spacing at each end, rounded
+/// up to a whole second so `data-merlion-x-domain` writes it exactly, and that spacing:
+/// `gap`, or the domain's span for candles at one instant.
+fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
+    let gap = gap.unwrap_or(c.d1 - c.d0);
+    let pad = ceil(gap / 2_000.0) * 1_000.0;
+    let padded = Continuous {
+        d0: c.d0 - pad,
+        d1: c.d1 + pad,
+        step: c.step,
+    };
+    (padded, gap)
+}
+
+/// The wrap width of a candle label: the candle spacing less 4 px, from 24 to 160 px.
+fn candle_wrap(spacing: f64) -> f64 {
+    clamp(spacing - 4.0, 24.0, 160.0)
+}
+
 fn continuous(
     spec_zero: Option<bool>,
     scale_type: ScaleType,
@@ -431,6 +474,8 @@ pub fn layout(
     let mut y_cont = None;
     let mut x_band = None;
     let mut y_band = None;
+    // The spacing between candles in px (specs/chart.md#candlesticks).
+    let mut candle_spacing = None;
 
     // Right gutter: labels drawn after the end of a mark, rule notes, line end labels.
     let mut right_gutter = 0.0f64;
@@ -592,7 +637,17 @@ pub fn layout(
         let total = spec
             .height
             .unwrap_or_else(|| top + clamp(round(width * 0.45), 180.0, 380.0) + 3.0 * line_h);
-        let plot_y = top + max(top_gutter, small / 2.0);
+        let mut plot_y = top + max(top_gutter, small / 2.0);
+        // The spacing between candles as a share of the plot width: one category step, or
+        // the candle gap over the padded time domain.
+        let candle_share = has_candles(r).then(|| match r.x.scale {
+            ScaleType::Band => 1.0 / r.x.categories.len().max(1) as f64,
+            _ => {
+                let c = continuous(spec.x.zero, r.x.scale, r.x_domain, &xs, x_zero, width, 90.0);
+                let (c, gap) = pad_for_candles(c, candle_gap(r));
+                gap / (c.d1 - c.d0)
+            }
+        });
         // y ticks depend on the plot height, which depends on the x labels below it, whose
         // wrap width depends on the left margin set by the y ticks: two passes settle it.
         let mut bottom = TICK_GAP + line_h + x_title_h + PAD + bottom_gutter;
@@ -619,6 +674,18 @@ pub fn layout(
             let tick_w = y_labels.iter().fold(0.0f64, |a, l| max(a, l.1.width));
             plot_x = PAD + tick_w + 8.0;
             plot_w = max(width - plot_x - max(right_gutter, 12.0) - PAD, 40.0);
+            // Candle labels wrap to the candle spacing; the tallest sets the top gutter.
+            if let Some(share) = candle_share {
+                let wrap = candle_wrap(plot_w * share);
+                let tallest = r
+                    .marks
+                    .iter()
+                    .filter(|m| m.kind == MarkType::Candlestick)
+                    .flat_map(|m| m.items.iter())
+                    .filter_map(|it| it.label.as_ref())
+                    .fold(0.0f64, |h, l| max(h, ms.text(l, wrap).height + LABEL_GAP));
+                plot_y = top + max(max(top_gutter, tallest), small / 2.0);
+            }
             if r.x.scale == ScaleType::Band {
                 let n = r.x.categories.len().max(1);
                 let wrap = max(plot_w / n as f64 - 4.0, 24.0);
@@ -690,6 +757,10 @@ pub fn layout(
                 plot.w,
                 90.0,
             );
+            let c = match candle_share {
+                Some(_) => pad_for_candles(c, candle_gap(r)).0,
+                None => c,
+            };
             for (v, s) in continuous_ticks(&c, r.x.scale, &spec.x, plot.w) {
                 let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
                 let label = ms.text(&s, 200.0);
@@ -706,6 +777,7 @@ pub fn layout(
             }
             x_cont = Some(c);
         }
+        candle_spacing = candle_share.map(|share| plot.w * share);
     }
 
     let x_title = x_title_label.map(|label| TextGeom {
@@ -1174,24 +1246,7 @@ pub fn layout(
                 }
             }
             MarkType::Candlestick => {
-                // The spacing between candles: the category step on a band axis, else the
-                // closest two distinct instants, or the plot width for a single instant.
-                let spacing = match &x_band {
-                    Some(b) => b.step,
-                    None => {
-                        let mut xs: Vec<f64> = m
-                            .items
-                            .iter()
-                            .filter_map(|it| it.x.as_ref())
-                            .map(px)
-                            .collect();
-                        xs.sort_by(f64::total_cmp);
-                        xs.windows(2)
-                            .map(|w| w[1] - w[0])
-                            .filter(|d| *d > 0.0)
-                            .fold(plot.w, min)
-                    }
-                };
+                let spacing = candle_spacing.unwrap_or(plot.w);
                 let body_w = clamp(spacing * CANDLE_SHARE, 1.0, MAX_CANDLE);
                 for it in &m.items {
                     let (Some(xv), Some(c)) = (&it.x, &it.ohlc) else {
@@ -1212,10 +1267,12 @@ pub fn layout(
                         h,
                     };
                     let high = py(&c.high);
+                    // Above the wick, moved inward where it would cross the plot's side.
                     let label = it.label.as_ref().map(|l| {
-                        let label = ms.text(l, 160.0);
+                        let label = ms.text(l, candle_wrap(spacing));
+                        let half = label.width / 2.0;
                         TextGeom {
-                            x,
+                            x: clamp(x, plot.x + half, plot.x + plot.w - half),
                             y: min(high, top) - LABEL_GAP - label.height / 2.0,
                             label,
                         }

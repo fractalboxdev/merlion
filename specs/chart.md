@@ -38,6 +38,7 @@
 
 - `x` and `y` must not both be `band`, and must not both be `time` (`E021`).
 - Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
+- A time axis that a candlestick draws on extends half the candle spacing, rounded up to a whole second, beyond its domain, computed or authored, at each end ([Candlesticks](#candlesticks)).
 - With `domain`, every value drawn on the axis must lie inside it, or the chart fails with `E022`. A chart never clips a mark.
 - An authored value domain for a bar, or the `y` domain for an area without `y2`, must include zero (`E022`).
 - A band axis without `domain` lists categories in order of first appearance: marks in array order, rows in array order.
@@ -100,9 +101,10 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - `high` must be at or above `open` and `close`, and `low` must be at or below them. A value out of order fails with `E022` at its JSON path (`/data/{row}/{field}`, or `/marks/{i}/{member}/value` for a constant), naming the value it must bound.
 - A candle rises when `close` is at or above `open`, and falls otherwise. The order check and the direction compare exact decimal values as written, so `"1"` is below `"1.00000000000000001"` and `"48.25"` equals `"48.250"`.
 - A rising candle draws in the `ok` role (`--merlion-ok`) with a hollow body filled with the background colour; a falling candle draws in the `danger` role (`--merlion-danger`) with a solid body. The fill shows the direction without colour.
-- The body is 60% of the spacing between candles, from 1 to 12 px wide, centred on the wick. The spacing is the category step on a band axis; on a time axis it is the distance between the mark's two closest distinct instants, or the plot width when the mark has one instant.
+- The body is 60% of the spacing between candles, from 1 to 12 px wide, centred on the wick. The spacing is the category step on a band axis. On a time axis it is the distance between the two closest distinct instants of the chart's candles, or the domain's span when every candle sits at one instant, and the axis extends half the spacing, rounded up to a whole second, beyond its domain at each end, so the first and last bodies lie inside the plot and `data-merlion-x-domain` writes the drawn domain exactly.
 - A body is at least 1 px tall: a doji, `open` equal to `close`, draws a body line centred on its value. The wick and the body outline are 1.25 px wide.
 - `low` and `high` widen a computed `y` domain and must lie inside an authored one (`E022`); `open` and `close` lie between them.
+- `label` writes its value above the wick, wrapped to the spacing less 4 px, from 24 to 160 px, and moved inward where it would cross the plot's left or right edge. The gutter above the plot holds the tallest candle label.
 - A row missing any of the five values, or its `label`, is not drawn and counts toward the mark's `I041`.
 - A candlestick adds no legend entry.
 

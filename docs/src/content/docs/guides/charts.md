@@ -145,7 +145,7 @@ Daily open, high, low and close, one candle per row:
 ```
 
 - A rising candle, close at or above open, is hollow in the `--merlion-ok` colour; a falling one is solid in `--merlion-danger`. The fill tells them apart without colour.
-- The body is 60% of the spacing between candles, at most 12 px: the category step on a `band` axis, the closest two days here. A doji, open equal to close, still draws a body line.
+- The body is 60% of the spacing between candles, at most 12 px: the category step on a `band` axis, the closest two days here. The time axis extends half a day beyond the first and last candles, so their bodies stay inside the plot. A doji, open equal to close, still draws a body line.
 - Hover a candle, or read the outline, for `2026-03-02 | open 100.00 | high 100.38 | low 98.37 | close 99.35`: all four values as written.
 - A high below the open or close, or a low above them, fails with `E022` naming the cell.
 
