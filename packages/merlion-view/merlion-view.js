@@ -110,11 +110,12 @@ export class MerlionView extends Base {
   /**
    * Extension hook (specs/interaction.md#loading): `fn(host, svg)` runs whenever a host adopts
    * an SVG and returns a cleanup function, called when the SVG changes or the host disconnects.
-   * A `view` method on that function is called after every view change.
+   * A `view` method on that function is called after every view change. A late registration
+   * runs only `fn` on hosts already on the page, so the extensions running there keep their state.
    */
   static extend(fn) {
     exts.push(fn);
-    for (const h of hosts) h.#hook();
+    for (const h of hosts) if (h.#svg && h.getAttribute("interactive") !== "off") h.#offs.push(fn(h, h.#svg));
   }
 
   /** Add rules for the SVG inside every host (they live in the host's root, not its shadow). */

@@ -157,10 +157,15 @@ Every item carries a `<title>` tooltip, but a tooltip shows one point at a time.
 
 ```js
 host.addEventListener("merlion-brush", (e) => {
-  if (!e.detail) return; // a tap or Esc cleared the brush
-  const { from, to } = e.detail; // "2026-03-01T00:00:00Z", "2026-06-15T00:00:00Z"
-  host.innerHTML = renderChart({ ...costs, x: { ...costs.x, domain: [from, to] } }, { width: 640 }).svg;
+  // `detail` is null when a tap or Esc clears the brush: draw every month again.
+  const range = e.detail && [e.detail.from, e.detail.to]; // "2026-03-01T00:00:00Z", "2026-06-15T00:00:00Z"
+  const [lo, hi] = range ? range.map(Date.parse) : [-Infinity, Infinity];
+  const data = costs.data.filter((row) => Date.parse(row.month) >= lo && Date.parse(row.month) <= hi);
+  const x = range ? { ...costs.x, domain: range } : costs.x;
+  const { svg } = renderChart({ ...costs, data, x }, { width: 640 });
+  if (!svg) return; // nothing left in the range, or a rule or span outside it: keep the chart
+  host.querySelector("svg").replaceWith(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement);
 });
 ```
 
-`from` and `to` are numbers on a `linear` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. An authored domain must hold every value the chart draws, so filter the rows to the range before re-rendering. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
+`from` and `to` are numbers on a `linear` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. An authored domain must hold every value the chart draws, so the handler keeps only the rows inside the range; a `rule` or `span` at a constant position outside it still fails, and the handler then keeps the chart as drawn. It replaces only the `<svg>`, so the host keeps its controls and state. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).

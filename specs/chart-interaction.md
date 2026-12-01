@@ -15,7 +15,8 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 
 - `<merlion-view>` imports `./interact-chart.js` the first time it adopts an SVG with the classes `merlion` and `merlion-chart`. It imports `./interact.js` for any other Merlion SVG ([viewer.md](viewer.md#interaction)). `interactive="off"` runs neither module. `import "@fractalboxdev/merlion-view/interact-chart"` loads the chart module eagerly.
 - The chart module activates only for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. A chart SVG without them still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
-- The model is built the first time it is needed: the first pointer move over the host, key press, tap or linked move. Building it reads each entry's bounding box once, so it costs O(E) for E entries. Adopting an SVG reads only the root's attributes.
+- The model is built the first time it is needed while the SVG is rendered: the first pointer move over the host, key press, tap or linked move. Building it reads each entry's bounding box once, so it costs O(E) for E entries. Adopting an SVG reads only the root's attributes. An SVG that is not rendered (inside an element with `display: none`, such as a closed tab, where every bounding box is empty) builds no model and shows no crosshair; it builds one on the first move after it is rendered.
+- A late extension registration does not restart the module on hosts already on the page, so the crosshair, the hidden series and the brush survive another module loading.
 
 ## Model
 
@@ -89,7 +90,8 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 - When the crosshair of a chart in a group moves by pointer, tap or keyboard, every other chart in the group moves its crosshair to the source key, as follows:
   - **`band` index axis:** to the key with the same text, or hides when it has none.
   - **Continuous index axis:** reads the source key's text as a number (`linear`) or a UTC instant (`time`), and moves to its own key nearest that value. It hides when the value is not a number, or lies outside its `x` domain on an `x` index axis.
-- When the source's crosshair hides, every follower's crosshair hides.
+- When the source's crosshair hides, every follower's crosshair hides. So does removing the source chart while its crosshair shows.
+- A chart propagates only a crosshair placed on it. A legend toggle on a chart propagates only when it hides the key that chart's own crosshair was on; a chart with no crosshair, or one placed by a linked move, moves nothing.
 - A follower draws its guide, lit entries and readout. It announces nothing and does not propagate the move.
 - The group is read at each move, so changing `link` takes effect on the next move.
 

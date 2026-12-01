@@ -43,6 +43,7 @@ export const chart = (host, svg) => {
   let pos = [];
   let at = -1;
   let sticky = false; // placed by a key or a tap, so the pointer leaving keeps it
+  let own = false; // placed here, not by a linked chart
   let lit = [];
   let guide = null;
   let rect = null;
@@ -63,8 +64,10 @@ export const chart = (host, svg) => {
     pos = keys.map((k) => k.at);
   };
 
+  // Entries are measured in viewBox units once the SVG is rendered; an SVG under `display: none`
+  // (a closed tab) measures every box as empty, so it builds nothing yet.
   const model = () => {
-    if (groups) return;
+    if (groups || !svg.getClientRects().length) return;
     const m = new Map();
     for (const el of all(".merlion-chart-bar>.merlion-chart-item,.merlion-chart-dot>.merlion-chart-item,.merlion-chart-point")) {
       const v = el.dataset;
@@ -122,15 +125,17 @@ export const chart = (host, svg) => {
     });
   };
 
-  // Move the crosshair to key `i` (-1 hides it); `how` is "key", "ptr", "tap" or "link".
-  const show = (i, how) => {
+  // Move the crosshair to key `i` (-1 hides it); `how` is "key", "ptr", "tap" or "link". A move
+  // placed here moves the linked charts too, unless `quiet`: a repaint at the same key.
+  const show = (i, how, quiet) => {
     sticky = i >= 0 && (how === "key" || how === "tap");
     if (i === at) return;
     at = i;
+    own = how !== "link";
     paint();
     const k = keys[at];
     if (how === "key" && k) say([k.k, ...lines.map((l) => l[1])].join(". "));
-    const l = how !== "link" && host.getAttribute("link");
+    const l = own && !quiet && host.getAttribute("link");
     if (l) for (const c of charts) if (c.host !== host && c.host.getAttribute("link") === l) c.follow(k?.k);
   };
 
@@ -154,9 +159,11 @@ export const chart = (host, svg) => {
     if (!groups) return;
     const k = keys[at]?.k;
     relist();
-    // Repaint even at the same index: the key's entries changed, or the key left the list.
+    const i = keys.findIndex((x) => x.k === k);
+    // Repaint even at the same index: the key's entries changed, or the key left the list. The
+    // linked charts follow only a crosshair placed here whose key left.
     at = -2;
-    show(keys.findIndex((x) => x.k === k), sticky ? "tap" : "ptr");
+    show(i, own ? (sticky ? "tap" : "ptr") : "link", keys[i]?.k === k);
   };
   const toggle = (name) => {
     if (name == null) return;
@@ -278,7 +285,8 @@ export const chart = (host, svg) => {
   return () => {
     charts.delete(self);
     on("removeEventListener");
-    show(-1, "link");
+    // A crosshair placed here leaves the linked charts with it.
+    show(-1, own ? "ptr" : "link");
     drag = brush = null;
     draw();
     showAll();

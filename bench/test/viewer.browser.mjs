@@ -388,3 +388,53 @@ test("charts sharing a link attribute mirror the crosshair; another link value d
     assert.equal(await t.guide(1), null);
   } finally { await t.page.close(); }
 });
+
+test("a linked chart that is not rendered builds nothing, and mirrors the crosshair once shown", async () => {
+  const t = await openCharts([["area-range", { link: "a" }], ["area-range", { link: "a" }]]);
+  try {
+    // A closed tab: the panel is `display: none`, so every bounding box inside it is empty.
+    await t.page.evaluate(() => {
+      const tab = Object.assign(document.createElement("div"), { hidden: true, id: "tab" });
+      document.body.append(tab);
+      tab.append(document.querySelectorAll("merlion-view")[1]);
+    });
+    await t.page.waitForFunction(() => document.querySelectorAll("merlion-view")[1].hasAttribute("data-merlion-interactive"));
+    const [px, py, pw, ph] = await t.plot(0);
+    await t.move(0, px + pw * 0.6, py + ph / 2);
+    assert.ok(await t.guide(0));
+    assert.equal(await t.guide(1), null, "a chart in a closed tab shows no crosshair");
+    await t.page.evaluate(() => (document.getElementById("tab").hidden = false));
+    await t.move(0, px + pw * 0.3, py + ph / 2);
+    assert.deepEqual(await t.guide(1), await t.guide(0), "once shown, the follower sits on the same key");
+  } finally { await t.page.close(); }
+});
+
+test("a legend toggle on a chart without a crosshair leaves the linked charts alone", async () => {
+  const t = await openCharts([["stacked-area", { link: "g" }], ["grouped-bars", { link: "g" }]]);
+  try {
+    await t.host(1).focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.ok(await t.guide(1));
+    assert.equal(await t.guide(0), null, "a time chart has no key named like a quarter");
+    await t.host(0).locator(":scope > svg .merlion-chart-key").first().click();
+    assert.ok(await t.guide(1), "the keyboard's crosshair on the bars stays");
+  } finally { await t.page.close(); }
+});
+
+test("a late extension registration keeps a chart's hidden series and brush", async () => {
+  const t = await openCharts([["stacked-area"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    await svg.locator(".merlion-chart-key").first().click();
+    const [px, py, pw, ph] = await t.plot();
+    await t.move(0, px + pw * 0.2, py + ph / 2);
+    await t.page.mouse.down();
+    await t.move(0, px + pw * 0.5, py + ph / 2);
+    await t.page.mouse.up();
+    const before = await svg.evaluate((s) => [s.querySelectorAll(".merlion-hidden").length, !!s.querySelector(".merlion-chart-brush")]);
+    assert.ok(before[0] > 0 && before[1]);
+    await t.page.evaluate(() => import("/merlion-view.js").then((m) => m.MerlionView.extend(() => undefined)));
+    assert.deepEqual(await svg.evaluate((s) => [s.querySelectorAll(".merlion-hidden").length, !!s.querySelector(".merlion-chart-brush")]), before);
+    assert.equal((await t.page.evaluate(() => window.brushes)).length, 1, "no event: the brush is unchanged");
+  } finally { await t.page.close(); }
+});
