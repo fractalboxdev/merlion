@@ -31,8 +31,11 @@ export const scaleOf = (plot, axes, domain) => {
   const p = nums(plot, 4);
   const [x, y, extra] = String(axes ?? "").split(" ");
   if (!p || !(p[2] > 0 && p[3] > 0) || extra !== undefined || !TYPES.includes(x) || !TYPES.includes(y)) return null;
-  const d = x === "band" ? [] : String(domain ?? "").split(" ").map((v) => valueOf(v, x));
-  return { p, x, y, d: d.length === 2 && d[0] < d[1] ? d : null };
+  const e = String(domain ?? "").split(" ");
+  const d = x === "band" ? [] : e.map((v) => valueOf(v, x));
+  const ok = d.length === 2 && d[0] < d[1];
+  // `e`: the domain's ends as numbers in data units, which a brush to the plot's edge reports.
+  return { p, x, y, d: ok ? d : null, e: ok ? e.map(Number) : null };
 };
 
 /** The type of the index axis: `y` when it is a band, else `x` (specs/chart-interaction.md#model). */
@@ -53,24 +56,32 @@ export const nearest = (pos, v) => {
 
 /**
  * The brushed range `[a, b]` (viewBox units, a < b) in data units, as `x.domain` accepts it:
- * numbers rounded to the decimals of one viewBox unit, on a log axis to the significant digits
- * one viewBox unit resolves, or instants rounded to the second. Null when the two ends round
- * to the same value (specs/chart-interaction.md#brush).
+ * numbers to the decimals of one viewBox unit, on a log axis to the significant digits one
+ * viewBox unit resolves, `from` rounded down and `to` up so the range holds every value the
+ * brush covers; the domain's own end at the plot's edge; or instants rounded to the second.
+ * Null when the two ends are the same value (specs/chart-interaction.md#brush).
  */
 export const toData = (a, b, s) => {
   const [x, , w] = s.p;
   const [d0, d1] = s.d;
+  const log = s.x === "log";
   const u = (d1 - d0) / w;
-  const v = (q) => d0 + ((Math.min(Math.max(q, x), x + w) - x) / w) * (d1 - d0);
   const k = Math.min(20, Math.max(0, Math.ceil(-Math.log10(u))));
   // One unit moves a log value by the factor 10^u.
   const g = Math.min(17, Math.max(1, 1 + Math.ceil(-Math.log10(10 ** u - 1))));
-  const out = (q) =>
-    s.x === "time"
-      ? new Date(Math.round(v(q) / 1000) * 1000).toISOString().slice(0, 19) + "Z"
-      : s.x === "log" ? +(10 ** v(q)).toPrecision(g) : +v(q).toFixed(k);
-  const from = out(a);
-  const to = out(b);
+  const near = (n) => +(log ? n.toPrecision(g) : n.toFixed(k));
+  // `dir` -1 rounds down, 1 up; a value within float noise of its rounding keeps it.
+  const out = (q, dir) => {
+    const f = (Math.min(Math.max(q, x), x + w) - x) / w;
+    const t = d0 + f * (d1 - d0);
+    if (s.x === "time") return new Date(Math.round(t / 1000) * 1000).toISOString().slice(0, 19) + "Z";
+    if (f === 0 || f === 1) return s.e[f];
+    const n = log ? 10 ** t : t;
+    const r = near(n);
+    return (r - n) * dir < -1e-14 * Math.abs(n) ? near(r + dir * 10 ** (log ? Math.floor(Math.log10(n)) - g + 1 : -k)) : r;
+  };
+  const from = out(a, -1);
+  const to = out(b, 1);
   return from === to ? null : { from, to };
 };
 
