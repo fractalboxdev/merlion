@@ -140,7 +140,7 @@ fn linked_tasks_render_inside_one_link_each() {
     );
     assert_eq!(
         linked("freeze"),
-        Some("/handbook/freeze"),
+        Some("/guides/gantt-diagrams/"),
         "a marker links like a span"
     );
     assert_eq!(linked("notes"), Some("https://example.com/demo/notes"));
