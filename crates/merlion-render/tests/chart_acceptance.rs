@@ -2227,6 +2227,16 @@ fn log_axis_errors_name_their_json_path() {
     let horizontal = r#"{"chart":1,"title":"t","x":{"type":"log"},"y":{"type":"band"},
         "data":[{"a":"x","v":"10"}],"marks":[{"type":"bar","x":"v","y":"a"}]}"#;
     assert_eq!(codes(horizontal), ["E021"]);
+    // A candlestick takes a band or time x axis and a linear y axis, so a log axis on
+    // either side fails.
+    for (x, y) in [("log", "linear"), ("time", "log")] {
+        let candles = format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"{x}"}},"y":{{"type":"{y}"}},
+            "data":[{{"d":"2026","o":"2","h":"3","l":"1","c":"2.5"}}],
+            "marks":[{{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}}]}}"#
+        );
+        assert_eq!(codes(&candles), ["E021"], "{x} {y}");
+    }
     let both = r#"{"chart":1,"title":"t","x":{"type":"log"},"y":{"type":"log"},
         "data":[{"a":"10","v":"0.5","w":"2"}],"marks":[{"type":"area","x":"a","y":"v","y2":"w"},
         {"type":"interval","x":"a","y":"v","y2":"w"},{"type":"rule","x":{"value":"100"}},

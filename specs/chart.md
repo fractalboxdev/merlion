@@ -117,7 +117,7 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - Both ends of a log axis `domain` must be greater than zero (`E022` at `/{axis}/domain/{i}`).
 - The ends of a log axis `domain` must have distinct positions. Ends whose `log10` rounds to one binary64 value, such as `[100000, 100000.0000000001]`, fail with `E022` at `/{axis}/domain`, although the two values differ.
 - A log axis must not set `zero` (`E021` at `/{axis}/zero`): it has no zero.
-- `line`, `dot`, `interval`, `rule` and `span` draw on a log axis, and so does an `area` with `y2`, which fills between two values above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, so each fails with `E021` at `/marks/{i}` when its value axis is log.
+- `line`, `dot`, `interval`, `rule` and `span` draw on a log axis, and so does an `area` with `y2`, which fills between two values above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, so each fails with `E021` at `/marks/{i}` when its value axis is log. A `candlestick` takes no log axis ([Candlesticks](#candlesticks)).
 - `x` and `y` may both be log.
 
 ### Positions

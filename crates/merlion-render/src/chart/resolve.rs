@@ -467,7 +467,7 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
             }
         }
         Candlestick => {
-            if xs == ScaleType::Linear || ys != ScaleType::Linear {
+            if !matches!(xs, ScaleType::Band | ScaleType::Time) || ys != ScaleType::Linear {
                 return fail(
                     cx,
                     "a candlestick mark needs a band or time x axis and a linear y axis",
