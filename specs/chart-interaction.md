@@ -4,7 +4,7 @@
 
 - a crosshair reads out every series at one `x`;
 - a tap on a legend key hides or shows that series;
-- a drag across a `time` or `linear` x axis reports the range in data units;
+- a drag across a `time`, `linear` or `log` x axis reports the range in data units;
 - charts that share a `link` attribute move their crosshairs together.
 
 Interaction is presentation only. The viewer never re-renders. Every class, element and attribute it adds to the SVG is removed when it clears, so `svg.outerHTML` after clearing equals its value before the first interaction. A host that wants the brushed range drawn re-renders the chart with that `domain` itself ([Brush](#brush)).
@@ -70,15 +70,17 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 
 ## Brush
 
-- A brush is available when `data-merlion-axes` names `x` as `linear` or `time` and the root carries a valid `data-merlion-x-domain`.
+- A brush is available when `data-merlion-axes` names `x` as `linear`, `log` or `time` and the root carries a valid `data-merlion-x-domain`. A `log` domain is valid when both ends are above zero.
 - A drag brushes when all of these hold:
   - it is a primary mouse or pen drag with no modifier key;
   - it starts inside `P` and not on `<text>`;
   - the drawing fits the box (the host has no `pannable` attribute).
 - On a pannable drawing a drag pans, as for diagrams. A touch pointer never brushes: one finger scrolls the page or pans.
 - The pointer-down of a brush prevents its default action, so the drag selects no text, and focuses the host. Once the pointer has moved 4 CSS px from where it went down, a `<rect class="merlion-chart-brush">` appended to the SVG spans `P`'s height between the two `x` positions, clamped to `P`.
-- On release, the brushed range `[a, b]` (`a < b`, in viewBox units) converts to data units through the `x` domain `[d0, d1]`: `v(p) = d0 + (p − P.x) / P.w × (d1 − d0)`.
-  - On a `linear` axis, `from` and `to` are numbers, rounded to `k` decimals: the decimals of one viewBox unit, `k = clamp(⌈−log₁₀((d1 − d0) / P.w)⌉, 0, 20)`. A domain of 0–100 over 600 units gives `k = 1`.
+- On release, the brushed range `[a, b]` (`a < b`, in viewBox units) converts to data units through the `x` domain `[d0, d1]`: `v(p) = d0 + (p − P.x) / P.w × (d1 − d0)`, or on a `log` axis `v(p) = 10^(lg d0 + (p − P.x) / P.w × (lg d1 − lg d0))` with `lg = log₁₀`. A position past `P` counts as `P`'s nearer edge.
+  - On a `linear` axis, `from` and `to` are numbers with `k` decimals: the decimals of one viewBox unit, `k = clamp(⌈−log₁₀((d1 − d0) / P.w)⌉, 0, 20)`. A domain of 0–100 over 600 units gives `k = 1`.
+  - On a `log` axis, `from` and `to` are numbers above zero with `g` significant digits: the digits one viewBox unit resolves. One unit spans `u = (lg d1 − lg d0) / P.w` decades, which multiplies a value by `10^u`, and `g = clamp(1 + ⌈−log₁₀(10^u − 1)⌉, 1, 17)`. A domain of 10 to 10,000,000 over 600 units gives `u = 0.01` and `g = 3`.
+  - On a `linear` or `log` axis, `from` rounds down and `to` rounds up at that precision, so the range holds every value the brush covers: 16.67 to 33.33 reports 16.6 to 33.4. A value within 10⁻¹⁴ of its own magnitude from a rounding step takes that step, so float error never widens a range. An end at or past `P`'s edge reports that end of `data-merlion-x-domain` exactly: a brush to the right edge of a domain ending at 316.2 reports `to: 316.2`, not 316.
   - On a `time` axis, `from` and `to` are instants as `YYYY-MM-DDTHH:MM:SSZ` strings, rounded to the nearest second.
 - After the conversion, the host dispatches a `merlion-brush` `CustomEvent` that bubbles and is composed, with `detail: { from, to }`. These are the forms an `x.domain` accepts ([chart.md § Axes](chart.md#axes)), so a host may re-render with `"domain": [from, to]`. The rect stays drawn.
 - If `from` equals `to` after rounding, or the pointer is cancelled, no event is dispatched and the previous brush, if any, stays drawn.
@@ -89,7 +91,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 - Charts whose hosts have the same non-empty `link` attribute form a group. Values are compared as exact strings. A host without `link` belongs to no group.
 - When the crosshair of a chart in a group moves by pointer, tap or keyboard, every other chart in the group moves its crosshair to the source key, as follows:
   - **`band` index axis:** to the key with the same text, or hides when it has none.
-  - **Continuous index axis:** reads the source key's text as a number (`linear`) or a UTC instant (`time`), and moves to its own key nearest that value. It hides when the value is not a number, or lies outside its `x` domain on an `x` index axis.
+  - **Continuous index axis:** reads the source key's text as a number (`linear`), `log₁₀` of a number above zero (`log`), or a UTC instant (`time`), and moves to its own key nearest that reading, so on a `log` axis the nearest in decades. It hides when the text does not read on its axis, or the reading lies outside its `x` domain on an `x` index axis.
 - When the source's crosshair hides, every follower's crosshair hides. So does removing the source chart while its crosshair shows.
 - A chart propagates only a crosshair placed on it. A legend toggle on a chart propagates only when it hides the key that chart's own crosshair was on; a chart with no crosshair, or one placed by a linked move, moves nothing.
 - A follower draws its guide, lit entries and readout. It announces nothing and does not propagate the move.
@@ -154,9 +156,10 @@ The render is unchanged as a function: the root's chart attributes depend on the
 **Unit (`node --test`, no DOM), on `interact-chart-model.js`:**
 
 - the nearest-key search: empty, one key, ties, and pointer positions before the first key and after the last;
-- the conversion from viewBox units to data units: the `k` rule at domain spans from 0.001 to 10⁹, rounding a `time` range to whole seconds, and the ISO form;
+- the conversion from viewBox units to data units: the `k` rule at domain spans from 0.001 to 10⁹, the `g` rule and the conversion in decades on a `log` axis, rounding a `time` range to whole seconds, and the ISO form;
+- reading values on a `log` axis as `log₁₀`, and rejecting zero, negative values and a domain end at or below zero;
 - reading each `time` value form (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS]Z`) as a UTC instant;
-- linked matching: exact text on `band`, the nearest key on a continuous axis, and a value outside the domain or not a number;
+- linked matching: exact text on `band`, the nearest key on a continuous axis, in decades on a `log` axis, and a value outside the domain or not a number;
 - parsing the root attributes, where a missing or malformed value leaves the module inactive.
 
 **Acceptance (Playwright, headless Chromium, chart fixtures rendered by `merlion render --chart` and inlined in `<merlion-view>`):**
@@ -166,6 +169,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - `ArrowRight` walks the keys in order and announces each readout. `Esc` hides the crosshair, and a second `Esc` in fullscreen closes the dialog.
 - A tap on a legend key hides exactly the elements carrying its series and dims the key. **Show all** restores `svg.outerHTML` byte for byte. Digit `2` toggles the second series.
 - A drag across a `time` axis dispatches one `merlion-brush` whose range matches the dragged positions to one second. A tap then dispatches `detail: null`. Zoomed in, the same drag pans and dispatches nothing.
+- A drag across the `log` x axis of `log-scatter` dispatches numbers whose `log₁₀` lies within two viewBox units, in decades, of the dragged positions.
 - Two charts with the same `link` mirror the crosshair. A third with another `link` value does not move.
 - After every interaction is cleared, `svg.outerHTML` equals its value before the first one.
 

@@ -12,6 +12,9 @@
 //! - [`sin_cos_deg`] evaluates a Taylor series after reducing the angle to ±180°; it is
 //!   within 1e-15 of the exact value and serves `oklch()` hues and the slots and arcs of
 //!   rings (specs/layout.md#rings).
+//! - [`log10_q64`] is integer arithmetic only: `log10(n)` in units of 2^-64, within
+//!   2^-59 of the exact value, non-decreasing in `n`, and exactly 0 at 1. It places
+//!   values on a log chart axis (specs/chart.md#log-axes).
 //!
 //! The layered engine needs no trigonometry: every angle it uses is a multiple of 90° or
 //! comes from a vector that is normalised with [`hypot`].
@@ -200,6 +203,48 @@ pub fn sin_cos_deg(deg: f64) -> (f64, f64) {
     (s, c)
 }
 
+/// `log10(2)` in units of 2^-64, rounded to nearest.
+const LOG10_2_Q64: u128 = 0x4d10_4d42_7de7_fbcc;
+
+/// The first 64 binary digits of `log2(y / 2^63)` for `y` in `[2^63, 2^64)`, a fraction
+/// in `[0, 1)`, by the bit-by-bit method: square the mantissa, and when the square
+/// reaches 2 the next digit is 1 and the square is halved. Each square is truncated to
+/// 64 bits, which never reverses the order of two inputs, so the digits never decrease
+/// as `y` grows.
+const fn log2_fraction(mut y: u64) -> u64 {
+    let mut digits = 0u64;
+    let mut bit = 64;
+    while bit > 0 {
+        bit -= 1;
+        // (y / 2^63)² = square / 2^126, in [1, 4).
+        let square = (y as u128) * (y as u128);
+        if square >> 127 == 1 {
+            digits |= 1 << bit;
+            y = (square >> 64) as u64;
+        } else {
+            y = (square >> 63) as u64;
+        }
+    }
+    digits
+}
+
+/// `log10(n)` in units of 2^-64 for `n ≥ 1`, and 0 for 0.
+///
+/// `n = 2^b × y` with `y` in `[1, 2)`; the result is `b × log10(2)` plus the binary
+/// digits of `log2(y)` scaled by `log10(2)`, all in integers. The rounding of
+/// `log10(2)` contributes at most 18 units and the truncated digits at most 2, so the
+/// result is within 2^-59 of the exact value. It never decreases as `n` grows: within
+/// one `b` the digits never decrease, and the scaled digits stay below the next
+/// `log10(2)` step.
+pub const fn log10_q64(n: u64) -> u128 {
+    if n == 0 {
+        return 0;
+    }
+    let b = 63 - n.leading_zeros();
+    let digits = log2_fraction(n << (63 - b));
+    b as u128 * LOG10_2_Q64 + ((digits as u128 * LOG10_2_Q64) >> 64)
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -361,5 +406,65 @@ mod tests {
             sin_cos_deg(1e308).0.to_bits(),
             sin_cos_deg(1e308).0.to_bits()
         );
+    }
+
+    /// Exact `log10(n) × 2^64`, rounded, from 80-digit decimal arithmetic.
+    const LOG10_REFERENCE: [(u64, u128); 12] = [
+        (1, 0),
+        (2, 5_553_023_288_523_357_132),
+        (3, 8_801_333_677_940_798_499),
+        (7, 15_589_307_261_336_549_707),
+        (10, 18_446_744_073_709_551_616),
+        (1_000, 55_340_232_221_128_654_848),
+        (999_999_999_999_999_999, 332_041_393_326_771_929_080),
+        (1_000_000_000_000_000_000, 332_041_393_326_771_929_088),
+        (9_999_999_999_999_999_999, 350_488_137_400_481_480_703),
+        (16_087_959_538_401_884_522, 354_297_407_858_882_875_962),
+        (9_223_372_036_854_775_809, 349_840_467_176_971_499_335),
+        (u64::MAX, 355_393_490_465_494_856_466),
+    ];
+
+    #[test]
+    fn log10_q64_is_within_two_to_the_minus_59() {
+        for (n, exact) in LOG10_REFERENCE {
+            let got = log10_q64(n);
+            assert!(got.abs_diff(exact) < 1 << 5, "log10({n}): {got} vs {exact}");
+        }
+        assert_eq!(log10_q64(1), 0);
+        // Against the platform logarithm, which is itself within about 1 ulp.
+        let mut g = Lcg(11);
+        for _ in 0..20_000 {
+            let n = g.next() >> (g.next() % 64);
+            if n == 0 {
+                continue;
+            }
+            let got = log10_q64(n) as f64 / 18_446_744_073_709_551_616.0;
+            let want = (n as f64).log10();
+            assert!((got - want).abs() <= 4e-15, "log10({n}): {got} vs {want}");
+        }
+    }
+
+    #[test]
+    fn log10_q64_never_decreases() {
+        use std::vec::Vec;
+        let mut last = 0;
+        for n in 1..=200_000u64 {
+            let l = log10_q64(n);
+            assert!(l > last || n == 1, "log10({n})");
+            last = l;
+        }
+        // Neighbours of every power of two and of ten, where the method changes `b` or
+        // a decade ends.
+        for k in 1..64 {
+            for base in [1u64 << k, 10u64.saturating_pow(k).min(u64::MAX - 4)] {
+                let lo = base.saturating_sub(4).max(1);
+                let values: Vec<u128> = (lo..=base.saturating_add(4)).map(log10_q64).collect();
+                assert!(values.windows(2).all(|w| w[0] <= w[1]), "around {base}");
+            }
+        }
+        let mut g = Lcg(3);
+        let mut ns: Vec<u64> = (0..20_000).map(|_| g.next().max(1)).collect();
+        ns.sort_unstable();
+        assert!(ns.windows(2).all(|w| log10_q64(w[0]) <= log10_q64(w[1])));
     }
 }

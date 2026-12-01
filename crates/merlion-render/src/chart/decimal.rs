@@ -5,6 +5,10 @@
 //! `0.1 + 0.2` and could push a stack that ends exactly on an authored domain bound past
 //! it, so each written value is read as an integer coefficient and a power of ten, and
 //! sums are exact. A position is the correctly rounded binary64 value of the exact sum.
+//!
+//! A log axis places a value by `log10` of its written decimal, in fixed point
+//! ([`log10_q64`]), so a power of ten written as `0.001` or `1e9` sits exactly on its tick
+//! (specs/chart.md#log-axes).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -260,6 +264,51 @@ impl Dec {
         }
         out
     }
+
+    /// `log10` of a positive value in units of 2^-64 decade ([`log10_q64`]), from its
+    /// first 19 significant digits; `None` for zero or a negative value.
+    pub fn log10_q64(&self) -> Option<i128> {
+        if self.neg || self.is_zero() {
+            return None;
+        }
+        let n = self.digits.len();
+        let lead = n.min(19);
+        let significand = self.digits[n - lead..]
+            .iter()
+            .rev()
+            .fold(0u64, |s, &d| s * 10 + u64::from(d));
+        log10_q64(significand, self.exp.saturating_add((n - lead) as i64))
+    }
+}
+
+/// One decade of a log axis position, which counts in units of 2^-64 decade.
+pub const DECADE: i128 = 1 << 64;
+/// 10^18, the smallest significand of 19 digits.
+const LEAD: u64 = 1_000_000_000_000_000_000;
+const LEAD_LOG: u128 = crate::math::log10_q64(LEAD);
+
+/// `log10(significand × 10^exponent)` in units of 2^-64 decade: the decade,
+/// `floor(log10)`, exactly, plus `log10` of the first 19 significant digits measured
+/// from 10^18 ([`crate::math::log10_q64`]) and kept below one decade. A power of ten gives
+/// `decade × 2^64` exactly. The result never decreases as the value grows: each decade
+/// starts above every position of the decade below it, and within a decade truncating
+/// digits and the logarithm both keep their order. `None` for zero.
+pub fn log10_q64(significand: u64, exponent: i64) -> Option<i128> {
+    if significand == 0 {
+        return None;
+    }
+    let mut lead = significand;
+    let mut decade = i128::from(exponent) + 18;
+    while lead >= 10 * LEAD {
+        lead /= 10;
+        decade += 1;
+    }
+    while lead < LEAD {
+        lead *= 10;
+        decade -= 1;
+    }
+    let within = (crate::math::log10_q64(lead) - LEAD_LOG).min(DECADE as u128 - 1);
+    Some(decade * DECADE + within as i128)
 }
 
 fn normalise(neg: bool, mut digits: Vec<u8>, mut exp: i64) -> Dec {
@@ -380,6 +429,71 @@ mod tests {
         assert_eq!(zero.places, u32::MAX);
         for bad in ["", "-", "1.", ".5", "1e", "+1", "1,5", " 1"] {
             assert_eq!(Dec::parse(bad), None, "{bad}");
+        }
+    }
+
+    fn log(text: &str) -> Option<i128> {
+        Dec::parse(text)?.value.log10_q64()
+    }
+
+    #[test]
+    fn powers_of_ten_have_exact_log_positions() {
+        for (text, decade) in [
+            ("1", 0),
+            ("1000", 3),
+            ("1e9", 9),
+            ("100.000", 2),
+            ("0.001", -3),
+            ("0.0010", -3),
+            ("10e-4", -3),
+            ("1e-300", -300),
+            ("1e308", 308),
+        ] {
+            assert_eq!(log(text), Some(decade * DECADE), "{text}");
+        }
+        for text in ["0", "-0", "0.000", "-1", "-0.001"] {
+            assert_eq!(log(text), None, "{text}");
+        }
+        // The same number written three ways sits at one position.
+        assert_eq!(log("2"), log("2.0"));
+        assert_eq!(log("2"), log("20e-1"));
+        assert_eq!(log("20"), log("2").map(|q| q + DECADE));
+        assert_eq!(log("2"), log10_q64(2, 0));
+        assert_eq!(log("0.005"), log10_q64(5, -3));
+    }
+
+    #[test]
+    fn log_positions_never_decrease_across_decades() {
+        let below = log("9.999999999999999999").unwrap();
+        assert!(below < DECADE && below > DECADE - 64, "{below}");
+        // Digits past the 19th are truncated, so they can only meet the next decade.
+        assert!(log("9.99999999999999999999999").unwrap() < DECADE);
+        assert_eq!(
+            log10_q64(u64::MAX, 0),
+            log10_q64(1_844_674_407_370_955_161, 1)
+        );
+        // Exact order: by decade, then by 19-digit significand.
+        let key = |sig: u64, exp: i64| {
+            let digits = sig.ilog10() as i64;
+            (
+                exp + digits,
+                u128::from(sig) * 10u128.pow((18 - digits) as u32),
+            )
+        };
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut values: alloc::vec::Vec<(u64, i64)> = (0..5_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let sig = (state >> (state % 40)).clamp(1, 9_999_999_999_999_999_999);
+                (sig, (state % 41) as i64 - 20)
+            })
+            .collect();
+        values.sort_by_key(|&(s, e)| key(s, e));
+        for w in values.windows(2) {
+            let (a, b) = (log10_q64(w[0].0, w[0].1), log10_q64(w[1].0, w[1].1));
+            assert!(a <= b, "{:?} {:?}", w[0], w[1]);
         }
     }
 

@@ -18,6 +18,8 @@ pub const E_SPEC: &str = "E021";
 pub enum ScaleType {
     Band,
     Linear,
+    /// Positive numbers placed by `log10` (specs/chart.md#log-axes).
+    Log,
     Time,
 }
 
@@ -26,6 +28,7 @@ impl ScaleType {
         match self {
             ScaleType::Band => "band",
             ScaleType::Linear => "linear",
+            ScaleType::Log => "log",
             ScaleType::Time => "time",
         }
     }
@@ -429,13 +432,14 @@ impl Reader<'_> {
             Some((_, t)) => match t.as_str() {
                 Some("band") => ScaleType::Band,
                 Some("linear") => ScaleType::Linear,
+                Some("log") => ScaleType::Log,
                 Some("time") => ScaleType::Time,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"band\", \"linear\" or \"time\"",
+                        "expected \"band\", \"linear\", \"log\" or \"time\"",
                     );
                     return None;
                 }
@@ -469,9 +473,12 @@ impl Reader<'_> {
                     }
                 }
                 "zero" if scale == ScaleType::Linear => axis.zero = self.boolean(v, &p),
+                "zero" if scale == ScaleType::Log => {
+                    self.error(v.start, v.end, &p, "a log axis has no zero")
+                }
                 "zero" => self.error(v.start, v.end, &p, "applies only to a linear axis"),
                 "format" => match scale {
-                    ScaleType::Linear => {
+                    ScaleType::Linear | ScaleType::Log => {
                         if let Some(f) = self.format(v, &p) {
                             axis.format = f;
                         }

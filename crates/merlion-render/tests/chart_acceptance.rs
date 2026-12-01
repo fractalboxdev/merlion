@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 11] = [
+const FIXTURES: [(&str, &str); 13] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -34,6 +34,11 @@ const FIXTURES: [(&str, &str); 11] = [
     (
         "candles-band",
         include_str!("fixtures/chart/candles-band.json"),
+    ),
+    ("log-lines", include_str!("fixtures/chart/log-lines.json")),
+    (
+        "log-scatter",
+        include_str!("fixtures/chart/log-scatter.json"),
     ),
 ];
 
@@ -1195,7 +1200,9 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "linear linear",
                 "time band",
                 "band time",
-                "linear time"
+                "linear time",
+                "time log",
+                "log log"
             ]
             .contains(&axes),
             "{name}: {axes}"
@@ -1249,6 +1256,32 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
         dots += 1;
     }
     assert!(dots > 0);
+    // Dots on a log `x`: the domain maps log10 of each value to its circle's centre.
+    let svg = render_chart(fixture("log-scatter"), &strict()).svg.unwrap();
+    let [x, _, w, _] = numbers(&svg, "data-merlion-plot")[..] else {
+        unreachable!()
+    };
+    let [d0, d1] = numbers(&svg, "data-merlion-x-domain")[..] else {
+        unreachable!()
+    };
+    assert_eq!((d0, d1), (10.0, 10_000_000.0));
+    let mut dots = 0;
+    for item in svg
+        .split("<g class=\"merlion-chart-item merlion-chart-s")
+        .skip(1)
+    {
+        let Some(cx) = item.split("<circle").nth(1).and_then(|c| attr(c, "cx")) else {
+            continue;
+        };
+        let v: f64 = attr(item, "data-merlion-x").unwrap().parse().unwrap();
+        let at = x + (v.log10() - d0.log10()) / (d1.log10() - d0.log10()) * w;
+        assert!(
+            (cx.parse::<f64>().unwrap() - at).abs() < 0.011,
+            "{v}: {cx} vs {at}"
+        );
+        dots += 1;
+    }
+    assert_eq!(dots, 7);
     let time = render_chart(fixture("time-lines"), &strict()).svg.unwrap();
     assert!(time.contains(" data-merlion-axes=\"time linear\" data-merlion-x-domain=\"2026-11-09T00:00:00Z 2026-11-23T00:00:00Z\""));
     let bars = render_chart(fixture("grouped-bars"), &strict())
@@ -1265,6 +1298,32 @@ fn x_domains_print_exactly() {
         "data":[{"a":0.2,"v":1}],"marks":[{"type":"dot","x":"a","y":"v"}]}"#;
     let svg = render_chart(linear, &strict()).svg.unwrap();
     assert_eq!(attr(&svg, "data-merlion-x-domain"), Some("0.1 0.3"));
+    // A log domain prints in data units: authored ends as read, computed ends as powers of ten.
+    for (x, values, domain) in [
+        (
+            r#"{"type":"log","domain":[1e-3,1e9]}"#,
+            "0.2",
+            "0.001 1000000000",
+        ),
+        (
+            r#"{"type":"log","domain":["0.0020",5e2]}"#,
+            "0.2",
+            "0.002 500",
+        ),
+        (r#"{"type":"log"}"#, r#""3","v":1},{"a":"400""#, "1 1000"),
+        (r#"{"type":"log"}"#, r#""0.002""#, "0.001 0.01"),
+    ] {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{x},"y":{{"type":"linear"}},"data":[{{"a":{values},"v":1}}],"marks":[{{"type":"dot","x":"a","y":"v"}}]}}"#
+        );
+        let out = render_chart(&src, &strict());
+        assert_eq!(out.error, None, "{src}: {:?}", out.diagnostics);
+        assert_eq!(
+            attr(&out.svg.unwrap(), "data-merlion-x-domain"),
+            Some(domain),
+            "{x}"
+        );
+    }
     let instant = r#"{"chart":1,"title":"t","x":{"type":"time"},"y":{"type":"linear"},
         "data":[{"t":"2026-03-01T12:30:15Z","v":1}],"marks":[{"type":"dot","x":"t","y":"v"}]}"#;
     let svg = render_chart(instant, &strict()).svg.unwrap();
@@ -1809,4 +1868,417 @@ fn candle_padding_is_the_drawn_x_domain() {
         }
         assert!(candles >= 3);
     }
+}
+
+/// The geometry of a chart that renders, through the core's own stages.
+fn geometry(src: &str, width: f64) -> merlion_render::chart::layout::ChartGeometry {
+    use merlion_render::chart::{layout, resolve, spec};
+    let opts = RenderOptions {
+        target_width: width,
+        ..strict()
+    };
+    let mut diagnostics = merlion_render::Diagnostics::new(true);
+    let s = spec::read(src, 64, &mut diagnostics).expect("spec");
+    let mut fuel = merlion_render::fuel::Fuel::new(opts.fuel);
+    let r = resolve::resolve(src, &s, &mut diagnostics, &mut fuel)
+        .expect("fuel")
+        .expect("resolved");
+    layout::layout(&s, &r, &opts, &mut diagnostics).expect("layout")
+}
+
+/// `k` for a tick label that reads 10^k: `1,000`, `1` or `0.001`.
+fn power_exponent(label: &str) -> Option<i32> {
+    let digits: String = label.chars().filter(|c| *c != ',').collect();
+    if let Some(fraction) = digits.strip_prefix("0.") {
+        let zeros = fraction.strip_suffix('1')?;
+        return zeros
+            .bytes()
+            .all(|b| b == b'0')
+            .then_some(-(fraction.len() as i32));
+    }
+    let zeros = digits.strip_prefix('1')?;
+    zeros
+        .bytes()
+        .all(|b| b == b'0')
+        .then_some(zeros.len() as i32)
+}
+
+fn log_chart(x: &str, y: &str, height: u32, values: &str) -> String {
+    let rows: Vec<String> = values
+        .split(',')
+        .enumerate()
+        .map(|(i, v)| format!(r#"{{"i":"{}","v":{v}}}"#, i + 1))
+        .collect();
+    format!(
+        r#"{{"chart":1,"title":"t","height":{height},"x":{x},"y":{y},"data":[{}],"marks":[{{"type":"dot","x":"i","y":"v"}}]}}"#,
+        rows.join(",")
+    )
+}
+
+/// Every power-of-ten tick of a log axis sits exactly `(k - e0) / (e1 - e0)` of the way
+/// along the plot, for domains spanning 1e-3 to 1e9.
+#[test]
+fn log_powers_of_ten_sit_at_exact_fractions_of_the_plot() {
+    let x = r#"{"type":"linear"}"#;
+    for (y, height, values, e0, e1) in [
+        (r#"{"type":"log"}"#, 2000, r#""0.001",1e9,"0.02""#, -3, 9),
+        (r#"{"type":"log"}"#, 400, r#""0.001",1e9,"0.02""#, -5, 10),
+        (
+            r#"{"type":"log","domain":["0.001","1000000000"]}"#,
+            2000,
+            r#""0.0020",5e8"#,
+            -3,
+            9,
+        ),
+        (r#"{"type":"log","domain":[1e-3,1e9]}"#, 400, "1,2", -3, 9),
+        (
+            r#"{"type":"log","domain":["0.01","100"]}"#,
+            900,
+            r#""0.02",50"#,
+            -2,
+            2,
+        ),
+    ] {
+        let g = geometry(&log_chart(x, y, height, values), 640.0);
+        let (r0, r1) = (g.plot.y + g.plot.h, g.plot.y);
+        let mut powers = 0;
+        for t in &g.y_ticks {
+            let Some(k) = power_exponent(&t.value) else {
+                continue;
+            };
+            let want = r0 + ((k - e0) as f64 / (e1 - e0) as f64) * (r1 - r0);
+            assert_eq!(t.pos, want, "{y}: {}", t.value);
+            powers += 1;
+        }
+        assert!(powers >= 2, "{y}");
+    }
+    // Twelve decades over about 1,900 px: every power, no subdivisions.
+    let g = geometry(
+        &log_chart(x, r#"{"type":"log"}"#, 2000, r#""0.001",1e9"#),
+        640.0,
+    );
+    let labels: Vec<&str> = g.y_ticks.iter().map(|t| t.value.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "0.001",
+            "0.01",
+            "0.1",
+            "1",
+            "10",
+            "100",
+            "1,000",
+            "10,000",
+            "100,000",
+            "1,000,000",
+            "10,000,000",
+            "100,000,000",
+            "1,000,000,000"
+        ]
+    );
+    // The same along x.
+    let src = log_chart(
+        r#"{"type":"log","domain":["0.001","1000000000"]}"#,
+        r#"{"type":"linear"}"#,
+        300,
+        r#""0.001",1e9"#,
+    )
+    .replace(r#""x":"i","y":"v""#, r#""x":"v","y":"i""#);
+    let g = geometry(&src, 1600.0);
+    let (r0, r1) = (g.plot.x, g.plot.x + g.plot.w);
+    let mut powers = 0;
+    for t in &g.x_ticks {
+        let k = power_exponent(&t.value).expect("a power of ten");
+        assert_eq!(
+            t.pos,
+            r0 + ((k + 3) as f64 / 12.0) * (r1 - r0),
+            "{}",
+            t.value
+        );
+        powers += 1;
+    }
+    assert!(powers >= 2);
+}
+
+/// 2 and 5 between powers appear only when `log10(2)` of a decade spans 56 px of
+/// height or 90 px of width.
+#[test]
+fn log_subdivisions_appear_only_when_they_fit() {
+    let (mut with, mut without) = (0, 0);
+    for height in (120..=2000).step_by(40) {
+        let g = geometry(
+            &log_chart(
+                r#"{"type":"linear"}"#,
+                r#"{"type":"log","domain":["1","100"]}"#,
+                height,
+                "3,40",
+            ),
+            640.0,
+        );
+        let labels: Vec<&str> = g.y_ticks.iter().map(|t| t.value.as_str()).collect();
+        if g.plot.h / 2.0 * std::f64::consts::LOG10_2 >= 56.0 {
+            with += 1;
+            assert_eq!(labels, ["1", "2", "5", "10", "20", "50", "100"], "{height}");
+            let gaps = g.y_ticks.windows(2).map(|w| w[0].pos - w[1].pos);
+            assert!(gaps.fold(f64::INFINITY, f64::min) >= 56.0, "{height}");
+        } else {
+            without += 1;
+            assert!(!labels.contains(&"2") && !labels.contains(&"5"), "{height}");
+        }
+    }
+    assert!(with > 0 && without > 0);
+    let (mut with, mut without) = (0, 0);
+    for width in (240..=2000).step_by(40) {
+        let src = log_chart(
+            r#"{"type":"log","domain":["1","100"]}"#,
+            r#"{"type":"linear"}"#,
+            300,
+            "3,40",
+        )
+        .replace(r#""x":"i","y":"v""#, r#""x":"v","y":"i""#);
+        let g = geometry(&src, f64::from(width));
+        let labels: Vec<&str> = g.x_ticks.iter().map(|t| t.value.as_str()).collect();
+        if g.plot.w / 2.0 * std::f64::consts::LOG10_2 >= 90.0 {
+            with += 1;
+            assert_eq!(labels, ["1", "2", "5", "10", "20", "50", "100"], "{width}");
+        } else {
+            without += 1;
+            assert!(!labels.contains(&"2") && !labels.contains(&"5"), "{width}");
+        }
+    }
+    assert!(with > 0 && without > 0);
+}
+
+/// Log tick labels print from the integer significand and exponent through `format`, so
+/// values below one print exactly.
+#[test]
+fn log_tick_labels_follow_the_axis_format() {
+    let labels = |format: &str| -> Vec<String> {
+        let y = format!(r#"{{"type":"log","domain":["0.001","10000"]{format}}}"#);
+        let g = geometry(
+            &log_chart(r#"{"type":"linear"}"#, &y, 2000, "0.002,9000"),
+            640.0,
+        );
+        g.y_ticks.iter().map(|t| t.value.clone()).collect()
+    };
+    let plain = labels("");
+    assert_eq!(
+        &plain[..7],
+        ["0.001", "0.002", "0.005", "0.01", "0.02", "0.05", "0.1"]
+    );
+    assert_eq!(plain.last().unwrap(), "10,000");
+    let styled = labels(r#","format":{"decimals":4,"prefix":"€","suffix":"/s","group":false}"#);
+    assert_eq!(&styled[..3], ["€0.0010/s", "€0.0020/s", "€0.0050/s"]);
+    assert_eq!(styled.last().unwrap(), "€10000.0000/s");
+    let rounded = labels(r#","format":{"decimals":2}"#);
+    assert_eq!(&rounded[..4], ["0.00", "0.00", "0.01", "0.01"]);
+    // Grid lines carry the printed labels.
+    let svg = render_chart(
+        &log_chart(
+            r#"{"type":"linear"}"#,
+            r#"{"type":"log","domain":["0.001","10000"]}"#,
+            2000,
+            "0.002,9000",
+        ),
+        &strict(),
+    )
+    .svg
+    .unwrap();
+    for v in ["0.001", "0.002", "0.005", "10,000"] {
+        assert!(svg.contains(&format!("data-merlion-value=\"{v}\"")), "{v}");
+    }
+    assert!(!svg.contains("class=\"merlion-chart-zero\""));
+}
+
+/// A computed log domain spans whole decades at a multiple of the decade stride, so
+/// both ends are ticks; a single value fills its decade, or a power the decades around it.
+#[test]
+fn computed_log_domains_widen_to_whole_decades() {
+    let y = r#"{"type":"log"}"#;
+    let x = r#"{"type":"linear"}"#;
+    for (height, values, first, last) in [
+        (400, "3,400", "1", "1,000"),
+        (400, r#""30""#, "10", "100"),
+        (400, "100", "10", "1,000"),
+        (400, r#""0.0020""#, "0.001", "0.01"),
+        (200, r#""0.002",3e9"#, "0.0000000001", "10,000,000,000"),
+    ] {
+        let g = geometry(&log_chart(x, y, height, values), 640.0);
+        let (lo, hi) = (g.y_ticks.first().unwrap(), g.y_ticks.last().unwrap());
+        assert_eq!(
+            (lo.value.as_str(), hi.value.as_str()),
+            (first, last),
+            "{values}"
+        );
+        assert_eq!(lo.pos, g.plot.y + g.plot.h, "{values}");
+        assert_eq!(hi.pos, g.plot.y, "{values}");
+    }
+    // Thirteen decades on a short plot thin to every second decade or more.
+    let g = geometry(&log_chart(x, y, 200, r#""0.002",3e9"#), 640.0);
+    let exponents: Vec<i32> = g
+        .y_ticks
+        .iter()
+        .map(|t| power_exponent(&t.value).unwrap())
+        .collect();
+    assert!(
+        exponents.len() >= 2 && exponents.len() < 13,
+        "{exponents:?}"
+    );
+    let stride = exponents[1] - exponents[0];
+    assert!(stride > 1 && exponents.windows(2).all(|w| w[1] - w[0] == stride));
+    // Widened to the stride, a stride still spans 56 px.
+    assert!(
+        g.y_ticks.windows(2).all(|w| w[0].pos - w[1].pos >= 56.0),
+        "{:?}",
+        g.y_ticks.iter().map(|t| t.pos).collect::<Vec<_>>()
+    );
+}
+
+/// Values on a log axis keep the text they were written as, and a value written as a
+/// power of ten sits exactly on that tick's grid line.
+#[test]
+fn log_values_keep_their_written_text() {
+    let out = render_chart(fixture("log-scatter"), &strict());
+    assert_eq!(out.error, None, "{:?}", out.diagnostics);
+    let svg = out.svg.unwrap();
+    for v in ["0.0020", "0.090", "1100"] {
+        assert!(svg.contains(&format!("data-merlion-y=\"{v}\"")), "{v}");
+        assert!(out.outline.as_ref().unwrap().contains(v), "{v}");
+    }
+    assert!(svg.contains(
+        ">interval and dot chart, x axis Input size, rows (log), y axis Run time (log), 7 rows.</desc>"
+    ));
+    let grid_x = |value: &str| {
+        let key = format!("data-merlion-value=\"{value}\"");
+        let line = svg
+            .split("<line ")
+            .find(|l| l.split("/>").next().unwrap().contains(&key))
+            .unwrap();
+        attr(&format!(" {line}"), "x1").unwrap().to_owned()
+    };
+    for (row, value) in [(0, "10"), (3, "10,000"), (6, "10,000,000")] {
+        let dot = svg
+            .split("<g class=\"merlion-chart-item ")
+            .map(|g| g.split("</g>").next().unwrap())
+            .filter(|g| g.contains("<circle class=\"merlion-chart-dot\""))
+            .find(|g| attr(g, "data-merlion-row") == Some(&row.to_string()))
+            .unwrap();
+        assert_eq!(
+            attr(dot, "cx").map(str::to_owned),
+            Some(grid_x(value)),
+            "{value}"
+        );
+    }
+}
+
+/// Each invalid log fixture fails with its code and JSON path, and draws nothing.
+#[test]
+fn log_axis_errors_name_their_json_path() {
+    for (src, code, path) in [
+        (
+            include_str!("fixtures/chart/invalid/log-zero-value.json"),
+            "E022",
+            "`/data/1/mwh`: a log axis needs a value greater than zero, found \"0\"",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-negative-value.json"),
+            "E022",
+            "`/data/3/mwh`: a log axis needs a value greater than zero, found \"-2.5\"",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-domain-non-positive.json"),
+            "E022",
+            "`/y/domain/0`: a log axis needs a value greater than zero",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-zero-member.json"),
+            "E021",
+            "`/y/zero`: a log axis has no zero",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-bar.json"),
+            "E021",
+            "`/marks/0`: a bar draws from zero",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-stacked-area.json"),
+            "E021",
+            "`/marks/0`: a stacked area stacks from zero",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/log-area-to-zero.json"),
+            "E021",
+            "`/marks/0`: an area without `y2` fills to zero",
+        ),
+    ] {
+        let diagnostics = check_chart(src, false);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{path}: {errors:?}");
+        assert_eq!(errors[0].code, code, "{path}");
+        assert!(errors[0].message.starts_with(path), "{}", errors[0].message);
+        assert!(errors[0].span.line > 1, "{path}");
+        assert!(render_chart(src, &strict()).svg.is_none(), "{path}");
+    }
+    // A horizontal bar on a log x axis fails the same way; a range between two values
+    // and a log-log chart draw.
+    let horizontal = r#"{"chart":1,"title":"t","x":{"type":"log"},"y":{"type":"band"},
+        "data":[{"a":"x","v":"10"}],"marks":[{"type":"bar","x":"v","y":"a"}]}"#;
+    assert_eq!(codes(horizontal), ["E021"]);
+    // A candlestick takes a band or time x axis and a linear y axis, so a log axis on
+    // either side fails.
+    for (x, y) in [("log", "linear"), ("time", "log")] {
+        let candles = format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"{x}"}},"y":{{"type":"{y}"}},
+            "data":[{{"d":"2026","o":"2","h":"3","l":"1","c":"2.5"}}],
+            "marks":[{{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}}]}}"#
+        );
+        assert_eq!(codes(&candles), ["E021"], "{x} {y}");
+    }
+    let both = r#"{"chart":1,"title":"t","x":{"type":"log"},"y":{"type":"log"},
+        "data":[{"a":"10","v":"0.5","w":"2"}],"marks":[{"type":"area","x":"a","y":"v","y2":"w"},
+        {"type":"interval","x":"a","y":"v","y2":"w"},{"type":"rule","x":{"value":"100"}},
+        {"type":"span","y":{"value":"1"},"y2":{"value":"1.5"}}]}"#;
+    assert_eq!(render_chart(both, &strict()).error, None);
+}
+
+/// A log axis checks values against an authored domain by position, as it draws them, and
+/// rejects ends that share one binary64 position.
+#[test]
+fn log_domains_compare_positions_and_keep_a_length() {
+    let chart = |domain: &str, value: &str| {
+        format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"log","domain":{domain}}},"y":{{"type":"linear"}},
+        "data":[{{"a":{value},"v":1}}],"marks":[{{"type":"dot","x":"a","y":"v"}}]}}"#
+        )
+    };
+    let fails = |src: &str, start: &str| {
+        let errors: Vec<_> = check_chart(src, false)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+        assert_eq!(errors[0].code, "E022");
+        assert!(
+            errors[0].message.starts_with(start),
+            "{}",
+            errors[0].message
+        );
+        assert!(render_chart(src, &strict()).svg.is_none());
+    };
+    // Two binary64 values 1e-10 apart at 100,000 share one position in decades.
+    fails(
+        &chart("[100000,100000.0000000001]", "100000"),
+        "`/x/domain`: the ends are too close for a log axis",
+    );
+    // Read as binary64 this is 10, but as written it lies past the end of [1, 10].
+    fails(
+        &chart("[1,10]", r#""10.0000000000000001""#),
+        "`/marks/0`: 10.0000000000000001 lies outside `/x/domain`",
+    );
+    // Ends 1e-12 apart at 1 keep distinct positions and draw.
+    let near = chart(r#"["1","1.000000000001"]"#, r#""1.0000000000005""#);
+    assert_eq!(render_chart(&near, &strict()).error, None);
 }

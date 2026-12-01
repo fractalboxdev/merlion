@@ -361,6 +361,34 @@ test("a drag across a time axis reports its range once, and a tap clears it", as
   } finally { await t.page.close(); }
 });
 
+test("a drag across a log axis reports its range through log10 of the domain", async () => {
+  const t = await openCharts([["log-scatter"]]);
+  try {
+    const [px, py, pw, ph] = await t.plot();
+    const svg = t.host().locator(":scope > svg");
+    assert.equal(await svg.evaluate((s) => s.dataset.merlionAxes), "log log");
+    const [lo, hi] = (await svg.evaluate((s) => s.dataset.merlionXDomain.split(" ").map(Number))).map(Math.log10);
+    const [a, b] = [px + pw * 0.25, px + pw * 0.6];
+    await t.move(0, a, py + ph / 2);
+    await t.page.mouse.down();
+    await t.move(0, (a + b) / 2, py + ph / 2);
+    await t.move(0, b, py + ph / 2);
+    await t.page.mouse.up();
+    const brushes = await t.page.evaluate(() => window.brushes);
+    assert.equal(brushes.length, 1);
+    const { from, to } = brushes[0].detail;
+    assert.ok(typeof from === "number" && typeof to === "number" && 0 < from && from < to, JSON.stringify(brushes[0]));
+    // Whole CSS px and the rounding to the digits one viewBox unit resolves keep each end within
+    // two viewBox units, in decades, of the dragged position.
+    const at = (p) => lo + ((p - px) / pw) * (hi - lo);
+    const slack = ((hi - lo) / pw) * 2;
+    assert.ok(Math.abs(Math.log10(from) - at(a)) <= slack, `${from} vs 10^${at(a)}`);
+    assert.ok(Math.abs(Math.log10(to) - at(b)) <= slack, `${to} vs 10^${at(b)}`);
+    const rect = await svg.locator(".merlion-chart-brush").evaluate((r) => [+r.getAttribute("x"), +r.getAttribute("width")]);
+    assert.ok(Math.abs(rect[0] - a) < 2 && Math.abs(rect[0] + rect[1] - b) < 2, JSON.stringify(rect));
+  } finally { await t.page.close(); }
+});
+
 test("zoomed in, a plot drag pans and reports nothing", async () => {
   const t = await openCharts([["area-range"]], { pan: true });
   try {

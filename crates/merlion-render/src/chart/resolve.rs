@@ -259,7 +259,7 @@ fn read_value(
 ) -> Option<Val> {
     let pos = match axis.scale {
         ScaleType::Band => Pos::Cat(usize::MAX),
-        ScaleType::Linear => {
+        ScaleType::Linear | ScaleType::Log => {
             let v = if is_number {
                 text.parse::<f64>().ok().filter(|v| v.is_finite())
             } else {
@@ -275,6 +275,19 @@ fn read_value(
                         .any(|b| matches!(b, b'1'..=b'9'))
             });
             match v {
+                Some(v) if axis.scale == ScaleType::Log && v <= 0.0 => {
+                    cx.error(
+                        E_VALUE,
+                        at.0,
+                        at.1,
+                        alloc::format!(
+                            "`{}`: a log axis needs a value greater than zero, found \"{}\"",
+                            path,
+                            crate::diag::excerpt(text)
+                        ),
+                    );
+                    return None;
+                }
                 Some(v) => Pos::Num(v),
                 None => {
                     cx.error(
@@ -395,6 +408,11 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
     let continuous = |s: ScaleType| s != ScaleType::Band;
     match m.kind {
         Bar => {
+            if (xs == ScaleType::Band && ys == ScaleType::Log)
+                || (ys == ScaleType::Band && xs == ScaleType::Log)
+            {
+                return fail(cx, "a bar draws from zero, which a log axis does not have");
+            }
             let ok = (xs == ScaleType::Band && ys == ScaleType::Linear)
                 || (ys == ScaleType::Band && xs == ScaleType::Linear);
             if !ok {
@@ -413,8 +431,20 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
             }
         }
         Line | Area => {
-            if ys != ScaleType::Linear {
-                return fail(cx, "a line or area mark needs a linear y axis");
+            if ys != ScaleType::Linear && ys != ScaleType::Log {
+                return fail(cx, "a line or area mark needs a linear or log y axis");
+            }
+            if m.kind == Area && ys == ScaleType::Log && m.stack {
+                return fail(
+                    cx,
+                    "a stacked area stacks from zero, which a log axis does not have",
+                );
+            }
+            if m.kind == Area && ys == ScaleType::Log && m.y2.is_none() {
+                return fail(
+                    cx,
+                    "an area without `y2` fills to zero, which a log axis does not have",
+                );
             }
             if m.kind == Area && spec.y.zero == Some(false) && m.y2.is_none() {
                 return fail(
@@ -427,17 +457,17 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
         Interval => {
             let end_axis = if m.x2.is_some() { xs } else { ys };
             if !continuous(end_axis) {
-                return fail(cx, "an interval runs along a linear or time axis");
+                return fail(cx, "an interval runs along a linear, log or time axis");
             }
         }
         Rule | Span => {
             let axis = if m.x.is_some() { xs } else { ys };
             if !continuous(axis) {
-                return fail(cx, "a rule or span sits on a linear or time axis");
+                return fail(cx, "a rule or span sits on a linear, log or time axis");
             }
         }
         Candlestick => {
-            if xs == ScaleType::Linear || ys != ScaleType::Linear {
+            if !matches!(xs, ScaleType::Band | ScaleType::Time) || ys != ScaleType::Linear {
                 return fail(
                     cx,
                     "a candlestick mark needs a band or time x axis and a linear y axis",
@@ -560,7 +590,7 @@ fn resolve_values(
         diags,
         errors: 0,
     };
-    if spec.x.scale == spec.y.scale && spec.x.scale != ScaleType::Linear {
+    if spec.x.scale == spec.y.scale && matches!(spec.x.scale, ScaleType::Band | ScaleType::Time) {
         cx.error(
             super::spec::E_SPEC,
             spec.y.start,
@@ -972,6 +1002,8 @@ fn resolve_values(
     // past the plot edge or be clipped, and a clipped bar misstates its value.
     for (axis_name, dom, on_x) in [("x", x_domain, true), ("y", y_domain, false)] {
         let Some((d0, d1)) = dom else { continue };
+        // A log axis places values by their written decimal, so it compares positions.
+        let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
             // A stack's extents were checked against the value axis as it was built.
             if m.stack && m.horizontal == on_x {
@@ -995,7 +1027,11 @@ fn resolve_values(
                     .chain(candle.into_iter().flatten())
                 {
                     let n = v.pos.num();
-                    if n < d0 || n > d1 {
+                    let outside = match log {
+                        Some((q0, q1)) => log_q64(&v.raw).is_some_and(|q| q < q0 || q > q1),
+                        None => n < d0 || n > d1,
+                    };
+                    if outside {
                         let (s, e) = match it.row.and_then(|r| spec.data.get(r)) {
                             Some(row) => (row.start, row.end),
                             None => spec.marks.get(mi).map_or((0, 0), |m| (m.start, m.end)),
@@ -1377,7 +1413,36 @@ fn domain(cx: &mut Ctx, axis: &Axis, path: &str) -> Option<(f64, f64)> {
         );
         return None;
     }
+    // Positions on a log axis are binary64 decades; ends that round to one position leave
+    // the axis no length.
+    let at = |v: &Val| super::scale::log_coord(&v.raw);
+    if axis.scale == ScaleType::Log && !matches!((at(&lo), at(&hi)), (Some(a), Some(b)) if a < b) {
+        cx.error(
+            E_VALUE,
+            axis.start,
+            axis.end,
+            alloc::format!(
+                "`{}`: the ends are too close for a log axis: their log10 rounds to one binary64 value",
+                path
+            ),
+        );
+        return None;
+    }
     Some((lo.pos.num(), hi.pos.num()))
+}
+
+/// `log10` of a written value in units of 2^-64 decade (specs/chart.md#log-axes).
+fn log_q64(text: &str) -> Option<i128> {
+    super::decimal::Dec::parse(text)?.value.log10_q64()
+}
+
+/// The authored domain of a log axis as positions, to compare values with exactly.
+fn log_ends(axis: &Axis) -> Option<(i128, i128)> {
+    if axis.scale != ScaleType::Log {
+        return None;
+    }
+    let d = axis.domain.as_ref()?;
+    Some((log_q64(&d.first()?.text)?, log_q64(&d.get(1)?.text)?))
 }
 
 #[cfg(test)]

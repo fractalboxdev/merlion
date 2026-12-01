@@ -1,0 +1,41 @@
+{
+  "chart": 1,
+  "title": "A log axis takes no zero member",
+  "x": {
+    "type": "time"
+  },
+  "y": {
+    "type": "log",
+    "zero": true
+  },
+  "data": [
+    {
+      "month": "2026-01",
+      "kind": "Solar",
+      "mwh": "3.5"
+    },
+    {
+      "month": "2026-01",
+      "kind": "Wind",
+      "mwh": "5.0"
+    },
+    {
+      "month": "2026-02",
+      "kind": "Solar",
+      "mwh": "40"
+    },
+    {
+      "month": "2026-02",
+      "kind": "Wind",
+      "mwh": "450"
+    }
+  ],
+  "marks": [
+    {
+      "type": "line",
+      "x": "month",
+      "y": "mwh",
+      "series": "kind"
+    }
+  ]
+}

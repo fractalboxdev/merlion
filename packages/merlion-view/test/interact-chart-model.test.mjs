@@ -10,7 +10,7 @@ test("the scale reads the root attributes, and a malformed one leaves the module
   assert.deepEqual(time.p, [46.44, 59.04, 619.32, 333.04]);
   assert.deepEqual([time.x, time.y], ["time", "linear"]);
   assert.deepEqual(time.d, [Date.UTC(2026, 10, 9), Date.UTC(2026, 10, 23)]);
-  assert.deepEqual(scaleOf("1 2 3 4", "band linear", undefined), { p: [1, 2, 3, 4], x: "band", y: "linear", d: null });
+  assert.deepEqual(scaleOf("1 2 3 4", "band linear", undefined), { p: [1, 2, 3, 4], x: "band", y: "linear", d: null, e: null });
   for (const [plot, axes] of [
     [undefined, "band linear"],
     ["1 2 3", "band linear"],
@@ -20,7 +20,7 @@ test("the scale reads the root attributes, and a malformed one leaves the module
     ["1 2 3 4", undefined],
     ["1 2 3 4", "band"],
     ["1 2 3 4", "band linear time"],
-    ["1 2 3 4", "log linear"],
+    ["1 2 3 4", "sqrt linear"],
   ]) assert.equal(scaleOf(plot, axes, "0 1"), null, `${plot} / ${axes}`);
   // A continuous x with a missing or reversed domain keeps the crosshair and has no brush.
   for (const domain of [undefined, "", "5", "5 1", "1 1", "a b", "1 2 3"]) assert.equal(linear(0, 1) && scaleOf("0 0 1 1", "linear linear", domain).d, null, domain);
@@ -55,16 +55,20 @@ test("the nearest key wins, ties go to the earlier key, ends clamp", () => {
   assert.deepEqual([-5, 0, 4, 5, 6, 15, 29, 30, 31, 99].map((v) => nearest(pos, v)), [0, 0, 0, 0, 1, 1, 2, 2, 3, 3]);
 });
 
-test("a linear brush rounds to the decimals of one viewBox unit", () => {
+test("a linear brush rounds outward to the decimals of one viewBox unit", () => {
   assert.deepEqual(toData(150, 300, linear(0, 100)), { from: 25, to: 50 });
-  assert.deepEqual(toData(100, 200, linear(0, 100)), { from: 16.7, to: 33.3 });
-  assert.deepEqual(toData(100, 200, linear(0, 0.001)), { from: 0.000167, to: 0.000333 });
-  assert.deepEqual(toData(100, 200, linear(0, 1e9)), { from: 166666667, to: 333333333 });
-  assert.deepEqual(toData(100, 200, linear(-50, 50)), { from: -33.3, to: -16.7 });
-  // Ends past the plot clamp to the domain.
+  // 16.67 rounds down and 33.33 up, so a value the brush covers stays inside the range.
+  assert.deepEqual(toData(100, 200, linear(0, 100)), { from: 16.6, to: 33.4 });
+  assert.deepEqual(toData(100, 200, linear(0, 0.001)), { from: 0.000166, to: 0.000334 });
+  assert.deepEqual(toData(100, 200, linear(0, 1e9)), { from: 166666666, to: 333333334 });
+  assert.deepEqual(toData(100, 200, linear(-50, 50)), { from: -33.4, to: -16.6 });
+  // A value on a rounding step keeps it despite float noise: 100.2 units read as 16.700000000000003.
+  assert.deepEqual(toData(100, 100.2, linear(0, 100)), { from: 16.6, to: 16.7 });
+  // Ends at or past the plot's edge report the domain's own ends.
   assert.deepEqual(toData(-40, 900, linear(0, 100)), { from: 0, to: 100 });
-  // Two ends that round to one value report no range.
-  assert.equal(toData(100, 100.2, linear(0, 100)), null);
+  assert.deepEqual(toData(300, 600, linear(0.1, 0.30000000000000004)), { from: 0.2, to: 0.30000000000000004 });
+  // Two ends that are one value report no range.
+  assert.equal(toData(150, 150, linear(0, 100)), null);
 });
 
 test("a time brush reports instants rounded to the second", () => {
@@ -89,4 +93,48 @@ test("a follower matches a band key by text and a continuous key by nearest valu
   assert.equal(follow(days, time, "2026-11-30"), -1, "outside the domain");
   assert.equal(follow(days, time, "Q1"), -1, "not an instant");
   assert.equal(follow(days, time, "2026-11-08"), -1, "before the domain");
+});
+
+const log = (d0, d1, w = 600) => scaleOf(`0 0 ${w} 100`, "log linear", `${d0} ${d1}`);
+
+test("a log axis reads values and its domain as log10, and only above zero", () => {
+  assert.deepEqual(log(10, 10000000).d, [1, 7]);
+  assert.equal(indexType(log(10, 10000000)), "log");
+  assert.equal(valueOf("100", "log"), 2);
+  assert.equal(valueOf("1e-3", "log"), -3);
+  assert.equal(valueOf("0.0020", "log"), Math.log10(0.002));
+  for (const bad of ["0", "-1", "0.000", "n/a", ""]) assert.ok(Number.isNaN(valueOf(bad, "log")), bad);
+  // A domain with an end at or below zero has no brush.
+  for (const domain of ["0 100", "-1 10", "100 10"]) assert.equal(scaleOf("0 0 1 1", "log linear", domain).d, null, domain);
+});
+
+test("a log brush converts in log space and keeps the significant digits one viewBox unit resolves", () => {
+  // Six decades over 600 units: 0.01 decade per unit, a factor of 1.023, so three digits.
+  const s = log(10, 10000000);
+  assert.deepEqual(toData(100, 400, s), { from: 100, to: 100000 });
+  // 316.23 rounds down and 316,228 up.
+  assert.deepEqual(toData(150, 450, s), { from: 316, to: 317000 });
+  // Two decades over 1,000 units: a factor of 1.0046 per unit, so four digits.
+  assert.deepEqual(toData(250, 750, log(1, 100, 1000)), { from: 3.162, to: 31.63 });
+  // Rounding down across a decade keeps the digits of the value: 999.7 to 999, not 990.
+  const decade = log(1, 1000);
+  assert.equal(toData(599.974, 599.99, decade).from, 999);
+  // Ends at or past the plot's edge report the domain's own ends, so a brush to the edge of
+  // [1, 316.2] ends at 316.2, not 316; values stay above zero.
+  assert.deepEqual(toData(-40, 900, s), { from: 10, to: 10000000 });
+  assert.deepEqual(toData(300, 700, log(1, 316.2)), { from: 17.78, to: 316.2 });
+  assert.deepEqual(toData(0, 300, log(0.001, 1)), { from: 0.001, to: 0.0317 });
+  // Two ends that are one value report no range.
+  assert.equal(toData(100, 100, s), null);
+});
+
+test("a log follower takes the key nearest in log10, inside its domain", () => {
+  const s = log(10, 10000);
+  const keys = ["10", "100", "1000"].map((k) => ({ k, n: valueOf(k, "log") }));
+  assert.equal(follow(keys, s, "100"), 1);
+  assert.equal(follow(keys, s, "1e2"), 1);
+  // 500 is nearer 100 by value but nearer 1,000 on the axis.
+  assert.equal(follow(keys, s, "500"), 2);
+  assert.equal(follow(keys, s, "0"), -1, "not a value on a log axis");
+  assert.equal(follow(keys, s, "100000"), -1, "outside the domain");
 });

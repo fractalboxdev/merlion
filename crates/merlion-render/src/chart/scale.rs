@@ -4,12 +4,18 @@
 //! (Graphics Gems, 1990), implemented from its description. A tick is an integer
 //! multiple of `mantissa × 10^exponent`, so its label is printed from integers and never
 //! from a binary fraction: 0.1 + 0.2 never prints as 0.30000000000000004.
+//!
+//! A log axis places a value at `log10` of its written decimal, in decades. Its ticks are
+//! powers of ten, with 2 and 5 between them when they fit, each labelled from its
+//! integer significand and exponent; a tick and a value written as the same power of ten
+//! share one position, the integer exponent (specs/chart.md#log-axes).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::decimal::{self, Dec, DECADE};
 use super::spec::NumberFormat;
-use crate::math::{abs, ceil, clamp, floor};
+use crate::math::{abs, ceil, clamp, floor, round};
 use crate::model::gantt::{calendar, TickInterval, TimeUnit};
 
 /// Exact powers of ten up to 10^22, the largest exactly representable in `f64`.
@@ -64,6 +70,24 @@ pub struct Step {
 impl Step {
     pub fn value(self) -> f64 {
         scaled(self.mantissa, self.exponent)
+    }
+
+    /// The next step up the 1-2-5 progression.
+    fn up(self) -> Step {
+        match self.mantissa {
+            1 => Step {
+                mantissa: 2,
+                ..self
+            },
+            2 => Step {
+                mantissa: 5,
+                ..self
+            },
+            _ => Step {
+                mantissa: 1,
+                exponent: self.exponent + 1,
+            },
+        }
     }
 
     /// `v / step`, computed as `v × 10^-e / m` so exact decimals stay exact.
@@ -189,13 +213,22 @@ fn push_grouped(out: &mut String, digits: &str, group: bool) {
 /// thousands separators, prefix and suffix. `decimals` pads, or rounds half away from
 /// zero.
 pub fn tick_label(t: Tick, step: Step, format: &NumberFormat) -> String {
-    let natural = (-step.exponent).max(0) as u32;
+    decimal_label(
+        i128::from(t.k) * i128::from(step.mantissa),
+        step.exponent,
+        format,
+    )
+}
+
+/// The label of `units × 10^exponent` under `format`, with `-exponent` fractional digits
+/// unless `format` sets `decimals`.
+fn decimal_label(units: i128, exponent: i32, format: &NumberFormat) -> String {
+    let natural = (-exponent).max(0) as u32;
     let decimals = format.decimals.map_or(natural, u32::from);
     // Decimal digits keep the exact integer coefficient even when the expanded
     // value has more than 128 bits or hundreds of fractional places.
-    let units = i128::from(t.k) * i128::from(step.mantissa);
     let mut digits = alloc::format!("{}", units.unsigned_abs());
-    let shift = step.exponent + decimals as i32;
+    let shift = exponent + decimals as i32;
     if shift >= 0 && units != 0 {
         for _ in 0..shift {
             digits.push('0');
@@ -244,6 +277,131 @@ pub fn tick_label(t: Tick, step: Step, format: &NumberFormat) -> String {
     }
     out.push_str(&format.suffix);
     out
+}
+
+/// Where a value sits on a log axis, in decades: `log10` of its text as written, a JSON
+/// number lexeme or a decimal string. A power of ten gives its exponent exactly. `None`
+/// for zero, a negative value, or other text.
+pub fn log_coord(text: &str) -> Option<f64> {
+    Dec::parse(text)?.value.log10_q64().map(decades)
+}
+
+/// A position in units of 2^-64 decade as decades, correctly rounded: an exact power of
+/// ten stays an integer.
+fn decades(q: i128) -> f64 {
+    q as f64 / DECADE as f64
+}
+
+/// The decade stride of a log axis: the smallest of 1, 2, 5, 10, 20, 50, … decades that
+/// spans at least `per_tick` px at `px_per_decade`.
+pub fn decade_stride(px_per_decade: f64, per_tick: f64) -> Step {
+    let mut s = Step {
+        mantissa: 1,
+        exponent: 0,
+    };
+    // 10^4 decades exceeds every binary64 span.
+    while s.value() * px_per_decade < per_tick && s.exponent < 4 {
+        s = s.up();
+    }
+    s
+}
+
+/// The computed domain of a log axis whose values span `lo..=hi` decades: whole decades
+/// at multiples of the decade stride for the axis `length`, so both ends are ticks. A
+/// single power of ten widens one decade each way. Moving the ends out to a multiple of
+/// the stride lengthens the domain, so the stride steps up until one stride still spans
+/// `per_tick` px of the widened domain. Returns the ends and the stride.
+pub fn log_domain(lo: f64, hi: f64, length: f64, per_tick: f64) -> (f64, f64, Step) {
+    let (mut a, mut b) = (floor(lo), ceil(hi));
+    if a == b {
+        a -= 1.0;
+        b += 1.0;
+    }
+    let mut stride = decade_stride(length / (b - a), per_tick);
+    loop {
+        let s = stride.value();
+        let (d0, d1) = (floor(a / s) * s, ceil(b / s) * s);
+        if s * length / (d1 - d0) >= per_tick || stride.exponent >= 4 {
+            return (d0, d1, stride);
+        }
+        stride = stride.up();
+    }
+}
+
+/// Ticks of a log axis over `d0..=d1` decades, at most `max`: each power of ten at a
+/// multiple of `stride`, and with a stride of one decade also 2 and 5 times each power
+/// when `log10(2)` of a decade, their narrowest gap, spans at least `per_tick` px. Fewer
+/// than two such ticks inside an authored domain give way to linear ticks over its values
+/// `values`. Each tick is its position in decades and its label.
+pub fn log_ticks(
+    (d0, d1): (f64, f64),
+    stride: Step,
+    (length, per_tick): (f64, f64),
+    values: Option<(f64, f64)>,
+    format: &NumberFormat,
+    max: usize,
+) -> Vec<(f64, String)> {
+    let px_per_decade = length / (d1 - d0);
+    let s = stride.value();
+    let subdivide = s == 1.0 && px_per_decade * core::f64::consts::LOG10_2 >= per_tick;
+    let (mut k, step) = if subdivide {
+        (floor(d0), 1.0)
+    } else {
+        (ceil(d0 / s) * s, s)
+    };
+    let significands: &[i64] = if subdivide { &[1, 2, 5] } else { &[1] };
+    let mut out = Vec::new();
+    while k <= d1 && out.len() < max {
+        for &m in significands {
+            let Some(at) = decimal::log10_q64(m as u64, k as i64).map(decades) else {
+                continue;
+            };
+            if at >= d0 && at <= d1 && out.len() < max {
+                out.push((at, decimal_label(i128::from(m), k as i32, format)));
+            }
+        }
+        k += step;
+    }
+    match values {
+        Some((v0, v1)) if out.len() < 2 => {
+            let count = clamp(round(length / per_tick), 2.0, 10.0);
+            linear_log_ticks((v0, v1), px_per_decade, count, per_tick, format, max)
+        }
+        _ => out,
+    }
+}
+
+/// Linear ticks over the values `v0..=v1` of a short log axis, each placed at `log10` of
+/// its exact decimal. Equal steps in value narrow toward the top of a log axis, so the
+/// step starts at the linear step for `count` ticks and moves up the 1-2-5 progression
+/// until the top gap, the narrowest, spans at least `per_tick` px.
+fn linear_log_ticks(
+    (v0, v1): (f64, f64),
+    px_per_decade: f64,
+    count: f64,
+    per_tick: f64,
+    format: &NumberFormat,
+    max: usize,
+) -> Vec<(f64, String)> {
+    let mut step = domain_step(v0, v1, count);
+    loop {
+        let out: Vec<(f64, String)> = ticks(v0, v1, step, max)
+            .into_iter()
+            .filter_map(|t| {
+                let units = u64::try_from(i128::from(t.k) * i128::from(step.mantissa)).ok()?;
+                let at = decimal::log10_q64(units, i64::from(step.exponent)).map(decades)?;
+                Some((at, tick_label(t, step, format)))
+            })
+            .collect();
+        let fits = match out.as_slice() {
+            [.., a, b] => (b.0 - a.0) * px_per_decade >= per_tick,
+            _ => true,
+        };
+        if fits || step.exponent >= 308 {
+            return out;
+        }
+        step = step.up();
+    }
 }
 
 /// A time tick and its label.
@@ -504,5 +662,155 @@ mod tests {
             ),
             "0.000000"
         );
+    }
+
+    #[test]
+    fn log_coordinates_come_from_the_written_decimal() {
+        extern crate std;
+        for (text, decades) in [("1", 0.0), ("1e9", 9.0), ("0.001", -3.0), ("1000.0", 3.0)] {
+            assert_eq!(log_coord(text), Some(decades), "{text}");
+        }
+        assert_eq!(log_coord("2"), Some(core::f64::consts::LOG10_2));
+        assert_eq!(log_coord("2"), log_coord("2.000"));
+        // Against the platform logarithm, which is itself within about 1 ulp.
+        for (text, value) in [("5", 5.0f64), ("0.0020", 0.002), ("6538.76", 6538.76)] {
+            let got = log_coord(text).unwrap();
+            let want = value.log10();
+            assert!((got - want).abs() <= 1e-15, "{text}: {got} vs {want}");
+        }
+        for text in ["0", "-1", "n/a"] {
+            assert_eq!(log_coord(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn decade_strides_follow_one_two_five() {
+        for (px, stride) in [
+            (100.0, (1, 0)),
+            (56.0, (1, 0)),
+            (30.0, (2, 0)),
+            (12.0, (5, 0)),
+            (5.0, (2, 1)),
+            (0.001, (1, 4)),
+        ] {
+            let s = decade_stride(px, 56.0);
+            assert_eq!((s.mantissa, s.exponent), stride, "{px}");
+        }
+    }
+
+    #[test]
+    fn computed_log_domains_take_whole_decades_at_the_stride() {
+        // 3 to 400 over 300 px: three decades at 100 px each.
+        let (d0, d1, s) = log_domain(
+            log_coord("3").unwrap(),
+            log_coord("400").unwrap(),
+            300.0,
+            56.0,
+        );
+        assert_eq!((d0, d1, s.value()), (0.0, 3.0, 1.0));
+        // One power of ten widens a decade each way; any other single value fills its decade.
+        let (d0, d1, _) = log_domain(2.0, 2.0, 300.0, 56.0);
+        assert_eq!((d0, d1), (1.0, 3.0));
+        let thirty = log_coord("30").unwrap();
+        let (d0, d1, _) = log_domain(thirty, thirty, 300.0, 56.0);
+        assert_eq!((d0, d1), (1.0, 2.0));
+        // Thirteen decades over 180 px need a stride of five; the ends move out to it.
+        let (d0, d1, s) = log_domain(-2.7, 9.4, 180.0, 56.0);
+        assert_eq!((d0, d1, s.value()), (-5.0, 10.0, 5.0));
+        // 1 to 1,000 over 84 px: a stride of 2 fits three decades, but widened to four it
+        // leaves 42 px a stride, so the stride steps up to 5.
+        let (d0, d1, s) = log_domain(0.0, 3.0, 84.0, 56.0);
+        assert_eq!((d0, d1, s.value()), (0.0, 5.0, 5.0));
+        // Every widened domain keeps a stride's share of the axis at `per_tick` or more.
+        for length in (40..=2000).step_by(7) {
+            for (lo, hi) in [
+                (0.0, 3.0),
+                (-2.7, 9.4),
+                (0.3, 0.4),
+                (-300.5, 300.2),
+                (1.0, 23.0),
+            ] {
+                let (d0, d1, s) = log_domain(lo, hi, f64::from(length), 56.0);
+                assert!(
+                    d0 <= floor(lo) && d1 >= ceil(hi),
+                    "{lo}..{hi} over {length}"
+                );
+                assert!(
+                    s.value() * f64::from(length) / (d1 - d0) >= 56.0 || s.exponent == 4,
+                    "{lo}..{hi} over {length}: {d0}..{d1} by {}",
+                    s.value()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn log_ticks_are_powers_and_fitting_subdivisions() {
+        let f = fmt();
+        let labels = |t: Vec<(f64, String)>| t.into_iter().map(|t| t.1).collect::<Vec<_>>();
+        let one = Step {
+            mantissa: 1,
+            exponent: 0,
+        };
+        // Two decades over 600 px leave 90 px between 1 and 2: subdivisions fit a y axis.
+        let t = log_ticks((-3.0, -1.0), one, (600.0, 56.0), None, &f, 64);
+        assert_eq!(
+            labels(t),
+            ["0.001", "0.002", "0.005", "0.01", "0.02", "0.05", "0.1"]
+        );
+        // Over 300 px they leave 45 px, short of the 90 px an x tick needs.
+        let t = log_ticks((-3.0, -1.0), one, (300.0, 90.0), None, &f, 64);
+        assert_eq!(labels(t), ["0.001", "0.01", "0.1"]);
+        let two = Step {
+            mantissa: 2,
+            exponent: 0,
+        };
+        let t = log_ticks((-4.0, 10.0), two, (300.0, 56.0), None, &f, 64);
+        assert_eq!(t.first().map(|t| t.0), Some(-4.0));
+        assert_eq!(t.last().map(|t| t.1.as_str()), Some("10,000,000,000"));
+        assert_eq!(t.len(), 8);
+        // A short authored domain with no 1, 2 or 5 inside takes linear ticks, with a step
+        // whose top gap, 40 to 45, spans 174 px; a step of 2 would leave 69 px from 42 to 44.
+        let (a, b) = (log_coord("30").unwrap(), log_coord("45").unwrap());
+        let t = log_ticks((a, b), one, (600.0, 90.0), Some((30.0, 45.0)), &f, 64);
+        assert_eq!(labels(t.clone()), ["30", "35", "40", "45"]);
+        assert_eq!(t[0].0, a);
+        assert!(t.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    /// Neighbouring ticks of a log axis are never closer than `per_tick`: powers of ten,
+    /// subdivisions and the linear ticks of a short authored domain alike.
+    #[test]
+    fn log_ticks_keep_per_tick_apart() {
+        let f = fmt();
+        for (lo, hi) in [
+            ("30", "45"),
+            ("5", "50"),
+            ("100", "900"),
+            ("2", "9"),
+            ("1000", "1300"),
+            ("0.001", "1000000000"),
+            ("1", "100"),
+            ("0.37", "0.41"),
+        ] {
+            let (d0, d1) = (log_coord(lo).unwrap(), log_coord(hi).unwrap());
+            let values = (lo.parse().unwrap(), hi.parse().unwrap());
+            for length in (60..=1200).step_by(13) {
+                for per_tick in [56.0, 90.0] {
+                    let length = f64::from(length);
+                    let stride = decade_stride(length / (d1 - d0), per_tick);
+                    let t = log_ticks((d0, d1), stride, (length, per_tick), Some(values), &f, 64);
+                    for w in t.windows(2) {
+                        let gap = (w[1].0 - w[0].0) / (d1 - d0) * length;
+                        assert!(
+                            gap >= per_tick - 1e-9,
+                            "{lo}..{hi} over {length}: {} to {} is {gap} px",
+                            w[0].1,
+                            w[1].1
+                        );
+                    }
+                }
+            }
+        }
     }
 }

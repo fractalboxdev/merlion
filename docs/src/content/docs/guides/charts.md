@@ -149,6 +149,36 @@ Daily open, high, low and close, one candle per row:
 - Hover a candle, or read the outline, for `2026-03-02 | open 100.00 | high 100.38 | low 98.37 | close 99.35`: all four values as written.
 - A high below the open or close, or a low above them, fails with `E022` naming the cell.
 
+## A log axis
+
+When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
+
+```json
+{
+  "chart": 1,
+  "title": "Both engines gained about a decade of throughput every two years",
+  "x": { "type": "time", "format": "%Y" },
+  "y": { "type": "log", "label": "Records per second" },
+  "data": [
+    { "year": "2010", "engine": "Batch", "rate": "120" },
+    { "year": "2018", "engine": "Batch", "rate": "520000" },
+    { "year": "2026", "engine": "Batch", "rate": "2600000000" },
+    { "year": "2010", "engine": "Streaming", "rate": "3.5" },
+    { "year": "2018", "engine": "Streaming", "rate": "27000" },
+    { "year": "2026", "engine": "Streaming", "rate": "160000000" }
+  ],
+  "marks": [
+    { "type": "line", "x": "year", "y": "rate", "series": "engine", "label": "engine" },
+    { "type": "rule", "y": { "value": "1000000" }, "text": "Target", "dash": true }
+  ]
+}
+```
+
+- Ticks sit at powers of ten, with 2 and 5 between them when there is room. Labels go through `format`, so `0.002` prints as written and `1000000` as `1,000,000`.
+- Without `domain`, the axis spans whole decades around the values; a short chart labels every second or fifth decade.
+- A value written as a power of ten, such as `"1000000"` or the JSON number `1e6`, sits exactly on its grid line.
+- Every value, and each end of `domain`, must be above zero. A `bar`, a stacked `area` and an `area` without `y2` draw from zero, which a log axis does not have; an `area` with `y2` draws the band between two values.
+
 ## Values that fail loudly
 
 A chart that draws a wrong number is worse than one that does not draw. These fail with an error naming the JSON path:
@@ -161,6 +191,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - A stack that reaches past an authored `domain` (`E022`): the message names the stack and the sum it reaches.
 - `stack` without `series`, or on an area with `y2` (`E021`).
 - A candle whose high is below its open or close, or whose low is above them (`E022`).
+- Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 
@@ -182,7 +213,7 @@ Every item carries a `<title>` tooltip, but a tooltip shows one point at a time.
 - **Crosshair.** Point at the plot and a guide snaps to the nearest month. The readout lists every series at that month, with each value exactly as the spec wrote it: `118.0`, not `118`. On a chart with a band `y` axis, such as the dumbbell above, the guide is horizontal and snaps to a team. With the chart focused, arrow keys move it point by point, and a screen reader announces each readout.
 - **Linked charts.** The two charts share `link="costs"`, so pointing at March on the costs chart moves the headcount chart's crosshair to March too.
 - **Legend.** Click a legend entry, or press `1` to `8`, to hide that series with its labels. Axes and stacks keep their place, so a hidden stack segment leaves a gap. **Show all** brings every series back.
-- **Brush.** Drag across a `time` or `linear` x axis and the host receives a `merlion-brush` event with the range in data units. The viewer does not redraw the chart. Your page re-renders it with that range as the domain:
+- **Brush.** Drag across a `time`, `linear` or `log` x axis and the host receives a `merlion-brush` event with the range in data units. The viewer does not redraw the chart. Your page re-renders it with that range as the domain:
 
 ```js
 host.addEventListener("merlion-brush", (e) => {
@@ -197,4 +228,4 @@ host.addEventListener("merlion-brush", (e) => {
 });
 ```
 
-`from` and `to` are numbers on a `linear` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. An authored domain must hold every value the chart draws, so the handler keeps only the rows inside the range; a `rule` or `span` at a constant position outside it still fails, and the handler then keeps the chart as drawn. It replaces only the `<svg>`, so the host keeps its controls and state. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
+`from` and `to` are numbers on a `linear` or `log` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. On a `log` axis the range follows the axis: a drag across its middle third spans the middle third of its decades. An authored domain must hold every value the chart draws, so the handler keeps only the rows inside the range; a `rule` or `span` at a constant position outside it still fails, and the handler then keeps the chart as drawn. It replaces only the `<svg>`, so the host keeps its controls and state. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
