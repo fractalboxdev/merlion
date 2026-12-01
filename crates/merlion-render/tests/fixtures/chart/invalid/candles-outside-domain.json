@@ -1,0 +1,40 @@
+{
+  "chart": 1,
+  "title": "A wick stays inside the domain",
+  "x": {
+    "type": "time"
+  },
+  "y": {
+    "type": "linear",
+    "domain": [
+      "45",
+      "52"
+    ]
+  },
+  "data": [
+    {
+      "day": "2026-03-02",
+      "open": "50.00",
+      "high": "52.00",
+      "low": "49.00",
+      "close": "51.00"
+    },
+    {
+      "day": "2026-03-03",
+      "open": "51.00",
+      "high": "53.00",
+      "low": "50.00",
+      "close": "52.50"
+    }
+  ],
+  "marks": [
+    {
+      "type": "candlestick",
+      "x": "day",
+      "open": "open",
+      "high": "high",
+      "low": "low",
+      "close": "close"
+    }
+  ]
+}

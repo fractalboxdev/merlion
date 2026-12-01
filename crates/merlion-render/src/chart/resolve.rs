@@ -6,6 +6,7 @@
 //! keeps the exact text it came from, which the SVG carries in `data-merlion-*`
 //! attributes and the outline prints, so a reader can check a mark against its source.
 
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -61,6 +62,20 @@ pub struct Item {
     pub label: Option<String>,
     /// Where the item sits in its stack, for an item of a stacked mark.
     pub segment: Option<Segment>,
+    /// A candlestick's values, for an item of a candlestick mark.
+    pub ohlc: Option<Box<Ohlc>>,
+}
+
+/// One candle (specs/chart.md#candlesticks): `low` at or below `open` and `close`, and
+/// `high` at or above them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ohlc {
+    pub open: Val,
+    pub high: Val,
+    pub low: Val,
+    pub close: Val,
+    /// `close` is at or above `open`, compared exactly as written.
+    pub rising: bool,
 }
 
 /// A stacked item's extent along the value axis (specs/chart.md#stacking): the correctly
@@ -317,7 +332,23 @@ enum Ch {
     Y,
     X2,
     Y2,
+    Open,
+    High,
+    Low,
+    Close,
 }
+
+/// Every position channel, in the order fields are first used.
+const CHANNELS: [Ch; 8] = [
+    Ch::X,
+    Ch::Y,
+    Ch::X2,
+    Ch::Y2,
+    Ch::Open,
+    Ch::High,
+    Ch::Low,
+    Ch::Close,
+];
 
 impl Ch {
     fn name(self) -> &'static str {
@@ -326,6 +357,10 @@ impl Ch {
             Ch::Y => "y",
             Ch::X2 => "x2",
             Ch::Y2 => "y2",
+            Ch::Open => "open",
+            Ch::High => "high",
+            Ch::Low => "low",
+            Ch::Close => "close",
         }
     }
 }
@@ -336,6 +371,10 @@ fn channel(mark: &Mark, ch: Ch) -> Option<&Channel> {
         Ch::Y => mark.y.as_ref(),
         Ch::X2 => mark.x2.as_ref(),
         Ch::Y2 => mark.y2.as_ref(),
+        Ch::Open => mark.open.as_ref(),
+        Ch::High => mark.high.as_ref(),
+        Ch::Low => mark.low.as_ref(),
+        Ch::Close => mark.close.as_ref(),
     }
 }
 
@@ -397,6 +436,14 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 return fail(cx, "a rule or span sits on a linear or time axis");
             }
         }
+        Candlestick => {
+            if xs == ScaleType::Linear || ys != ScaleType::Linear {
+                return fail(
+                    cx,
+                    "a candlestick mark needs a band or time x axis and a linear y axis",
+                );
+            }
+        }
     }
     if m.series.is_some() && m.tone != Tone::Series {
         return fail(
@@ -408,14 +455,14 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
 }
 
 fn row_based(mark: &Mark) -> bool {
-    [Ch::X, Ch::Y, Ch::X2, Ch::Y2]
+    CHANNELS
         .iter()
         .any(|&c| matches!(channel(mark, c), Some(Channel::Field(_))))
 }
 
 fn complete_row(mark: &Mark, row: &Row) -> bool {
     let present = |field: &str| row.get(field).is_some_and(|(c, ..)| cell_text(c).is_some());
-    [Ch::X, Ch::Y, Ch::X2, Ch::Y2]
+    CHANNELS
         .iter()
         .all(|&ch| !matches!(channel(mark, ch), Some(Channel::Field(f)) if !present(f)))
         && !matches!(&mark.series, Some(Channel::Field(f)) if !present(f))
@@ -430,8 +477,10 @@ fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
             .and_then(|(c, ..)| cell_text(c).map(|(t, _)| t.len()))
             .unwrap_or(0),
     };
-    let positions_and_series = [&mark.x, &mark.y, &mark.x2, &mark.y2, &mark.series]
+    let positions_and_series = CHANNELS
         .into_iter()
+        .map(|ch| channel(mark, ch))
+        .chain([mark.series.as_ref()])
         .flatten()
         .map(channel_bytes)
         .fold(0usize, |sum, bytes| {
@@ -536,7 +585,7 @@ fn resolve_values(
     let mut fields: Vec<String> = Vec::new();
     for (i, m) in spec.marks.iter().enumerate() {
         let mut names: Vec<(&str, &str)> = Vec::new();
-        for ch in [Ch::X, Ch::Y, Ch::X2, Ch::Y2] {
+        for ch in CHANNELS {
             if let Some(Channel::Field(f)) = channel(m, ch) {
                 names.push((ch.name(), f));
             }
@@ -569,7 +618,7 @@ fn resolve_values(
     // The outline reads like a table: category columns first, then values.
     let on_band = |f: &str| {
         spec.marks.iter().any(|m| {
-            [Ch::X, Ch::Y, Ch::X2, Ch::Y2].iter().any(|&ch| {
+            CHANNELS.iter().any(|&ch| {
                 let axis = if matches!(ch, Ch::X | Ch::X2) {
                     &spec.x
                 } else {
@@ -665,7 +714,7 @@ fn resolve_values(
         };
         let row_based = row_based(m);
         let count = if row_based { spec.data.len() } else { 1 };
-        let mut constants: [Option<Option<Val>>; 4] = core::array::from_fn(|_| None);
+        let mut constants: [Option<Option<Val>>; CHANNELS.len()] = core::array::from_fn(|_| None);
         let mut items = Vec::new();
         let mut skipped = 0usize;
         for ri in 0..count {
@@ -683,9 +732,11 @@ fn resolve_values(
                 series: None,
                 label: None,
                 segment: None,
+                ohlc: None,
             };
+            let mut candle: [Option<Val>; 4] = core::array::from_fn(|_| None);
             let mut missing = false;
-            for (ci, ch) in [Ch::X, Ch::Y, Ch::X2, Ch::Y2].into_iter().enumerate() {
+            for (ci, ch) in CHANNELS.into_iter().enumerate() {
                 let Some(c) = channel(m, ch) else { continue };
                 let axis = axis_of(ch);
                 let v = match (c, r) {
@@ -730,11 +781,18 @@ fn resolve_values(
                     Ch::Y => item.y = Some(v),
                     Ch::X2 => item.x2 = Some(v),
                     Ch::Y2 => item.y2 = Some(v),
+                    Ch::Open => candle[0] = Some(v),
+                    Ch::High => candle[1] = Some(v),
+                    Ch::Low => candle[2] = Some(v),
+                    Ch::Close => candle[3] = Some(v),
                 }
             }
             if missing {
                 skipped += 1;
                 continue;
+            }
+            if let [Some(open), Some(high), Some(low), Some(close)] = candle {
+                item.ohlc = ohlc(&mut cx, m, mi, r, [open, high, low, close]);
             }
             if let (Some(f), Some((_, row))) = (&m.label, r) {
                 item.label = row
@@ -925,7 +983,17 @@ fn resolve_values(
                 } else {
                     [&it.y, &it.y2]
                 };
-                for v in vals.into_iter().flatten() {
+                // A candle's low and high bound its open and close.
+                let candle = it
+                    .ohlc
+                    .as_deref()
+                    .filter(|_| !on_x)
+                    .map(|c| [&c.low, &c.high]);
+                for v in vals
+                    .into_iter()
+                    .flatten()
+                    .chain(candle.into_iter().flatten())
+                {
                     let n = v.pos.num();
                     if n < d0 || n > d1 {
                         let (s, e) = match it.row.and_then(|r| spec.data.get(r)) {
@@ -1205,6 +1273,82 @@ fn stack(
             });
         }
     }
+}
+
+/// Checks one candle's order (specs/chart.md#candlesticks): its high at or above its open
+/// and close, its low at or below them, each compared exactly as written. `None` after an
+/// error naming the value out of order.
+fn ohlc(
+    cx: &mut Ctx,
+    m: &Mark,
+    mi: usize,
+    r: Option<(usize, &Row)>,
+    [open, high, low, close]: [Val; 4],
+) -> Option<Box<Ohlc>> {
+    use super::decimal::Dec;
+    use core::cmp::Ordering;
+    let exact = |v: &Val| Dec::parse(&v.raw).map(|w| w.value);
+    let [o, h, l, c] = [&open, &high, &low, &close].map(exact);
+    let order = |a: &Option<Dec>, b: &Option<Dec>, va: &Val, vb: &Val| match (a, b) {
+        (Some(a), Some(b)) => a.compare(b),
+        _ => va
+            .pos
+            .num()
+            .partial_cmp(&vb.pos.num())
+            .unwrap_or(Ordering::Equal),
+    };
+    let rising = order(&c, &o, &close, &open) != Ordering::Less;
+    let (upper, lower) = if rising {
+        ((Ch::Close, &c, &close), (Ch::Open, &o, &open))
+    } else {
+        ((Ch::Open, &o, &open), (Ch::Close, &c, &close))
+    };
+    let mut ok = true;
+    for (ch, d, v, bound, wrong, side) in [
+        (Ch::High, &h, &high, upper, Ordering::Less, "below"),
+        (Ch::Low, &l, &low, lower, Ordering::Greater, "above"),
+    ] {
+        if order(d, bound.1, v, bound.2) != wrong {
+            continue;
+        }
+        ok = false;
+        // The JSON path and span of the value out of order.
+        let (path, s, e) = match (channel(m, ch), r) {
+            (Some(Channel::Field(f)), Some((ri, row))) => {
+                let (s, e) = row.get(f).map_or((row.start, row.end), |(_, s, e)| (s, e));
+                (super::spec::child(&alloc::format!("/data/{}", ri), f), s, e)
+            }
+            (Some(Channel::Const(lit)), _) => (
+                alloc::format!("/marks/{}/{}/value", mi, ch.name()),
+                lit.start,
+                lit.end,
+            ),
+            _ => (alloc::format!("/marks/{}", mi), m.start, m.end),
+        };
+        cx.error(
+            E_VALUE,
+            s,
+            e,
+            alloc::format!(
+                "`{}`: {} {} is {} {} {}; a candle's high must be at or above its open and close, and its low at or below them",
+                path,
+                ch.name(),
+                crate::diag::excerpt(&v.raw),
+                side,
+                bound.0.name(),
+                crate::diag::excerpt(&bound.2.raw)
+            ),
+        );
+    }
+    ok.then(|| {
+        Box::new(Ohlc {
+            open,
+            high,
+            low,
+            close,
+            rising,
+        })
+    })
 }
 
 /// A sum for a diagnostic: exact when short, else its binary64 value.

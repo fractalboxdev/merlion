@@ -1,0 +1,29 @@
+{
+  "chart": 1,
+  "title": "Candles need a band or time x axis",
+  "x": {
+    "type": "linear"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "data": [
+    {
+      "day": "1",
+      "open": "50.00",
+      "high": "52.00",
+      "low": "49.00",
+      "close": "51.00"
+    }
+  ],
+  "marks": [
+    {
+      "type": "candlestick",
+      "x": "day",
+      "open": "open",
+      "high": "high",
+      "low": "low",
+      "close": "close"
+    }
+  ]
+}

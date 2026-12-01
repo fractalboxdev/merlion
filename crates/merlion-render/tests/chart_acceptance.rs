@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 9] = [
+const FIXTURES: [(&str, &str); 11] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -26,6 +26,14 @@ const FIXTURES: [(&str, &str); 9] = [
     (
         "stacked-signs",
         include_str!("fixtures/chart/stacked-signs.json"),
+    ),
+    (
+        "candles-time",
+        include_str!("fixtures/chart/candles-time.json"),
+    ),
+    (
+        "candles-band",
+        include_str!("fixtures/chart/candles-band.json"),
     ),
 ];
 
@@ -450,6 +458,12 @@ fn fuel_charges_each_drawn_item_and_mark_once() {
             r#"[{"a":"x","v":1,"s":"p"},{"a":"x","v":2,"s":"q"},{"a":"y","v":null,"s":"p"}]"#,
             r#"[{"type":"bar","x":"a","y":"v","series":"s","stack":true,"total":true}]"#,
             5,
+        ),
+        // A candle is one item, whatever its four values.
+        (
+            r#"[{"a":"x","v":1},{"a":"y","v":2},{"a":"z","v":null}]"#,
+            r#"[{"type":"candlestick","x":"a","open":"v","high":"v","low":"v","close":"v"}]"#,
+            3,
         ),
     ] {
         let src = format!(
@@ -1284,4 +1298,515 @@ fn item_labels_name_their_series() {
     assert!(labels
         .map(|l| &l[..l.find('>').unwrap()])
         .all(|h| !h.contains("data-merlion-series")));
+}
+
+/// A candlestick's resolved values and geometry.
+fn candles(
+    src: &str,
+) -> (
+    merlion_render::chart::resolve::Resolved,
+    merlion_render::chart::layout::ChartGeometry,
+) {
+    use merlion_render::chart::{layout, resolve, spec};
+    let mut diagnostics = merlion_render::Diagnostics::new(true);
+    let spec = spec::read(src, 64, &mut diagnostics).expect("spec");
+    let mut fuel = merlion_render::fuel::Fuel::new(u64::MAX);
+    let resolved = resolve::resolve(src, &spec, &mut diagnostics, &mut fuel)
+        .unwrap()
+        .expect("resolved");
+    let geometry = layout::layout(&spec, &resolved, &strict(), &mut diagnostics).unwrap();
+    (resolved, geometry)
+}
+
+/// The pixel position of a value on the linear `y` axis, from two of its ticks.
+fn y_at(geometry: &merlion_render::chart::layout::ChartGeometry, v: f64) -> f64 {
+    let ticks = &geometry.y_ticks;
+    let (a, b) = (&ticks[0], &ticks[ticks.len() - 1]);
+    let (va, vb): (f64, f64) = (a.value.parse().unwrap(), b.value.parse().unwrap());
+    a.pos + (v - va) * (b.pos - a.pos) / (vb - va)
+}
+
+/// The wick runs from low to high and the body from open to close on the `y` scale; the
+/// body takes 60% of the spacing between candles, from 1 to 12 px.
+#[test]
+fn candle_geometry_follows_the_y_scale_and_the_spacing() {
+    use merlion_render::chart::layout::Shape;
+    for name in ["candles-time", "candles-band"] {
+        let (resolved, geometry) = candles(fixture(name));
+        let mark = geometry
+            .marks
+            .iter()
+            .find(|m| m.kind == merlion_render::chart::spec::MarkType::Candlestick)
+            .unwrap();
+        let items = &resolved.marks[mark.index].items;
+        assert_eq!(items.len(), mark.items.len(), "{name}");
+        for (it, g) in items.iter().zip(&mark.items) {
+            let c = it.ohlc.as_deref().unwrap();
+            let v = |v: &merlion_render::chart::resolve::Val| v.raw.parse::<f64>().unwrap();
+            let Shape::Candle {
+                x,
+                high,
+                low,
+                body,
+                rising,
+            } = g.shape
+            else {
+                panic!("{name}: candle")
+            };
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+            assert!(near(high, y_at(&geometry, v(&c.high))), "{name}");
+            assert!(near(low, y_at(&geometry, v(&c.low))), "{name}");
+            assert!(near(body.x + body.w / 2.0, x), "{name}");
+            assert_eq!(rising, v(&c.close) >= v(&c.open), "{name}");
+            let (top, bottom) = (
+                y_at(&geometry, v(&c.open).max(v(&c.close))),
+                y_at(&geometry, v(&c.open).min(v(&c.close))),
+            );
+            if bottom - top < 1.0 {
+                // A doji draws a 1 px body line centred on its value.
+                assert!(near(body.h, 1.0) && near(body.y + 0.5, (top + bottom) / 2.0));
+            } else {
+                assert!(near(body.y, top) && near(body.y + body.h, bottom), "{name}");
+            }
+            assert!(high <= body.y && low >= body.y + body.h, "{name}");
+        }
+    }
+    // The body width: 60% of the category step or of the closest two instants, 1 to 12 px.
+    let body_width = |src: &str| {
+        let (_, geometry) = candles(src);
+        let widths: Vec<f64> = geometry.marks[0]
+            .items
+            .iter()
+            .map(|g| match g.shape {
+                Shape::Candle { body, .. } => body.w,
+                _ => panic!("candle"),
+            })
+            .collect();
+        assert!(widths.windows(2).all(|w| w[0] == w[1]));
+        (widths[0], geometry.plot.w)
+    };
+    let spec = |x: &str, rows: Vec<String>| {
+        format!(
+            r#"{{"chart":1,"title":"t","x":{x},"y":{{"type":"linear"}},"data":[{}],
+            "marks":[{{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}}]}}"#,
+            rows.join(",")
+        )
+    };
+    let row = |d: String| format!(r#"{{"d":"{d}","o":"2","h":"3","l":"1","c":"2.5"}}"#);
+    let band = spec(
+        r#"{"type":"band"}"#,
+        (0..40).map(|i| row(format!("c{i}"))).collect(),
+    );
+    let (w, plot_w) = body_width(&band);
+    assert!((w - 0.6 * plot_w / 40.0).abs() < 1e-9 && w < 12.0, "{w}");
+    // 100 days a day apart, with one two-day gap: the closest instants set the spacing, and
+    // the axis extends half a day beyond the first and last, so 101 days span the plot.
+    let days: Vec<String> = (1..=100)
+        .map(|i| {
+            let n: u32 = if i > 50 { i + 1 } else { i };
+            let (m, d) = if n <= 31 {
+                (1, n)
+            } else if n <= 59 {
+                (2, n - 31)
+            } else if n <= 90 {
+                (3, n - 59)
+            } else {
+                (4, n - 90)
+            };
+            row(format!("2026-{m:02}-{d:02}"))
+        })
+        .collect();
+    let (w, plot_w) = body_width(&spec(r#"{"type":"time"}"#, days));
+    assert!((w - 0.6 * plot_w / 101.0).abs() < 1e-9 && w < 12.0, "{w}");
+    let (w, _) = body_width(&spec(r#"{"type":"time"}"#, vec![row("2026-03-02".into())]));
+    assert_eq!(w, 12.0);
+    let wide = spec(
+        r#"{"type":"band"}"#,
+        (0..3).map(|i| row(format!("c{i}"))).collect(),
+    );
+    assert_eq!(body_width(&wide).0, 12.0);
+}
+
+/// One item, tooltip and outline line per row, each value as written; the direction is
+/// in the class, the body's fill and the values, never in colour alone.
+#[test]
+fn candles_carry_their_values_and_direction() {
+    let src = fixture("candles-band");
+    let out = render_chart(src, &strict());
+    assert_eq!(out.error, None, "{:?}", out.diagnostics);
+    // Week 5 has no close: the row is not drawn, and one I041 counts it.
+    let skipped: Vec<_> = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "I041")
+        .collect();
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].message.contains("1 of 6 rows"), "{skipped:?}");
+    let svg = out.svg.unwrap();
+    let rows = rows(src);
+    let items: Vec<_> = svg
+        .split("<g class=\"merlion-chart-item ")
+        .skip(1)
+        .map(|g| g.split("</g>").next().unwrap())
+        .collect();
+    assert_eq!(items.len(), 5);
+    for item in &items {
+        let row: usize = attr(item, "data-merlion-row").unwrap().parse().unwrap();
+        let [week, o, h, l, c] = ["week", "o", "h", "l", "c"].map(|f| cell(&rows[row], f));
+        assert_eq!(attr(item, "data-merlion-x"), Some(week.as_str()));
+        assert_eq!(attr(item, "data-merlion-open"), Some(o.as_str()));
+        assert_eq!(attr(item, "data-merlion-high"), Some(h.as_str()));
+        assert_eq!(attr(item, "data-merlion-low"), Some(l.as_str()));
+        assert_eq!(attr(item, "data-merlion-close"), Some(c.as_str()));
+        assert!(attr(item, "data-merlion-series").is_none());
+        assert_eq!(
+            title(item),
+            format!("{week} | open {o} | high {h} | low {l} | close {c}")
+        );
+        let rising = c.parse::<f64>().unwrap() >= o.parse::<f64>().unwrap();
+        let (class, colour, body) = if rising {
+            ("merlion-chart-up", "#1a7f37", "merlion-chart-hollow")
+        } else {
+            ("merlion-chart-down", "#cf222e", "merlion-chart-solid")
+        };
+        assert!(item.starts_with(class), "{item}");
+        assert_eq!(attr(item, "color"), Some(colour));
+        let rect = &item[item.find("<rect").unwrap()..];
+        assert_eq!(attr(rect, "class"), Some(body));
+        assert_eq!(attr(rect, "stroke"), Some(colour));
+        assert_eq!(
+            attr(rect, "fill"),
+            Some(if rising { "#ffffff" } else { colour })
+        );
+    }
+    // The doji closes at "48.250" on an open of "48.25": equal as written, so rising.
+    let doji = items
+        .iter()
+        .find(|i| attr(i, "data-merlion-close") == Some("48.250"))
+        .unwrap();
+    assert!(doji.starts_with("merlion-chart-up"));
+    for rule in [
+        ".merlion-chart-up{color:var(--merlion-ok, #1a7f37);}",
+        ".merlion-chart-down{color:var(--merlion-danger, #cf222e);}",
+        ".merlion-chart-hollow{fill:var(--merlion-bg, #ffffff);stroke:currentColor;}",
+    ] {
+        assert!(svg.contains(rule), "{rule}");
+    }
+    assert!(!render_chart(fixture("ranges"), &strict())
+        .svg
+        .unwrap()
+        .contains("merlion-chart-up"));
+    let outline = out.outline.unwrap();
+    for line in [
+        "week | o | h | l | c | change",
+        "Week 1 | open 48.0 | high 52.5 | low 46.25 | close 51.75 | +3.75",
+        "Week 3 | open 48.25 | high 50.0 | low 45.0 | close 48.250 | 0.00",
+        "Week 5 | open 54.5 | high 56.0 | low 50.75 | close - | -",
+    ] {
+        assert!(outline.lines().any(|l| l == line), "{line}\n{outline}");
+    }
+    // A label sits above its wick.
+    let (_, geometry) = candles(src);
+    for g in &geometry.marks[0].items {
+        let (merlion_render::chart::layout::Shape::Candle { high, .. }, Some(label)) =
+            (&g.shape, &g.label)
+        else {
+            panic!("labelled candle")
+        };
+        assert!(label.y + label.label.height / 2.0 < *high);
+    }
+    let time = render_chart(fixture("candles-time"), &strict());
+    assert!(time
+        .svg
+        .unwrap()
+        .contains(">candlestick chart, x axis time, y axis Index level (linear), 15 rows."));
+    assert!(time
+        .outline
+        .unwrap()
+        .contains("\n2026-03-10 | open 94.17 | high 94.85 | low 92.80 | close 94.17\n"));
+}
+
+/// High and low widen a computed `y` domain and must lie inside an authored one.
+#[test]
+fn candle_extremes_set_the_y_domain() {
+    let (resolved, geometry) = candles(fixture("candles-time"));
+    let candles = &resolved.marks[1].items;
+    let extreme = |f: fn(&merlion_render::chart::resolve::Ohlc) -> &str| {
+        candles
+            .iter()
+            .map(|it| f(it.ohlc.as_deref().unwrap()).parse::<f64>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let lowest = extreme(|c| &c.low.raw).into_iter().fold(f64::MAX, f64::min);
+    let highest = extreme(|c| &c.high.raw)
+        .into_iter()
+        .fold(f64::MIN, f64::max);
+    let ticks: Vec<f64> = geometry
+        .y_ticks
+        .iter()
+        .map(|t| t.value.parse().unwrap())
+        .collect();
+    // Open and close span 90.68 to 100.00; the wicks reach 89.78 and 100.38.
+    assert_eq!((lowest, highest), (89.78, 100.38));
+    assert_eq!((ticks[0], ticks[ticks.len() - 1]), (88.0, 102.0));
+    // An authored domain may end exactly on a high or a low.
+    let src = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear","domain":["1","4"]},
+        "data":[{"d":"a","o":"2","h":"4","l":"1","c":"3"}],
+        "marks":[{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}]}"#;
+    assert_eq!(render_chart(src, &strict()).error, None);
+    for (bound, value) in [(r#"["1.5","4"]"#, "1"), (r#"["1","3.5"]"#, "4")] {
+        let src = src.replace(r#"["1","4"]"#, bound);
+        let errors: Vec<_> = check_chart(&src, false)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(
+            errors[0].message,
+            format!("`/marks/0`: {value} lies outside `/y/domain`")
+        );
+    }
+}
+
+/// The order check compares values exactly as written, so two values that round to the
+/// same binary64 number still order.
+#[test]
+fn candle_order_is_exact() {
+    let src = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear"},
+        "data":[{"d":"a","o":"1","h":"1","l":"0","c":"1.00000000000000001"}],
+        "marks":[{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}]}"#;
+    assert_eq!(1.0_f64, "1.00000000000000001".parse::<f64>().unwrap());
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0]
+        .message
+        .starts_with("`/data/0/h`: high 1 is below close 1.00000000000000001;"));
+    // Constants name their member.
+    let constant = src.replace(r#""high":"h""#, r#""high":{"value":"0.5"}"#);
+    let errors: Vec<_> = check_chart(&constant, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.iter().any(|d| d
+        .message
+        .starts_with("`/marks/0/high/value`: high 0.5 is below close")));
+}
+
+/// A candlestick's five values count twice toward the drawn text limit.
+#[test]
+fn candle_values_count_toward_the_text_limit() {
+    let open = format!("1.{}", "0".repeat(4_094));
+    let rows = vec![r#"{"d":"a","h":"2","l":"0","c":"1"}"#; 1_024].join(",");
+    let src = format!(
+        r#"{{"chart":1,"title":"t","x":{{"type":"band"}},"y":{{"type":"linear"}},"data":[{rows}],
+        "marks":[{{"type":"candlestick","x":"d","open":{{"value":"{open}"}},"high":"h","low":"l","close":"c"}}]}}"#
+    );
+    let out = render_chart(&src, &strict());
+    assert!(matches!(
+        out.error,
+        Some(merlion_render::RenderError::TooLarge { what: "chart text" })
+    ));
+    let fewer = src.replacen(r#"{"d":"a","h":"2","l":"0","c":"1"},"#, "", 100);
+    assert_eq!(render_chart(&fewer, &strict()).error, None);
+}
+
+/// Each invalid candlestick fixture fails with its code and JSON path, and draws nothing.
+#[test]
+fn candlestick_errors_name_their_json_path() {
+    for (src, code, path) in [
+        (
+            include_str!("fixtures/chart/invalid/candles-high-below.json"),
+            "E022",
+            "`/data/1/high`: high 51.50 is below close 51.75; a candle's high must be at or above its open and close",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/candles-low-above.json"),
+            "E022",
+            "`/data/1/low`: low 51.25 is above open 51.00;",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/candles-outside-domain.json"),
+            "E022",
+            "`/marks/0`: 53.00 lies outside `/y/domain`",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/candles-linear-x.json"),
+            "E021",
+            "`/marks/0`: a candlestick mark needs a band or time x axis and a linear y axis",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/candles-series.json"),
+            "E021",
+            "`/marks/0/series`: does not apply to a candlestick mark",
+        ),
+    ] {
+        let diagnostics = check_chart(src, false);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{path}: {errors:?}");
+        assert_eq!(errors[0].code, code, "{path}");
+        assert!(errors[0].message.starts_with(path), "{}", errors[0].message);
+        assert!(errors[0].span.line > 1, "{path}");
+        assert!(render_chart(src, &strict()).svg.is_none(), "{path}");
+    }
+    for (mark, message) in [
+        (
+            r#"{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c","tone":"accent"}"#,
+            "`/marks/0/tone`: does not apply to a candlestick mark",
+        ),
+        (
+            r#"{"type":"candlestick","x":"d","open":"o","high":"h","close":"c"}"#,
+            "`/marks/0`: a candlestick mark needs `low`",
+        ),
+        (
+            r#"{"type":"bar","x":"d","y":"o","open":"o"}"#,
+            "`/marks/0/open`: does not apply to a bar mark",
+        ),
+    ] {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"band"}},"y":{{"type":"linear"}},
+            "data":[{{"d":"a","o":"2","h":"3","l":"1","c":"2.5"}}],"marks":[{mark}]}}"#
+        );
+        let errors: Vec<_> = check_chart(&src, false)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{mark}: {errors:?}");
+        assert_eq!(errors[0].code, "E021");
+        assert_eq!(errors[0].message, message);
+    }
+}
+
+/// The first and last candles' bodies and every candle label lie inside the plot or the
+/// gutters above it, on time axes with computed and authored domains and on a crowded band
+/// axis; a label wraps to the candle spacing.
+#[test]
+fn edge_candles_and_their_labels_stay_inside_the_plot() {
+    use merlion_render::chart::layout::Shape;
+    let row = |d: &str, label: &str| {
+        format!(r#"{{"d":"{d}","o":"50","h":"60","l":"45","c":"55","note":"{label}"}}"#)
+    };
+    let days = [
+        row("2026-03-02", "First session of the month"),
+        row("2026-03-03", "b"),
+        row("2026-03-04", "c"),
+        row("2026-03-05", "Last session of the week"),
+    ]
+    .join(",");
+    let many: Vec<String> = (0..40)
+        .map(|i| row(&format!("c{i}"), "up 1.5 pct"))
+        .collect();
+    let charts = [
+        (r#"{"type":"time"}"#, r#"{"type":"linear"}"#, days.clone()),
+        (
+            r#"{"type":"time","domain":["2026-03-02","2026-03-05"]}"#,
+            r#"{"type":"linear","label":"Level","domain":["45","60"]}"#,
+            days,
+        ),
+        (
+            r#"{"type":"band"}"#,
+            r#"{"type":"linear","label":"Level"}"#,
+            many.join(","),
+        ),
+    ];
+    for (x, y, data) in charts {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{x},"y":{y},"data":[{data}],
+            "marks":[{{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c","label":"note"}}]}}"#
+        );
+        let (_, geometry) = candles(&src);
+        let plot = geometry.plot;
+        let items = &geometry.marks[0].items;
+        let n = items.len() as f64;
+        // The spacing: one category step, or one day of the four the padded axis spans
+        // (three between the first and last candles, and half a day beyond each).
+        let spacing = plot.w / n;
+        // A title above the plot ends where the gutter for labels begins.
+        let ceiling = geometry
+            .y_title
+            .as_ref()
+            .map_or(0.0, |t| t.y + t.label.height / 2.0);
+        for g in items {
+            let Shape::Candle { body, .. } = g.shape else {
+                panic!("candle")
+            };
+            assert!(
+                body.x >= plot.x && body.x + body.w <= plot.x + plot.w,
+                "{x}: {body:?}"
+            );
+            let label = g.label.as_ref().unwrap();
+            let (w, h) = (label.label.width / 2.0, label.label.height / 2.0);
+            assert!(
+                label.x - w >= plot.x - 1e-9 && label.x + w <= plot.x + plot.w + 1e-9,
+                "{x}: label {} to {} outside {} to {}",
+                label.x - w,
+                label.x + w,
+                plot.x,
+                plot.x + plot.w
+            );
+            assert!(
+                label.y - h >= ceiling - 1e-9,
+                "{x}: label crosses the title"
+            );
+            assert!(label.y + h <= body.y, "{x}: label over its candle");
+            assert!(
+                label.label.width <= f64::max(spacing - 4.0, 24.0) + 1e-9,
+                "{x}"
+            );
+        }
+        // The first candle sits half a spacing inside the plot.
+        let Shape::Candle { x: first, .. } = items[0].shape else {
+            panic!("candle")
+        };
+        assert!((first - plot.x - spacing / 2.0).abs() < 1e-9, "{x}");
+    }
+}
+
+/// The root's `x` domain is the padded domain the candles draw with, in whole seconds:
+/// each wick sits where the plot box and that domain put its instant.
+#[test]
+fn candle_padding_is_the_drawn_x_domain() {
+    use merlion_render::chart::resolve::iso_time;
+    let seconds = r#"{"chart":1,"title":"t","x":{"type":"time"},"y":{"type":"linear"},
+        "data":[{"d":"2026-03-02T09:30:00Z","o":"2","h":"3","l":"1","c":"2.5"},
+                {"d":"2026-03-02T09:30:01Z","o":"2","h":"3","l":"1","c":"1.5"},
+                {"d":"2026-03-02T09:30:04Z","o":"2","h":"3","l":"1","c":"2.5"}],
+        "marks":[{"type":"candlestick","x":"d","open":"o","high":"h","low":"l","close":"c"}]}"#;
+    for (src, domain) in [
+        (
+            fixture("candles-time"),
+            ["2026-03-01T12:00:00Z", "2026-03-20T12:00:00Z"],
+        ),
+        // Half of a one-second gap rounds up to a whole second.
+        (seconds, ["2026-03-02T09:29:59Z", "2026-03-02T09:30:05Z"]),
+    ] {
+        let svg = render_chart(src, &strict()).svg.unwrap();
+        let root = &svg[..svg.find('>').unwrap()];
+        let drawn = attr(root, "data-merlion-x-domain").unwrap();
+        assert_eq!(drawn, domain.join(" "));
+        let [d0, d1] = domain.map(|t| iso_time(t).unwrap() as f64);
+        let [x, _, w, _] = numbers(&svg, "data-merlion-plot")[..] else {
+            unreachable!()
+        };
+        let mut candles = 0;
+        for item in svg.split("<g class=\"merlion-chart-item ").skip(1) {
+            if attr(item, "data-merlion-open").is_none() {
+                continue;
+            }
+            candles += 1;
+            let at = iso_time(attr(item, "data-merlion-x").unwrap()).unwrap() as f64;
+            let wick: f64 = attr(&item[item.find("<line").unwrap()..], "x1")
+                .unwrap()
+                .parse()
+                .unwrap();
+            let expected = x + (at - d0) / (d1 - d0) * w;
+            assert!((wick - expected).abs() < 0.011, "{wick} vs {expected}");
+        }
+        assert!(candles >= 3);
+    }
 }

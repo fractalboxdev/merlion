@@ -44,7 +44,7 @@ Two foundation tokens drive the rest. The other roles default to mixes of those 
 | `--merlion-surface` | `color-mix(in oklab, var(--merlion-fg) 4%, var(--merlion-bg))` |
 | `--merlion-border` | `color-mix(in oklab, var(--merlion-fg) 22%, var(--merlion-bg))` |
 | `--merlion-accent` | `#0969da` |
-| `--merlion-ok` / `-warn` / `-danger` / `-store` | `#1a7f37` / `#9a6700` / `#cf222e` / `#127a84` (tones of the built-in roles; see [Roles](#roles)) |
+| `--merlion-ok` / `-warn` / `-danger` / `-store` | `#1a7f37` / `#9a6700` / `#cf222e` / `#127a84` (tones of the built-in roles; see [Roles](#roles)); `ok` and `danger` also colour rising and falling chart candles ([chart.md](chart.md#candlesticks)) |
 | `--merlion-node-bg` / `-node-border` / `-node-text` | surface / border / fg |
 | `--merlion-node-detail` | muted (detail lines of title + detail node labels; see [Text](#text)) |
 | `--merlion-edge` / `-edge-label-bg` | line / bg |

@@ -40,11 +40,18 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
     if !r.fields.is_empty() {
         out.push('\n');
         out.push_str(&r.fields.join(" | "));
+        // A field a candlestick reads prints after its role, so a candle's row reads
+        // `{x} | open {o} | high {h} | low {l} | close {c}`.
+        let roles: Vec<Option<&str>> = r.fields.iter().map(|f| candle_role(spec, f)).collect();
         for row in &spec.data {
             out.push('\n');
             for (i, f) in r.fields.iter().enumerate() {
                 if i > 0 {
                     out.push_str(" | ");
+                }
+                if let Some(role) = roles[i] {
+                    out.push_str(role);
+                    out.push(' ');
                 }
                 match row.get(f).map(|c| c.0) {
                     Some(crate::chart::spec::Cell::Str(s)) => out.push_str(&plain_label(s)),
@@ -80,6 +87,25 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
         }
     }
     out
+}
+
+/// The role a candlestick mark reads `field` as, from the first candlestick that reads it.
+fn candle_role(spec: &Spec, field: &str) -> Option<&'static str> {
+    use crate::chart::spec::Channel;
+    spec.marks
+        .iter()
+        .filter(|m| m.kind == MarkType::Candlestick)
+        .find_map(|m| {
+            [
+                ("open", &m.open),
+                ("high", &m.high),
+                ("low", &m.low),
+                ("close", &m.close),
+            ]
+            .into_iter()
+            .find(|(_, c)| matches!(c, Some(Channel::Field(g)) if g == field))
+            .map(|(role, _)| role)
+        })
 }
 
 /// A one-sentence description when the spec has none.
@@ -184,7 +210,16 @@ fn paint(table: &Table, tone: Tone, kind: MarkType, series: Option<usize>) -> (S
     }
 }
 
-fn rules(t: &Table, small: f64, layers: bool) -> Vec<SourceRule> {
+/// The colour class and literal of a candle: `ok` when rising, `danger` when falling.
+fn direction(table: &Table, rising: bool) -> (String, String) {
+    if rising {
+        (String::from("merlion-chart-up"), table.lit(Role::Ok))
+    } else {
+        (String::from("merlion-chart-down"), table.lit(Role::Danger))
+    }
+}
+
+fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> {
     let mut px = String::new();
     push_num(&mut px, small);
     let rule = |selector: &str, body: String| SourceRule {
@@ -277,6 +312,25 @@ fn rules(t: &Table, small: f64, layers: bool) -> Vec<SourceRule> {
                 "fill:currentColor;fill-opacity:0.85;stroke:{};stroke-width:1;stroke-linejoin:round;",
                 t.var(Role::Bg, false)
             ),
+        ));
+    }
+    // Candle rules appear only in a chart with a candlestick.
+    if candles {
+        out.push(rule(
+            ".merlion-chart-up",
+            alloc::format!("color:{};", t.var(Role::Ok, false)),
+        ));
+        out.push(rule(
+            ".merlion-chart-down",
+            alloc::format!("color:{};", t.var(Role::Danger, false)),
+        ));
+        out.push(rule(
+            ".merlion-chart-hollow",
+            alloc::format!("fill:{};stroke:currentColor;", t.var(Role::Bg, false)),
+        ));
+        out.push(rule(
+            ".merlion-chart-solid",
+            String::from("fill:currentColor;stroke:currentColor;"),
         ));
     }
     for k in 1..=crate::chart::MAX_SERIES as u8 {
@@ -489,6 +543,33 @@ fn item(
             attr(out, "fill", colour);
             out.push_str(" opacity=\"0.12\"/>");
         }
+        Shape::Candle {
+            x,
+            high,
+            low,
+            body,
+            rising,
+        } => {
+            line(out, "merlion-chart-stroke", *x, *high, *x, *low, colour);
+            out.push_str(" stroke-width=\"1.25\"/>");
+            out.push_str("<rect");
+            attr(
+                out,
+                "class",
+                if *rising {
+                    "merlion-chart-hollow"
+                } else {
+                    "merlion-chart-solid"
+                },
+            );
+            attr_num(out, "x", body.x);
+            attr_num(out, "y", body.y);
+            attr_num(out, "width", body.w);
+            attr_num(out, "height", body.h);
+            attr(out, "fill", if *rising { bg } else { colour });
+            attr(out, "stroke", colour);
+            out.push_str(" stroke-width=\"1.25\"/>");
+        }
     }
     out.push_str("</g>");
 }
@@ -515,8 +596,14 @@ pub fn draw_chart(
             .iter()
             .any(|it| matches!(it.shape, Shape::Path { stacked: true, .. }))
     });
-    let light_rules = rules(&light.table, geom.small, layers);
-    let dark_rules = dark.as_ref().map(|d| rules(&d.table, geom.small, layers));
+    let candles = geom
+        .marks
+        .iter()
+        .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
+    let light_rules = rules(&light.table, geom.small, layers, candles);
+    let dark_rules = dark
+        .as_ref()
+        .map(|d| rules(&d.table, geom.small, layers, candles));
     let t = &light.table;
 
     let mut out = String::new();
@@ -704,7 +791,10 @@ pub fn draw_chart(
     for m in geom.marks.iter().filter(|m| m.kind != MarkType::Span) {
         mark_open(&mut out, m);
         for it in &m.items {
-            let (class, colour) = paint(t, m.tone, m.kind, it.series);
+            let (class, colour) = match it.shape {
+                Shape::Candle { rising, .. } => direction(t, rising),
+                _ => paint(t, m.tone, m.kind, it.series),
+            };
             item(&mut out, it, m.kind, &class, &colour, m.dash, &bg);
         }
         out.push_str("</g>\n");

@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, rule and span charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, rule and span charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -55,6 +55,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `line`, `area` | A series through its rows in `x` order; an area fills to zero or to `y2`, or stacks with `stack` |
 | `dot` | A point on any axes |
 | `interval` | A segment between two values: ranges, dumbbells, scenario bands |
+| `candlestick` | Open, high, low and close per row: a wick from low to high and a body from open to close |
 | `rule` | A reference line across the plot, with an optional note |
 | `span` | A shaded window across the plot, with an optional note |
 
@@ -121,6 +122,33 @@ Hours per team, split by activity, with each team's total beyond its bar:
 - Segments sit 2 px apart, and only the outer end of each stack is rounded.
 - A stacked bar takes no `label`: hover a segment for its value, or read the outline.
 
+## Candlesticks
+
+Daily open, high, low and close, one candle per row:
+
+```json
+{
+  "chart": 1,
+  "title": "The sample index closed lower on Tuesday",
+  "x": { "type": "time", "format": "%b %d" },
+  "y": { "type": "linear", "label": "Index level" },
+  "data": [
+    { "day": "2026-03-02", "open": "100.00", "high": "100.38", "low": "98.37", "close": "99.35" },
+    { "day": "2026-03-03", "open": "99.35", "high": "100.19", "low": "96.86", "close": "97.50" },
+    { "day": "2026-03-04", "open": "97.50", "high": "98.31", "low": "97.10", "close": "97.50" },
+    { "day": "2026-03-05", "open": "97.50", "high": "99.05", "low": "97.20", "close": "98.80" }
+  ],
+  "marks": [
+    { "type": "candlestick", "x": "day", "open": "open", "high": "high", "low": "low", "close": "close" }
+  ]
+}
+```
+
+- A rising candle, close at or above open, is hollow in the `--merlion-ok` colour; a falling one is solid in `--merlion-danger`. The fill tells them apart without colour.
+- The body is 60% of the spacing between candles, at most 12 px: the category step on a `band` axis, the closest two days here. The time axis extends half a day beyond the first and last candles, so their bodies stay inside the plot. A doji, open equal to close, still draws a body line.
+- Hover a candle, or read the outline, for `2026-03-02 | open 100.00 | high 100.38 | low 98.37 | close 99.35`: all four values as written.
+- A high below the open or close, or a low above them, fails with `E022` naming the cell.
+
 ## Values that fail loudly
 
 A chart that draws a wrong number is worse than one that does not draw. These fail with an error naming the JSON path:
@@ -132,6 +160,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - A ninth series (`E023`): fold the smallest into "Other" or split the chart.
 - A stack that reaches past an authored `domain` (`E022`): the message names the stack and the sum it reaches.
 - `stack` without `series`, or on an area with `y2` (`E021`).
+- A candle whose high is below its open or close, or whose low is above them (`E022`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 

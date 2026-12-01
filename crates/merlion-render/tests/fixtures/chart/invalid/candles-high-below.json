@@ -1,0 +1,36 @@
+{
+  "chart": 1,
+  "title": "A high below the close is refused",
+  "x": {
+    "type": "time"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "data": [
+    {
+      "day": "2026-03-02",
+      "open": "50.00",
+      "high": "52.00",
+      "low": "49.00",
+      "close": "51.00"
+    },
+    {
+      "day": "2026-03-03",
+      "open": "51.00",
+      "high": "51.50",
+      "low": "50.25",
+      "close": "51.75"
+    }
+  ],
+  "marks": [
+    {
+      "type": "candlestick",
+      "x": "day",
+      "open": "open",
+      "high": "high",
+      "low": "low",
+      "close": "close"
+    }
+  ]
+}

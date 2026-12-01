@@ -38,6 +38,7 @@
 
 - `x` and `y` must not both be `band`, and must not both be `time` (`E021`).
 - Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
+- A time axis that a candlestick draws on extends half the candle spacing, rounded up to a whole second, beyond its domain, computed or authored, at each end ([Candlesticks](#candlesticks)). With an authored domain, the drawn axis then runs past the authored ends; values are still checked against the authored domain, so the padding never rejects a value. A host that renders again with the drawn domain (`data-merlion-x-domain`) as an authored one sees it padded again.
 - With `domain`, every value drawn on the axis must lie inside it, or the chart fails with `E022`. A chart never clips a mark.
 - An authored value domain for a bar, or the `y` domain for an area without `y2`, must include zero (`E022`).
 - A band axis without `domain` lists categories in order of first appearance: marks in array order, rows in array order.
@@ -66,10 +67,11 @@
 | `interval` | `x`, `y`, and exactly one of `x2`, `y2`; `series`, `label`, `tone`, `thickness` | The `x2` or `y2` axis linear or time | A segment from the value to the second value, with round caps |
 | `rule` | Exactly one of `x`, `y`; `text`, `tone`, `dash`, `thickness` | That axis linear or time | A line across the whole plot at the value |
 | `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear or time | A shaded band across the whole plot between the values |
+| `candlestick` | `x`, `open`, `high`, `low`, `close`; `label` | `x` band or time, `y` linear | A wick from `low` to `high` and a body from `open` to `close` ([Candlesticks](#candlesticks)) |
 
-- A position member (`x`, `y`, `x2`, `y2`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
+- A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
 - `series` is a field whose value names the item's series, or `{ "value": "<name>" }` naming one series for the whole mark. A mark with `series` must keep the default `tone`.
-- `label` is a field; its value is drawn beside the item exactly as written. A bar labels outward from zero; an interval labels past its far end, to the right or above; a dot labels to the right, except that on a band `y` axis a dot at the low end of its row's dots and intervals labels to the left, so a dumbbell's labels sit outside its segment; a line labels its last point.
+- `label` is a field; its value is drawn beside the item exactly as written. A bar labels outward from zero; an interval labels past its far end, to the right or above; a dot labels to the right, except that on a band `y` axis a dot at the low end of its row's dots and intervals labels to the left, so a dumbbell's labels sit outside its segment; a candlestick labels above its wick; a line labels its last point.
 - `tone` is `"series"` (default), `"neutral"` (the `line` role, for context marks) or `"accent"` (the `accent` role).
 - `text` is the note of a rule or span, at most 80 characters. A rule across `x` writes its note in a row above the plot, right of the line, or left of it when the right side is taken; a third note at the same place sits inside the plot. A rule across `y` writes its note above the line at the plot's right edge. A span writes its note inside its top-left corner.
 - `thickness` is the stroke width in px, 1–40. An interval defaults to 2 px when `neutral`, else 45% of the band width up to 12 px; a rule defaults to 1.25 px.
@@ -91,12 +93,27 @@
 - `"total": true` on a stacked bar writes each stack's total beyond the stack's end: the exact sum of all its values, both signs, in plain decimal notation with as many fractional digits as the mark's most precise value. Precision counts digits as written, including the exponent, so a value such as `0e-99` gives every total 99 fractional digits, and a total longer than the drawn-text limit fails with `E004`. A total at or above zero sits beyond the positive end, a negative total beyond the negative end. `total` without `stack: true` fails with `E021`; an area takes no `total`.
 - A stacked bar takes no `label` (`E021` at `/marks/{i}/label`): its segments are too short to hold a label beside each, and their values are in the tooltips and the outline.
 
+## Candlesticks
+
+A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a body from `open` to `close`.
+
+- `x` must be on a `band` or `time` axis and the four values on a `linear` `y` axis; any other pair of axes fails with `E021` at `/marks/{i}`. A candlestick takes no `series` and no `tone` (`E021`): its direction sets its colour.
+- `high` must be at or above `open` and `close`, and `low` must be at or below them. A value out of order fails with `E022` at its JSON path (`/data/{row}/{field}`, or `/marks/{i}/{member}/value` for a constant), naming the value it must bound.
+- A candle rises when `close` is at or above `open`, and falls otherwise. The order check and the direction compare exact decimal values as written, so `"1"` is below `"1.00000000000000001"` and `"48.25"` equals `"48.250"`.
+- A rising candle draws in the `ok` role (`--merlion-ok`) with a hollow body filled with the background colour; a falling candle draws in the `danger` role (`--merlion-danger`) with a solid body. The fill shows the direction without colour.
+- The body is 60% of the spacing between candles, from 1 to 12 px wide, centred on the wick. The spacing is the category step on a band axis. On a time axis it is the distance between the two closest distinct instants of the chart's candles, or the domain's span when every candle sits at one instant, and the axis extends half the spacing, rounded up to a whole second, beyond its domain at each end, so the first and last bodies lie inside the plot and `data-merlion-x-domain` writes the drawn domain exactly.
+- A body is at least 1 px tall: a doji, `open` equal to `close`, draws a body line centred on its value. The wick and the body outline are 1.25 px wide.
+- `low` and `high` widen a computed `y` domain and must lie inside an authored one (`E022`); `open` and `close` lie between them.
+- `label` writes its value above the wick, wrapped to the spacing less 4 px, from 24 to 160 px, and moved inward where it would cross the plot's left or right edge. The gutter above the plot holds the tallest candle label.
+- A row missing any of the five values, or its `label`, is not drawn and counts toward the mark's `I041`.
+- A candlestick adds no legend entry.
+
 ## Series and colour
 
 - Series take colours `--merlion-series-1` … `-8` in order: `series.domain` when given, else first appearance in marks, then rows. A series name outside `series.domain` fails with `E022`.
 - A ninth series fails with `E023`: the categorical palette has eight colours, and a generated colour would repeat or clash. Fold the smallest series into "Other" or split the chart.
 - The legend lists every drawn series with a 10 px swatch, in series order, above the plot, wrapping to the chart width.
-- Colour never carries meaning alone: with two or more series the legend names each one, and every item has a `<title>` naming its series and values.
+- Colour never carries meaning alone: with two or more series the legend names each one, and every item has a `<title>` naming its series and values. A candle's direction is also in its body's fill and its values.
 
 ## Layout
 
@@ -125,14 +142,16 @@
 |---|---|
 | `data-merlion-row` | The row index, absent for a constant |
 | `data-merlion-x`, `-y`, `-x2`, `-y2` | The value as written in the spec |
+| `data-merlion-open`, `-high`, `-low`, `-close` | On a candle: the value as written in the spec |
 | `data-merlion-series` | The series name |
 | `data-merlion-points` | On a line or area path: the number of points |
 
 - Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
 - A stacked area's path has the class `merlion-chart-layer`; the stylesheet carries that rule only when the chart has a stacked area.
+- A candle item has the class `merlion-chart-up` or `merlion-chart-down`, which sets `color` from `--merlion-ok` or `--merlion-danger`, in place of a series class. It holds a `<line class="merlion-chart-stroke">` wick, then a `<rect>` body stroked in `currentColor`: `merlion-chart-hollow`, filled with `--merlion-bg`, when rising; `merlion-chart-solid`, filled with `currentColor`, when falling. Its `<title>` is `{x} | open {o} | high {h} | low {l} | close {c}`. The stylesheet carries these four rules only when the chart draws a candle.
 - Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
-- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
+- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
 
 ## Diagnostics
 
@@ -140,7 +159,7 @@
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
 | `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x` |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -156,8 +175,8 @@
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point counts once), a second unit per item of a stacked mark for its sum and total, plus one per mark, against `fuel` |
-| Drawn item text | 8 MiB before XML escaping: position and series values count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals once |
+| Fuel | One unit per drawn item (each line or area point and each candle counts once), a second unit per item of a stacked mark for its sum and total, plus one per mark, against `fuel` |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals once |
 
 The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total counts toward the text limit once summed, before its text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
@@ -167,6 +186,6 @@ Stacks normalised to 100%, labels inside stack segments, facets and small multip
 
 ## Validation
 
-- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, and each error code with its JSON path, including one fixture per stacking error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, and each error code with its JSON path, including one fixture per stacking or candlestick error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.
