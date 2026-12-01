@@ -253,6 +253,7 @@ Hooks for maths, extended label formatting and icons ([ADR-0002](adr/0002-zero-r
 - Sequence participants carry the node classes and sequence messages the edge classes, so every rule above reaches them ([sequence.md](sequence.md#groups-and-data-attributes)).
 - A state diagram's states, transitions and composite states are the nodes, edges and clusters of the graph it lowers to, so every rule above reaches them unchanged ([state.md](state.md#groups-and-data-attributes)).
 - A layer map's cards are node groups and its zones and titled rows are cluster groups, so every rule above reaches them unchanged ([layer-map.md](layer-map.md#groups-and-data-attributes)).
+- An architecture map's items are node groups, its titled zones cluster groups and its flows edge groups, whose `data-merlion-from` and `data-merlion-to` may name a zone or a column as well as an item ([architecture-map.md](architecture-map.md#groups-and-data-attributes)). Its icons are inline `<path>` elements, never `<use>`.
 - Source ids in `data-merlion-*` values are escaped the same way as text. Where a source id becomes part of an XML id or of the layout hint, it is encoded into `[A-Za-z0-9-_]`: ASCII letters, digits and `-` stay, `_` becomes `__`, and every other byte of its UTF-8 form becomes `_` plus two lowercase hex digits. The encoding is injective, so distinct source ids never collide.
 
 ## Layout hint
