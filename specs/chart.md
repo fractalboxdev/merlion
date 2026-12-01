@@ -166,10 +166,10 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 | Root attribute | Value |
 |---|---|
 | `data-merlion-plot` | `{x} {y} {w} {h}`: the plot box in viewBox units, with the same two-decimal numbers as the geometry |
-| `data-merlion-axes` | `{x type} {y type}`, each `band`, `linear` or `time` |
-| `data-merlion-x-domain` | Present when `x` is `linear` or `time`: `{min} {max}`, the domain the chart draws with, after widening. Linear: the shortest decimal that reads back as the same binary64 value, never with an exponent. Time: `YYYY-MM-DDTHH:MM:SSZ`, UTC |
+| `data-merlion-axes` | `{x type} {y type}`, each `band`, `linear`, `log` or `time` |
+| `data-merlion-x-domain` | Present when `x` is `linear`, `log` or `time`: `{min} {max}`, the domain the chart draws with, after widening. Linear and log: in data units, the shortest decimal that reads back as the same binary64 value, never with an exponent; a computed log domain prints its ends as powers of ten (`10 10000000`), and is absent when an end lies outside the binary64 range. Time: `YYYY-MM-DDTHH:MM:SSZ`, UTC |
 
-- An item's position along a linear or time `x` axis is `x + (v − min) / (max − min) × w` to the geometry's two decimals, with `v`, `min` and `max` read as numbers, or on a time axis as milliseconds since the Unix epoch.
+- An item's position along a linear or time `x` axis is `x + (v − min) / (max − min) × w` to the geometry's two decimals, with `v`, `min` and `max` read as numbers, or on a time axis as milliseconds since the Unix epoch. Along a log `x` axis it is `x + (lg v − lg min) / (lg max − lg min) × w` with `lg = log₁₀`, to the same two decimals.
 - Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
 
 | Attribute | Value |

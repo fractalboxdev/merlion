@@ -149,7 +149,8 @@ pub struct ChartGeometry {
     /// Grid lines run across the plot from value-axis ticks; a band axis has none.
     pub x_grid: bool,
     pub y_grid: bool,
-    /// The domain a linear or time `x` axis draws with; `None` on a band axis.
+    /// The domain a linear, log or time `x` axis draws with, in data units; `None` on a
+    /// band axis, and on a log axis whose computed ends lie outside the binary64 range.
     pub x_domain: Option<(f64, f64)>,
     pub x_title: Option<TextGeom>,
     pub y_title: Option<TextGeom>,
@@ -361,6 +362,17 @@ fn continuous(
         step: Some(scale::domain_step(d0, d1, count)),
         log,
     }
+}
+
+/// The domain of `c` in data units: on a log axis the authored ends, or the powers of ten
+/// at its whole-decade ends, when both are finite binary64 values above zero.
+fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    if !c.log {
+        return Some((c.d0, c.d1));
+    }
+    let (a, b) =
+        authored.unwrap_or_else(|| (scale::scaled(1, c.d0 as i32), scale::scaled(1, c.d1 as i32)));
+    (a > 0.0 && b.is_finite()).then_some((a, b))
 }
 
 /// The authored domain as the axis places it: `values`, or on a log axis `log10` of each
@@ -1501,7 +1513,7 @@ pub fn layout(
         y_ticks,
         x_grid: r.x.scale != ScaleType::Band,
         y_grid: r.y.scale != ScaleType::Band,
-        x_domain: x_cont.map(|c| (c.d0, c.d1)),
+        x_domain: x_cont.and_then(|c| data_domain(&c, r.x_domain)),
         x_title,
         y_title,
         zero,

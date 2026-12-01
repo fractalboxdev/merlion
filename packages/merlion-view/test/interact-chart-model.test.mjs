@@ -20,7 +20,7 @@ test("the scale reads the root attributes, and a malformed one leaves the module
     ["1 2 3 4", undefined],
     ["1 2 3 4", "band"],
     ["1 2 3 4", "band linear time"],
-    ["1 2 3 4", "log linear"],
+    ["1 2 3 4", "sqrt linear"],
   ]) assert.equal(scaleOf(plot, axes, "0 1"), null, `${plot} / ${axes}`);
   // A continuous x with a missing or reversed domain keeps the crosshair and has no brush.
   for (const domain of [undefined, "", "5", "5 1", "1 1", "a b", "1 2 3"]) assert.equal(linear(0, 1) && scaleOf("0 0 1 1", "linear linear", domain).d, null, domain);
@@ -89,4 +89,42 @@ test("a follower matches a band key by text and a continuous key by nearest valu
   assert.equal(follow(days, time, "2026-11-30"), -1, "outside the domain");
   assert.equal(follow(days, time, "Q1"), -1, "not an instant");
   assert.equal(follow(days, time, "2026-11-08"), -1, "before the domain");
+});
+
+const log = (d0, d1, w = 600) => scaleOf(`0 0 ${w} 100`, "log linear", `${d0} ${d1}`);
+
+test("a log axis reads values and its domain as log10, and only above zero", () => {
+  assert.deepEqual(log(10, 10000000).d, [1, 7]);
+  assert.equal(indexType(log(10, 10000000)), "log");
+  assert.equal(valueOf("100", "log"), 2);
+  assert.equal(valueOf("1e-3", "log"), -3);
+  assert.equal(valueOf("0.0020", "log"), Math.log10(0.002));
+  for (const bad of ["0", "-1", "0.000", "n/a", ""]) assert.ok(Number.isNaN(valueOf(bad, "log")), bad);
+  // A domain with an end at or below zero has no brush.
+  for (const domain of ["0 100", "-1 10", "100 10"]) assert.equal(scaleOf("0 0 1 1", "log linear", domain).d, null, domain);
+});
+
+test("a log brush converts in log space and keeps the significant digits one viewBox unit resolves", () => {
+  // Six decades over 600 units: 0.01 decade per unit, a factor of 1.023, so three digits.
+  const s = log(10, 10000000);
+  assert.deepEqual(toData(100, 400, s), { from: 100, to: 100000 });
+  assert.deepEqual(toData(150, 450, s), { from: 316, to: 316000 });
+  // Two decades over 1,000 units: a factor of 1.0046 per unit, so four digits.
+  assert.deepEqual(toData(250, 750, log(1, 100, 1000)), { from: 3.162, to: 31.62 });
+  // Ends past the plot clamp to the domain; values stay above zero.
+  assert.deepEqual(toData(-40, 900, s), { from: 10, to: 10000000 });
+  assert.deepEqual(toData(0, 300, log(0.001, 1)), { from: 0.001, to: 0.0316 });
+  // Two ends that round to one value report no range.
+  assert.equal(toData(100, 100.01, s), null);
+});
+
+test("a log follower takes the key nearest in log10, inside its domain", () => {
+  const s = log(10, 10000);
+  const keys = ["10", "100", "1000"].map((k) => ({ k, n: valueOf(k, "log") }));
+  assert.equal(follow(keys, s, "100"), 1);
+  assert.equal(follow(keys, s, "1e2"), 1);
+  // 500 is nearer 100 by value but nearer 1,000 on the axis.
+  assert.equal(follow(keys, s, "500"), 2);
+  assert.equal(follow(keys, s, "0"), -1, "not a value on a log axis");
+  assert.equal(follow(keys, s, "100000"), -1, "outside the domain");
 });

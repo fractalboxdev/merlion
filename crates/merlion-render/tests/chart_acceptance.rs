@@ -1200,7 +1200,9 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "linear linear",
                 "time band",
                 "band time",
-                "linear time"
+                "linear time",
+                "time log",
+                "log log"
             ]
             .contains(&axes),
             "{name}: {axes}"
@@ -1254,6 +1256,32 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
         dots += 1;
     }
     assert!(dots > 0);
+    // Dots on a log `x`: the domain maps log10 of each value to its circle's centre.
+    let svg = render_chart(fixture("log-scatter"), &strict()).svg.unwrap();
+    let [x, _, w, _] = numbers(&svg, "data-merlion-plot")[..] else {
+        unreachable!()
+    };
+    let [d0, d1] = numbers(&svg, "data-merlion-x-domain")[..] else {
+        unreachable!()
+    };
+    assert_eq!((d0, d1), (10.0, 10_000_000.0));
+    let mut dots = 0;
+    for item in svg
+        .split("<g class=\"merlion-chart-item merlion-chart-s")
+        .skip(1)
+    {
+        let Some(cx) = item.split("<circle").nth(1).and_then(|c| attr(c, "cx")) else {
+            continue;
+        };
+        let v: f64 = attr(item, "data-merlion-x").unwrap().parse().unwrap();
+        let at = x + (v.log10() - d0.log10()) / (d1.log10() - d0.log10()) * w;
+        assert!(
+            (cx.parse::<f64>().unwrap() - at).abs() < 0.011,
+            "{v}: {cx} vs {at}"
+        );
+        dots += 1;
+    }
+    assert_eq!(dots, 7);
     let time = render_chart(fixture("time-lines"), &strict()).svg.unwrap();
     assert!(time.contains(" data-merlion-axes=\"time linear\" data-merlion-x-domain=\"2026-11-09T00:00:00Z 2026-11-23T00:00:00Z\""));
     let bars = render_chart(fixture("grouped-bars"), &strict())
@@ -1270,6 +1298,32 @@ fn x_domains_print_exactly() {
         "data":[{"a":0.2,"v":1}],"marks":[{"type":"dot","x":"a","y":"v"}]}"#;
     let svg = render_chart(linear, &strict()).svg.unwrap();
     assert_eq!(attr(&svg, "data-merlion-x-domain"), Some("0.1 0.3"));
+    // A log domain prints in data units: authored ends as read, computed ends as powers of ten.
+    for (x, values, domain) in [
+        (
+            r#"{"type":"log","domain":[1e-3,1e9]}"#,
+            "0.2",
+            "0.001 1000000000",
+        ),
+        (
+            r#"{"type":"log","domain":["0.0020",5e2]}"#,
+            "0.2",
+            "0.002 500",
+        ),
+        (r#"{"type":"log"}"#, r#""3","v":1},{"a":"400""#, "1 1000"),
+        (r#"{"type":"log"}"#, r#""0.002""#, "0.001 0.01"),
+    ] {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{x},"y":{{"type":"linear"}},"data":[{{"a":{values},"v":1}}],"marks":[{{"type":"dot","x":"a","y":"v"}}]}}"#
+        );
+        let out = render_chart(&src, &strict());
+        assert_eq!(out.error, None, "{src}: {:?}", out.diagnostics);
+        assert_eq!(
+            attr(&out.svg.unwrap(), "data-merlion-x-domain"),
+            Some(domain),
+            "{x}"
+        );
+    }
     let instant = r#"{"chart":1,"title":"t","x":{"type":"time"},"y":{"type":"linear"},
         "data":[{"t":"2026-03-01T12:30:15Z","v":1}],"marks":[{"type":"dot","x":"t","y":"v"}]}"#;
     let svg = render_chart(instant, &strict()).svg.unwrap();

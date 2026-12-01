@@ -7,7 +7,7 @@
  */
 export declare function chart(host: HTMLElement, svg: SVGSVGElement): (() => void) | undefined;
 
-/** The range a brush reports: numbers on a `linear` axis, `YYYY-MM-DDTHH:MM:SSZ` on a `time` axis. */
+/** The range a brush reports: numbers on a `linear` or `log` axis, `YYYY-MM-DDTHH:MM:SSZ` on a `time` axis. */
 export interface MerlionBrushRange {
   from: number | string;
   to: number | string;
