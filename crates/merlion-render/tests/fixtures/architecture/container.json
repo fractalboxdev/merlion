@@ -1,0 +1,33 @@
+{
+  "architecture": 1,
+  "title": "Online ordering system: containers",
+  "description": "A customer uses the web shop and the mobile app, both of which call the ordering API; the API stores orders, queues fulfilment and calls two external systems.",
+  "columns": [
+    { "id": "people", "title": "People" },
+    { "id": "system", "title": "Ordering system" },
+    { "id": "external", "title": "External systems" }
+  ],
+  "zones": [
+    { "id": "boundary", "title": "Online ordering system", "style": "dashed", "role": "accent", "cols": 2, "at": { "column": "system", "rows": 2 } }
+  ],
+  "items": [
+    { "id": "customer", "label": "Customer", "detail": "Places and tracks orders", "icon": "user", "form": "icon", "at": { "column": "people", "row": 0 } },
+    { "id": "web-shop", "label": "Web shop", "detail": "Single-page app", "icon": "app", "in": "boundary" },
+    { "id": "mobile-app", "label": "Mobile app", "detail": "iOS and Android", "icon": "app", "in": "boundary" },
+    { "id": "api", "label": "Ordering API", "detail": "JSON over HTTPS", "icon": "api", "in": "boundary", "span": 2 },
+    { "id": "orders-db", "label": "Order database", "detail": "Relational store", "shape": "store", "in": "boundary" },
+    { "id": "fulfilment", "label": "Fulfilment queue", "detail": "Durable messages", "icon": "queue", "shape": "pill", "in": "boundary" },
+    { "id": "payments", "label": "Payment provider", "detail": "Card processing", "role": "muted", "at": { "column": "external", "row": 0 } },
+    { "id": "email", "label": "Email service", "detail": "Order notifications", "role": "muted", "at": { "column": "external", "row": 1 } }
+  ],
+  "flows": [
+    { "from": "customer", "to": "web-shop", "label": "Visits" },
+    { "from": "customer", "to": "mobile-app", "label": "Uses" },
+    { "from": "web-shop", "to": "api", "label": "Calls" },
+    { "from": "mobile-app", "to": "api", "label": "Calls" },
+    { "from": "api", "to": "orders-db", "label": "Reads and writes" },
+    { "from": "api", "to": "fulfilment", "label": "Enqueues" },
+    { "from": "api", "to": "payments", "label": "Charges" },
+    { "from": "api", "to": "email", "label": "Sends mail" }
+  ]
+}

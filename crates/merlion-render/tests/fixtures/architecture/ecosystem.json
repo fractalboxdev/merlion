@@ -1,0 +1,55 @@
+{
+  "architecture": 1,
+  "title": "Developer ecosystem on a data cloud",
+  "description": "One platform boundary ingests, transforms and delivers data; a managed store refines it through three layers, and the platform serves AI, applications and dashboards.",
+  "columns": [
+    { "id": "platform" },
+    { "id": "consumers" }
+  ],
+  "zones": [
+    { "id": "cloud", "icon": "cloud", "role": "accent", "cols": 3, "at": { "column": "platform" } },
+    { "id": "consumer-rail", "style": "none", "at": { "column": "consumers" } },
+    { "id": "ingestion", "title": "Ingest", "style": "dashed", "in": "cloud" },
+    { "id": "transformation", "title": "Transform", "style": "dashed", "in": "cloud" },
+    { "id": "delivery", "title": "Deliver", "style": "dashed", "in": "cloud" },
+    { "id": "devx", "title": "Build and operate", "style": "dashed", "in": "cloud", "span": 3 },
+    { "id": "feeds", "style": "filled", "cols": 2, "in": "ingestion" },
+    { "id": "feed-list", "style": "none", "in": "feeds" },
+    { "id": "transform-list", "style": "none", "in": "transformation" },
+    { "id": "compute", "title": "Shared compute", "style": "filled", "in": "transformation" },
+    { "id": "store", "title": "Managed storage", "header": "bar", "style": "dashed", "cols": 3, "in": "devx" }
+  ],
+  "items": [
+    { "id": "event-log", "label": "Event bus", "icon": "stream", "form": "icon", "in": "feed-list" },
+    { "id": "streaming", "label": "Change streams", "icon": "queue", "form": "icon", "in": "feed-list" },
+    { "id": "files", "label": "File drops", "icon": "file", "form": "icon", "in": "feed-list" },
+    { "id": "loader", "label": "Auto-ingest service", "icon": "pipeline", "form": "icon", "in": "feeds" },
+    { "id": "connectors", "label": "Partner and marketplace feeds", "icon": "users", "form": "row", "in": "ingestion" },
+
+    { "id": "pipelines", "label": "Declarative pipelines", "icon": "table", "form": "row", "in": "transform-list" },
+    { "id": "procedures", "label": "Procedures and user functions", "icon": "code", "form": "row", "in": "transform-list" },
+    { "id": "tasks", "label": "Scheduled jobs", "icon": "gear", "form": "row", "in": "transform-list" },
+    { "id": "languages", "label": "SQL and Python runtimes", "icon": "code", "form": "row", "in": "compute" },
+    { "id": "dataframes", "label": "Dataframe libraries", "icon": "notebook", "form": "row", "in": "compute" },
+
+    { "id": "sharing", "label": "Data sharing and replicas", "icon": "globe", "form": "row", "in": "delivery" },
+    { "id": "notebooks", "label": "Notebooks and dashboards", "icon": "search", "form": "row", "in": "delivery" },
+    { "id": "serving", "label": "Serving and exports", "icon": "api", "form": "row", "in": "delivery" },
+
+    { "id": "bronze", "label": "Bronze", "detail": "Raw", "icon": "database", "form": "icon", "in": "store" },
+    { "id": "silver", "label": "Silver", "detail": "Refined", "icon": "database", "form": "icon", "in": "store" },
+    { "id": "gold", "label": "Gold", "detail": "Ready", "icon": "database", "form": "icon", "in": "store" },
+
+    { "id": "ai", "label": "AI agents", "icon": "model", "form": "icon", "in": "consumer-rail" },
+    { "id": "applications", "label": "Applications", "icon": "app", "form": "icon", "in": "consumer-rail" },
+    { "id": "dashboards", "label": "Dashboards", "icon": "chart", "form": "icon", "in": "consumer-rail" }
+  ],
+  "flows": [
+    { "from": "feed-list", "to": "loader" },
+    { "from": "bronze", "to": "silver", "style": "dashed" },
+    { "from": "silver", "to": "gold", "style": "dashed" },
+    { "from": "cloud", "to": "ai" },
+    { "from": "cloud", "to": "applications" },
+    { "from": "cloud", "to": "dashboards" }
+  ]
+}

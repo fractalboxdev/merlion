@@ -151,6 +151,85 @@ fn layer_map_render_and_check_read_a_json_spec() {
 }
 
 #[test]
+fn architecture_render_and_check_read_a_json_spec() {
+    let dir = tempdir("architecture");
+    let src = include_str!("../../merlion-render/tests/fixtures/architecture/unified.json");
+    fs::write(dir.join("unified.json"), src).unwrap();
+    let rendered = merlion(
+        &dir,
+        &[
+            "render",
+            "--architecture",
+            "--strict",
+            "unified.json",
+            "-o",
+            "unified.svg",
+            "--outline",
+            "unified.txt",
+        ],
+        None,
+    );
+    assert!(rendered.status.success(), "{}", stderr(&rendered));
+    let opts = merlion_render::RenderOptions {
+        strict: true,
+        ..Default::default()
+    };
+    let core = merlion_render::render_architecture(src, &opts);
+    let svg = fs::read_to_string(dir.join("unified.svg")).unwrap();
+    assert_eq!(Some(svg.as_str()), core.svg.as_deref());
+    assert_eq!(
+        fs::read_to_string(dir.join("unified.txt")).unwrap(),
+        core.outline.unwrap()
+    );
+    // Standard input and `--view` draw the core's view.
+    let piped = merlion(
+        &dir,
+        &["render", "--architecture", "--view", "modern-bi"],
+        Some(src),
+    );
+    assert!(piped.status.success(), "{}", stderr(&piped));
+    assert_eq!(
+        stdout(&piped),
+        merlion_render::render_architecture(
+            src,
+            &merlion_render::RenderOptions {
+                view: Some("modern-bi".into()),
+                ..Default::default()
+            }
+        )
+        .svg
+        .unwrap()
+    );
+    let missing = merlion(
+        &dir,
+        &["render", "--architecture", "--view", "nope"],
+        Some(src),
+    );
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("E027"), "{}", stderr(&missing));
+    let checked = merlion(
+        &dir,
+        &["check", "--architecture", "--strict", "unified.json"],
+        None,
+    );
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    let bad = merlion(
+        &dir,
+        &["check", "--architecture"],
+        Some(r#"{"architecture":1}"#),
+    );
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("E021"), "{}", stderr(&bad));
+    for args in [
+        &["render", "--architecture", "--layer-map"][..],
+        &["render", "--view", "x"],
+        &["render", "--architecture", "--batch", "x"],
+    ] {
+        assert_eq!(merlion(&dir, args, None).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
 fn default_orientation_avoids_wraps_and_source_remains_an_explicit_override() {
     let dir = tempdir("orientation");
     let source =

@@ -1,4 +1,5 @@
-// Real-browser regressions for XML descriptions, native detail-panel scrolling and layer-map cards.
+// Real-browser regressions for XML descriptions, native detail-panel scrolling, layer-map cards and
+// architecture maps.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -18,6 +19,12 @@ const render = (source) => {
 };
 const renderLayerMap = (spec, width = 960) => {
   const args = ["render", "--layer-map", "--json", "--id-prefix", "viewer-test", "--width", String(width)];
+  const result = JSON.parse(execFileSync(binary, args, { input: spec, encoding: "utf8" }));
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  return result;
+};
+const renderArchitecture = (spec, view = null) => {
+  const args = ["render", "--architecture", "--json", "--id-prefix", "viewer-test", ...(view ? ["--view", view] : [])];
   const result = JSON.parse(execFileSync(binary, args, { input: spec, encoding: "utf8" }));
   assert.equal(result.error, null, JSON.stringify(result.diagnostics));
   return result;
@@ -553,6 +560,84 @@ test("layer-map cards pin, show their detail, walk in authored order and clear",
     assert.deepEqual(hidden, ["admin-console", "web-app", "cli", "billing", "workspaces", "public-api", "ledger", "event-log"]);
     assert.equal(await page.locator('[data-merlion-id="delivery"] .merlion-badge').textContent(), " +8");
     await page.getByRole("button", { name: "Show all" }).click();
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+  } finally { await page.close(); }
+});
+
+// An architecture map's items are node groups, its titled zones cluster groups and its flows edge
+// groups (specs/architecture-map.md#viewer): interact.js pins an item and lights its flows, Shift+tap
+// lights the transitive path, the arrow keys walk the items in outline order, and clearing restores
+// the markup exactly.
+test("architecture-map items pin with their flows, light paths, walk and clear", async () => {
+  const spec = readFileSync(new URL("crates/merlion-render/tests/fixtures/architecture/container.json", repo), "utf8");
+  const { svg, outline } = renderArchitecture(spec);
+  const { page } = await open(svg, false, { width: 980, height: 600, draw: 900 });
+  try {
+    const host = page.locator("merlion-view");
+    const drawing = page.locator("merlion-view > svg");
+    const before = await drawing.evaluate((el) => el.outerHTML);
+    assert.equal(await host.getAttribute("aria-label"), "Online ordering system: containers");
+    const state = () => page.evaluate(() => {
+      const host = document.querySelector("merlion-view");
+      const edges = [...host.querySelectorAll(".merlion-edge")];
+      return {
+        nodes: [...host.querySelectorAll(".merlion-node.merlion-lit")].map((el) => el.dataset.merlionId),
+        flows: edges.filter((e) => e.classList.contains("merlion-lit")).map((e) => `${e.dataset.merlionFrom}>${e.dataset.merlionTo}`),
+        primary: [...host.querySelectorAll(".merlion-primary")].map((el) => el.dataset.merlionId),
+        active: [...host.querySelectorAll(".merlion-active")].map((el) => el.dataset.merlionId),
+        said: host.shadowRoot.querySelector('[role="status"]').textContent,
+      };
+    });
+    // A tap pins the item and lights its flows and their other ends.
+    await page.locator('[data-merlion-id="web-shop"]').click();
+    let s = await state();
+    assert.deepEqual(s.primary, ["web-shop"]);
+    assert.deepEqual(s.nodes.sort(), ["api", "customer", "web-shop"]);
+    assert.deepEqual(s.flows.sort(), ["customer>web-shop", "web-shop>api"]);
+    assert.equal(s.said, "Online ordering system: Web shop Single-page app");
+    await page.locator('[data-merlion-id="web-shop"]').click();
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+    // Shift+tap lights the transitive path: everything downstream of the customer.
+    await page.locator('[data-merlion-id="customer"]').click({ modifiers: ["Shift"], position: { x: 3, y: 3 } });
+    s = await state();
+    assert.deepEqual(s.nodes.sort(), ["api", "customer", "email", "fulfilment", "mobile-app", "orders-db", "payments", "web-shop"]);
+    assert.equal(s.flows.length, 8);
+    await page.locator('[data-merlion-id="customer"]').click();
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+    // The arrow keys walk every item in outline order and announce its outline line.
+    const items = await page.evaluate(() => [...document.querySelectorAll("merlion-view .merlion-node")].map((g) => g.dataset.merlionId));
+    const lines = outline.split("\n");
+    const walk = ["web-shop", "mobile-app", "api", "orders-db", "fulfilment", "customer", "payments", "email"];
+    assert.deepEqual([...items].sort(), [...walk].sort());
+    await host.focus();
+    for (const id of walk) {
+      await page.keyboard.press("ArrowDown");
+      s = await state();
+      assert.deepEqual(s.active, [id]);
+      assert.ok(lines.includes(s.said), `${id}: ${s.said}`);
+    }
+    await page.keyboard.press("Enter");
+    assert.deepEqual((await state()).primary, ["email"]);
+    await page.keyboard.press("Escape");
+    s = await state();
+    assert.deepEqual([s.primary, s.active], [[], []]);
+    assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
+  } finally { await page.close(); }
+});
+
+// A view's dimmed elements stay interactive, and the viewer's own lit set still applies to them.
+test("an architecture-map view keeps every item interactive", async () => {
+  const spec = readFileSync(new URL("crates/merlion-render/tests/fixtures/architecture/unified.json", repo), "utf8");
+  const { svg } = renderArchitecture(spec, "modern-bi");
+  const { page } = await open(svg, false, { width: 980, height: 600, draw: 900 });
+  try {
+    const drawing = page.locator("merlion-view > svg");
+    const before = await drawing.evaluate((el) => el.outerHTML);
+    assert.ok(await page.locator('[data-merlion-id="spark"]').evaluate((g) => g.closest(".merlion-arch-dim") !== null));
+    await page.locator('[data-merlion-id="warehouse"]').click();
+    const lit = await page.evaluate(() => [...document.querySelectorAll("merlion-view .merlion-node.merlion-lit")].map((g) => g.dataset.merlionId).sort());
+    assert.deepEqual(lit, ["metrics", "replication", "warehouse"]);
+    await page.keyboard.press("Escape");
     assert.equal(await drawing.evaluate((el) => el.outerHTML), before);
   } finally { await page.close(); }
 });
