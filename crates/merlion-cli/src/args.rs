@@ -19,9 +19,13 @@ Usage:
   merlion render --layer-map [<spec.json>] [-o <output>] [--width <px>] [--font …]
                  [--strict] [--outline <file>] [--id-prefix <prefix>] [--json] [--css …]
                  [--no-auto-tone]
+  merlion render --architecture [<spec.json>] [--view <id>] [-o <output>] [--width <px>]
+                 [--font …] [--strict] [--outline <file>] [--id-prefix <prefix>] [--json]
+                 [--fuel <units>] [--css …] [--no-auto-tone]
   merlion render --batch <dir> [-o <outdir>] [--json-summary] [render options]
   merlion css [<input.css>] [-o <output.css>] [--strict] [--follow-symlinks]
-  merlion check [<input>...] [--chart | --layer-map] [--strict] [--fix] [--follow-symlinks]
+  merlion check [<input>...] [--chart | --layer-map | --architecture] [--strict] [--fix]
+                [--follow-symlinks]
   merlion outline [<input>] [--follow-symlinks]
   merlion --version
   merlion --help
@@ -38,7 +42,9 @@ prefers-color-scheme: dark variant. --strict turns W017-W019 into errors.
 `--chart` reads a merlion-chart/1 JSON spec instead of Mermaid source: rows of values
 and marks that draw them (bar, line, area, dot, interval, candlestick, rule, span).
 `--layer-map` reads a merlion-layer-map/1 JSON spec: zones of ordered rows of cards in
-stable columns.
+stable columns. `--architecture` reads a merlion-architecture/1 JSON spec: zones and
+items placed on a column grid, with flows routed through the gutters; `--view` draws
+one of its views, lighting the view's elements and dimming the rest.
 
 Decisions, stores, terminals and top-level subgraphs take automatic tones unless an
 element has its own class or style; --no-auto-tone draws them untoned.
@@ -72,6 +78,10 @@ pub struct RenderArgs {
     pub chart: bool,
     /// The input is a `merlion-layer-map/1` JSON spec.
     pub layer_map: bool,
+    /// The input is a `merlion-architecture/1` JSON spec.
+    pub architecture: bool,
+    /// The architecture-map view to draw.
+    pub view: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -89,6 +99,8 @@ pub struct CheckArgs {
     pub chart: bool,
     /// Every input is a `merlion-layer-map/1` JSON spec.
     pub layer_map: bool,
+    /// Every input is a `merlion-architecture/1` JSON spec.
+    pub architecture: bool,
     pub strict: bool,
     pub fix: bool,
     pub follow_symlinks: bool,
@@ -284,6 +296,8 @@ fn parse_render(mut it: impl Iterator<Item = Tok>) -> Result<RenderArgs, String>
             "--no-auto-tone" => r.no_auto_tone = flag(&name, inline)?,
             "--chart" => r.chart = flag(&name, inline)?,
             "--layer-map" => r.layer_map = flag(&name, inline)?,
+            "--architecture" => r.architecture = flag(&name, inline)?,
+            "--view" => r.view = Some(str_value(&name, inline, &mut it)?),
             _ => return Err(format!("unknown option `{name}` for `render`")),
         }
     }
@@ -296,14 +310,25 @@ fn parse_render(mut it: impl Iterator<Item = Tok>) -> Result<RenderArgs, String>
     if r.hint.is_some() && r.no_hint {
         return Err("`--hint` and `--no-hint` conflict".into());
     }
-    if r.chart && r.layer_map {
-        return Err("`--chart` and `--layer-map` conflict".into());
+    if [r.chart, r.layer_map, r.architecture]
+        .iter()
+        .filter(|on| **on)
+        .count()
+        > 1
+    {
+        return Err("`--chart`, `--layer-map` and `--architecture` conflict".into());
+    }
+    if r.view.is_some() && !r.architecture {
+        return Err("`--view` needs `--architecture`".into());
     }
     if r.chart && (r.batch.is_some() || r.hint.is_some()) {
         return Err("`--chart` renders one spec and reads no layout hint".into());
     }
     if r.layer_map && (r.batch.is_some() || r.hint.is_some()) {
         return Err("`--layer-map` renders one spec and reads no layout hint".into());
+    }
+    if r.architecture && (r.batch.is_some() || r.hint.is_some()) {
+        return Err("`--architecture` renders one spec and reads no layout hint".into());
     }
     if r.batch.is_some() {
         if inputs > 0 {
@@ -327,14 +352,20 @@ fn parse_check(it: impl Iterator<Item = Tok>) -> Result<CheckArgs, String> {
                 "--strict" => c.strict = flag(&name, inline)?,
                 "--chart" => c.chart = flag(&name, inline)?,
                 "--layer-map" => c.layer_map = flag(&name, inline)?,
+                "--architecture" => c.architecture = flag(&name, inline)?,
                 "--fix" => c.fix = flag(&name, inline)?,
                 "--follow-symlinks" => c.follow_symlinks = flag(&name, inline)?,
                 _ => return Err(format!("unknown option `{name}` for `check`")),
             },
         }
     }
-    if c.chart && c.layer_map {
-        return Err("`--chart` and `--layer-map` conflict".into());
+    if [c.chart, c.layer_map, c.architecture]
+        .iter()
+        .filter(|on| **on)
+        .count()
+        > 1
+    {
+        return Err("`--chart`, `--layer-map` and `--architecture` conflict".into());
     }
     Ok(c)
 }
@@ -515,6 +546,7 @@ mod tests {
                 inputs: vec!["a.mmd".into(), "b.md".into()],
                 chart: false,
                 layer_map: false,
+                architecture: false,
                 strict: true,
                 fix: true,
                 follow_symlinks: false,
@@ -542,6 +574,25 @@ mod tests {
         ));
         assert!(p(&["render", "--layer-map", "--chart"]).is_err());
         assert!(p(&["render", "--layer-map", "--batch", "x"]).is_err());
+        assert!(matches!(
+            p(&["render", "--architecture", "a.json", "--view", "bi"]),
+            Ok(Command::Render(RenderArgs {
+                architecture: true,
+                view: Some(ref v),
+                ..
+            })) if v == "bi"
+        ));
+        assert!(matches!(
+            p(&["check", "--architecture", "a.json"]),
+            Ok(Command::Check(CheckArgs {
+                architecture: true,
+                ..
+            }))
+        ));
+        assert!(p(&["render", "--architecture", "--layer-map"]).is_err());
+        assert!(p(&["check", "--architecture", "--chart"]).is_err());
+        assert!(p(&["render", "--view", "bi"]).is_err());
+        assert!(p(&["render", "--architecture", "--hint", "x.svg"]).is_err());
         assert_eq!(
             p(&["outline", "a.mmd"]),
             Ok(Command::Outline {

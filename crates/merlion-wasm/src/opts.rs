@@ -1,7 +1,8 @@
 //! Render options as a flat JSON object, parsed by hand (RFC 8259; zero dependencies).
 //!
 //! Accepted keys: `width`, `direction` (`"auto"` | `"source"`), `edgeStyle`, `font`,
-//! `strict`, `idPrefix`, `hint`, `fuel`, `autoTone` (boolean), and `palette`, the canonical palette string
+//! `strict`, `idPrefix`, `hint`, `fuel`, `autoTone` (boolean), `view` (an architecture
+//! map's view id), and `palette`, the canonical palette string
 //! (`merlion_render::stylesheet::Palette::parse`). `null` keeps the default; an unknown
 //! key or a nested object or array is an error. The parser is iterative and never
 //! recurses.
@@ -276,6 +277,7 @@ pub fn render_options(src: &[u8]) -> Result<RenderOptions, String> {
                     .map_err(|why| format!("invalid `palette`: {why}"))?;
                 o.palette = Some(p);
             }
+            "view" => o.view = Some(string_of(&key, &v)?.to_string()),
             k => return Err(format!("unknown option `{k}`")),
         }
     }
@@ -370,6 +372,11 @@ mod tests {
         assert_eq!(o.fuel, 1000);
         assert!(o.auto_tone);
         assert!(!render_options(br#"{"autoTone":false}"#).unwrap().auto_tone);
+        assert_eq!(
+            render_options(br#"{"view":"bi"}"#).unwrap().view.as_deref(),
+            Some("bi")
+        );
+        assert!(render_options(br#"{"view":3}"#).is_err());
         assert!(render_options(br#"{"autoTone":true}"#).unwrap().auto_tone);
     }
 

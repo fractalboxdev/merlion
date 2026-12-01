@@ -11,6 +11,9 @@
 //!   (specs/chart.md) in place of Mermaid source and return the same shapes.
 //! - `render_layer_map(…)` and `check_layer_map(…)` take a `merlion-layer-map/1` JSON
 //!   spec (specs/layer-map.md) and return the same shapes.
+//! - `render_architecture(…)` and `check_architecture(…)` take a
+//!   `merlion-architecture/1` JSON spec (specs/architecture-map.md) and return the same
+//!   shapes; the `view` option names the view to draw.
 //! - `compile_stylesheet(css_ptr, css_len, opts_ptr, opts_len) -> ptr` returns
 //!   `{css, palette, diagnostics, error}`: the compiled page CSS, the palette JSON of
 //!   the chosen themes (`index.d.ts` `Palette`) and the compiler's diagnostics.
@@ -61,6 +64,12 @@ pub fn render_layer_map_json(src: &[u8], opts: &[u8]) -> String {
     render_json_with(src, opts, merlion_render::render_layer_map)
 }
 
+/// The JSON of `render_architecture` for already-copied inputs: the same shape as
+/// `render`.
+pub fn render_architecture_json(src: &[u8], opts: &[u8]) -> String {
+    render_json_with(src, opts, merlion_render::render_architecture)
+}
+
 fn render_json_with(
     src: &[u8],
     opts: &[u8],
@@ -109,6 +118,11 @@ pub fn check_chart_json(src: &[u8], opts: &[u8]) -> String {
 /// The JSON of `check_layer_map` for already-copied inputs.
 pub fn check_layer_map_json(src: &[u8], opts: &[u8]) -> String {
     check_json_with(src, opts, merlion_render::check_layer_map)
+}
+
+/// The JSON of `check_architecture` for already-copied inputs.
+pub fn check_architecture_json(src: &[u8], opts: &[u8]) -> String {
+    check_json_with(src, opts, merlion_render::check_architecture)
 }
 
 fn check_json_with(src: &[u8], opts: &[u8], checker: fn(&str, bool) -> Vec<Diagnostic>) -> String {
@@ -428,6 +442,39 @@ pub unsafe extern "C" fn check_layer_map(
     into_result(check_layer_map_json(src, opts))
 }
 
+/// Renders one `merlion-architecture/1` JSON spec (specs/architecture-map.md); returns
+/// a result buffer with the shape of [`render`]'s.
+///
+/// # Safety
+/// As for [`render`].
+#[no_mangle]
+pub unsafe extern "C" fn render_architecture(
+    src_ptr: *const u8,
+    src_len: usize,
+    opts_ptr: *const u8,
+    opts_len: usize,
+) -> *mut u8 {
+    // SAFETY: forwarded caller contract.
+    let (src, opts) = unsafe { (host_bytes(src_ptr, src_len), host_bytes(opts_ptr, opts_len)) };
+    into_result(render_architecture_json(src, opts))
+}
+
+/// Checks an architecture-map spec without drawing it; returns `{diagnostics, error}`.
+///
+/// # Safety
+/// As for [`render`].
+#[no_mangle]
+pub unsafe extern "C" fn check_architecture(
+    src_ptr: *const u8,
+    src_len: usize,
+    opts_ptr: *const u8,
+    opts_len: usize,
+) -> *mut u8 {
+    // SAFETY: forwarded caller contract.
+    let (src, opts) = unsafe { (host_bytes(src_ptr, src_len), host_bytes(opts_ptr, opts_len)) };
+    into_result(check_architecture_json(src, opts))
+}
+
 /// Compiles a stylesheet; returns a result buffer with `{css, palette, diagnostics,
 /// error}`.
 ///
@@ -446,7 +493,8 @@ pub unsafe extern "C" fn compile_stylesheet(
 }
 
 /// Frees a result buffer from `render`, `check`, `render_chart`, `check_chart`,
-/// `render_layer_map`, `check_layer_map` or `compile_stylesheet`. Null is a no-op.
+/// `render_layer_map`, `check_layer_map`, `render_architecture`, `check_architecture` or
+/// `compile_stylesheet`. Null is a no-op.
 ///
 /// # Safety
 /// `ptr` must be a result buffer not yet freed.
@@ -550,6 +598,19 @@ mod tests {
         assert!(out.contains(r#""error":null"#), "{out}");
         let bad = check_layer_map_json(br#"{"layerMap":2}"#, b"");
         assert!(bad.contains(r#""code":"E021""#), "{bad}");
+    }
+
+    #[test]
+    fn render_architecture_json_has_the_render_shape() {
+        let spec = br#"{"architecture":1,"title":"t","columns":[{"id":"c"}],"items":[{"id":"a","label":"A","at":{"column":0}}]}"#;
+        let out = render_architecture_json(spec, b"");
+        assert!(out.starts_with(r#"{"svg":"<svg"#), "{out}");
+        assert!(out.contains("merlion-architecture"), "{out}");
+        assert!(out.contains(r#""error":null"#), "{out}");
+        let bad = check_architecture_json(br#"{"architecture":2}"#, b"");
+        assert!(bad.contains(r#""code":"E021""#), "{bad}");
+        let view = render_architecture_json(spec, br#"{"view":"none"}"#);
+        assert!(view.contains(r#""code":"E027""#), "{view}");
     }
 
     #[test]

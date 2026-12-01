@@ -155,7 +155,7 @@ function call(ex, fn, source, optionsJson) {
   return JSON.parse(text);
 }
 
-const OPTION_KEYS = ["width", "direction", "edgeStyle", "font", "strict", "idPrefix", "hint", "fuel", "autoTone", "palette"];
+const OPTION_KEYS = ["width", "direction", "edgeStyle", "font", "strict", "idPrefix", "hint", "fuel", "autoTone", "palette", "view"];
 const STYLESHEET_KEYS = ["theme", "autoDark", "strict"];
 
 /** The core's field names, which a caller would otherwise pass and have silently ignored. */
@@ -313,8 +313,8 @@ export function check(source, options) {
 }
 
 /**
- * A chart or layer-map spec as JSON text: a string passes through unchanged, an object
- * is serialised with `JSON.stringify`.
+ * A chart, layer-map or architecture-map spec as JSON text: a string passes through
+ * unchanged, an object is serialised with `JSON.stringify`.
  * @param {string | object} spec
  * @returns {string}
  */
@@ -397,6 +397,46 @@ export function checkLayerMap(spec, options) {
   checkSource(source);
   const opts = optionsJson(options, ["strict"]);
   const raw = guarded((ex) => call(ex, "check_layer_map", source, opts));
+  if (raw === null) return [internalError()];
+  rejectOptions(raw);
+  return raw.diagnostics.map(toDiagnostic);
+}
+
+/**
+ * Renders one `merlion-architecture/1` spec (specs/architecture-map.md). Same options
+ * and result shape as `render`, plus `view`, the id of the view to draw; `direction`,
+ * `edgeStyle` and `hint` have no effect on an architecture map.
+ * @param {string | object} spec
+ * @param {import("./index.d.ts").RenderOptions} [options]
+ * @returns {import("./index.d.ts").RenderResult}
+ */
+export function renderArchitecture(spec, options) {
+  const source = specText(spec);
+  checkSource(source);
+  const opts = optionsJson(options);
+  const raw = guarded((ex) => call(ex, "render_architecture", source, opts));
+  if (raw === null) return internalResult();
+  rejectOptions(raw);
+  return {
+    svg: raw.svg,
+    outline: raw.outline,
+    diagnostics: raw.diagnostics.map(toDiagnostic),
+    error: raw.error,
+    fuelUsed: raw.fuel_used,
+  };
+}
+
+/**
+ * Checks an architecture-map spec without drawing it: every error carries its JSON path.
+ * @param {string | object} spec
+ * @param {{ strict?: boolean }} [options]
+ * @returns {import("./index.d.ts").Diagnostic[]}
+ */
+export function checkArchitecture(spec, options) {
+  const source = specText(spec);
+  checkSource(source);
+  const opts = optionsJson(options, ["strict"]);
+  const raw = guarded((ex) => call(ex, "check_architecture", source, opts));
   if (raw === null) return [internalError()];
   rejectOptions(raw);
   return raw.diagnostics.map(toDiagnostic);

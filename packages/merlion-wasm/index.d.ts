@@ -43,6 +43,11 @@ export interface RenderOptions {
    * page's compiled CSS. It never affects layout.
    */
   palette?: Palette;
+  /**
+   * The id of an architecture map's view to draw: its elements draw normally and the
+   * rest dim. An id no view has fails with `E027`. Other formats ignore it.
+   */
+  view?: string;
 }
 
 /** A per-role tone and dash. `dash: []` is `none`. */
@@ -245,6 +250,116 @@ export interface LayerMapSpec {
 /** Renders a layer-map spec; a string is passed through, an object serialised. */
 export function renderLayerMap(spec: LayerMapSpec | string, options?: RenderOptions): RenderResult;
 export function checkLayerMap(spec: LayerMapSpec | string, options?: { strict?: boolean }): Diagnostic[];
+
+/** A top-level cell of an architecture map's grid: 0-based column and row. */
+export interface ArchitectureAt {
+  /** A column index or a column id. */
+  column: number | string;
+  /** Columns covered, default 1. */
+  span?: number;
+  /** Default 0. */
+  row?: number;
+  /** Rows covered, default 1. */
+  rows?: number;
+}
+
+/** A built-in icon: an original outline glyph drawn in the item's text colour. */
+export type ArchitectureIcon =
+  | "api" | "app" | "catalog" | "chart" | "cloud" | "code" | "dashboard" | "database"
+  | "file" | "folder" | "gear" | "globe" | "lock" | "model" | "notebook" | "pipeline"
+  | "queue" | "search" | "server" | "shield" | "storage" | "stream" | "table" | "user"
+  | "users" | "warehouse";
+
+export interface ArchitectureColumn {
+  id: string;
+  /** Drawn in the header strip above the grid. */
+  title?: string;
+  /** `"dashed"` draws a dashed rule in the gutter before this column. */
+  separator?: "dashed";
+}
+
+/** A boundary: a top-level cell (`at`) or a member of another zone (`in`). */
+export interface ArchitectureZone {
+  id: string;
+  title?: string;
+  /** Default `"plain"` with a title, `"none"` without. */
+  header?: "bar" | "plain" | "none";
+  /** `"none"` is an invisible layout container. Default `"solid"`. */
+  style?: "solid" | "dashed" | "filled" | "none";
+  /** A cluster role class (`merlion-cc-{role}`). */
+  role?: string;
+  /** A badge at the centre of the top edge. */
+  icon?: ArchitectureIcon;
+  /** Member columns, 1 to 8; members flow into them in authored order. Default 1. */
+  cols?: number;
+  in?: string;
+  at?: ArchitectureAt;
+  /** Member columns this zone covers inside its zone. */
+  span?: number;
+}
+
+/** One component: a node group in the SVG. */
+export interface ArchitectureItem {
+  id: string;
+  label: string;
+  detail?: string;
+  icon?: ArchitectureIcon;
+  /** Default `"chip"`. `"list"` needs `list`. */
+  form?: "chip" | "icon" | "row" | "card" | "list";
+  /** The outline: a chip defaults to `"box"`, the other forms draw none. */
+  shape?: "box" | "store" | "pill";
+  /** A node role class (`merlion-c-{role}`). */
+  role?: string;
+  /** The entries of a list item, 1 to 12. */
+  list?: string[];
+  /** Draws each entry with a check mark instead of a bullet. */
+  check?: boolean;
+  in?: string;
+  at?: ArchitectureAt;
+  span?: number;
+}
+
+/** A flow between items, zones or columns, routed through the gutters. */
+export interface ArchitectureFlow {
+  /** Lets a view light this flow by id. */
+  id?: string;
+  from: string;
+  to: string;
+  label?: string;
+  /** A numbered badge on the flow, 1 to 99. */
+  step?: number;
+  /** A legend entry for the step; needs `step`. */
+  note?: string;
+  style?: "solid" | "dashed";
+  /** Arrowheads at both ends. */
+  both?: boolean;
+  /** Routes outside the whole grid. */
+  around?: "top" | "bottom";
+}
+
+/** One highlighted path: its elements draw normally and the rest dim. */
+export interface ArchitectureView {
+  id: string;
+  title: string;
+  /** Item, zone and flow ids; a zone lights everything inside it. */
+  lit: string[];
+}
+
+/** `merlion-architecture/1` (specs/architecture-map.md). Unknown members are errors. */
+export interface ArchitectureSpec {
+  architecture: 1;
+  title: string;
+  description?: string;
+  columns: ArchitectureColumn[];
+  zones?: ArchitectureZone[];
+  items: ArchitectureItem[];
+  flows?: ArchitectureFlow[];
+  views?: ArchitectureView[];
+}
+
+/** Renders an architecture-map spec; a string is passed through, an object serialised. */
+export function renderArchitecture(spec: ArchitectureSpec | string, options?: RenderOptions): RenderResult;
+export function checkArchitecture(spec: ArchitectureSpec | string, options?: { strict?: boolean }): Diagnostic[];
 /**
  * Compiles a stylesheet in Merlion's CSS subset. Over 64 KiB of UTF-8 returns `E013`
  * without calling the module; a theme name the stylesheet does not define throws
