@@ -19,6 +19,7 @@
 //! id-scoped rules keyed by a class; the output has no `style` attribute built from
 //! source text. Every number is printed by `numfmt`.
 
+pub mod architecture;
 mod auto;
 pub mod chart;
 mod color;

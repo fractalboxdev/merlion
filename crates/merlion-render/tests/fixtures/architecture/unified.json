@@ -1,0 +1,89 @@
+{
+  "architecture": 1,
+  "title": "Data infrastructure by stage",
+  "description": "Six stages from source systems to the people and tools that act on data, with a lakehouse spanning storage and query, and the concerns that cut across every stage.",
+  "columns": [
+    { "id": "sources", "title": "Data sources" },
+    { "id": "ingestion", "title": "Ingest and move" },
+    { "id": "storage", "title": "Store" },
+    { "id": "query", "title": "Query and compute" },
+    { "id": "transformation", "title": "Transform" },
+    { "id": "analysis", "title": "Analyse and act" }
+  ],
+  "zones": [
+    { "id": "source-systems", "at": { "column": "sources", "rows": 5 } },
+    { "id": "lakehouse", "title": "Open lakehouse", "style": "dashed", "role": "accent", "cols": 2, "at": { "column": "storage", "span": 2, "row": 1, "rows": 2 } },
+    { "id": "outputs", "at": { "column": "analysis", "rows": 5 } },
+    { "id": "cross-cutting", "title": "Cross-cutting concerns", "style": "filled", "cols": 4, "at": { "column": "ingestion", "span": 4, "row": 5 } },
+    { "id": "data-lake", "title": "Lake storage", "in": "lakehouse" },
+    { "id": "engines", "in": "lakehouse" }
+  ],
+  "items": [
+    { "id": "oltp", "label": "Transaction databases", "detail": "Change capture", "in": "source-systems" },
+    { "id": "erp", "label": "Finance suite", "detail": "Ledgers and orders", "in": "source-systems" },
+    { "id": "ops-apps", "label": "Business SaaS", "detail": "CRM and ticketing", "in": "source-systems" },
+    { "id": "collectors", "label": "Product events", "detail": "Web and mobile", "in": "source-systems" },
+    { "id": "logs", "label": "Server logs", "in": "source-systems" },
+    { "id": "third-party", "label": "Partner APIs", "detail": "Payments, shipping", "in": "source-systems" },
+    { "id": "object-files", "label": "Files and buckets", "in": "source-systems" },
+
+    { "id": "replication", "label": "Replication service", "detail": "Managed connectors", "at": { "column": "ingestion", "row": 0 } },
+    { "id": "orchestration", "label": "Job scheduler", "detail": "Pipelines and retries", "at": { "column": "ingestion", "row": 1 } },
+    { "id": "event-streaming", "label": "Stream broker", "detail": "Topics and partitions", "at": { "column": "ingestion", "row": 3 } },
+    { "id": "reverse-etl", "label": "Sync back to tools", "detail": "Operational activation", "at": { "column": "ingestion", "row": 4 } },
+
+    { "id": "warehouse", "label": "Analytical warehouse", "detail": "Columnar and elastic", "icon": "warehouse", "at": { "column": "storage", "span": 2, "row": 0 } },
+    { "id": "table-formats", "label": "Table format layer", "in": "data-lake" },
+    { "id": "file-formats", "label": "Columnar files", "in": "data-lake" },
+    { "id": "object-store", "label": "Object store", "icon": "storage", "in": "data-lake" },
+    { "id": "spark", "label": "Cluster compute", "detail": "Batch and notebooks", "in": "engines" },
+    { "id": "sql-engine", "label": "Federated SQL", "detail": "Query across stores", "in": "engines" },
+    { "id": "ml-platforms", "label": "ML workbench", "detail": "Training and features", "in": "engines" },
+    { "id": "realtime", "label": "Low-latency OLAP store", "detail": "Sub-second aggregates", "icon": "database", "at": { "column": "storage", "span": 2, "row": 3 } },
+    { "id": "stream-processing", "label": "Stream jobs", "detail": "Continuous transforms", "icon": "stream", "at": { "column": "query", "row": 4 } },
+
+    { "id": "metrics", "label": "Semantic layer", "detail": "Shared definitions", "at": { "column": "transformation", "row": 0 } },
+    { "id": "modeling", "label": "Transform code", "detail": "Versioned SQL", "at": { "column": "transformation", "row": 1 } },
+    { "id": "transform-jobs", "label": "Transform scheduler", "detail": "Runs and backfills", "at": { "column": "transformation", "row": 2 } },
+
+    { "id": "dashboards", "label": "Report builder", "detail": "Self-serve charts", "in": "outputs" },
+    { "id": "embedded", "label": "In-app analytics", "in": "outputs" },
+    { "id": "augmented", "label": "Automated insights", "detail": "Anomaly alerts", "in": "outputs" },
+    { "id": "workspace", "label": "Analyst notebooks", "detail": "Ad hoc exploration", "in": "outputs" },
+    { "id": "ml-tooling", "label": "Model serving", "in": "outputs" },
+    { "id": "app-frameworks", "label": "Data apps", "in": "outputs" },
+    { "id": "custom-apps", "label": "Internal tools", "in": "outputs" },
+
+    { "id": "discovery", "label": "Search and discovery", "icon": "search", "in": "cross-cutting" },
+    { "id": "governance", "label": "Policy and stewardship", "icon": "shield", "in": "cross-cutting" },
+    { "id": "observability", "label": "Quality monitoring", "icon": "dashboard", "in": "cross-cutting" },
+    { "id": "entitlements", "label": "Access control", "icon": "lock", "in": "cross-cutting" }
+  ],
+  "flows": [
+    { "from": "source-systems", "to": "replication" },
+    { "from": "source-systems", "to": "orchestration" },
+    { "from": "source-systems", "to": "event-streaming" },
+    { "from": "replication", "to": "warehouse" },
+    { "from": "replication", "to": "orchestration", "both": true },
+    { "from": "orchestration", "to": "data-lake" },
+    { "from": "event-streaming", "to": "realtime" },
+    { "from": "warehouse", "to": "data-lake", "both": true },
+    { "from": "data-lake", "to": "engines", "both": true },
+    { "from": "warehouse", "to": "metrics", "both": true },
+    { "from": "metrics", "to": "modeling", "both": true },
+    { "from": "modeling", "to": "transform-jobs", "both": true },
+    { "from": "metrics", "to": "outputs" },
+    { "from": "realtime", "to": "outputs" },
+    { "from": "stream-processing", "to": "outputs" },
+    { "from": "event-streaming", "to": "stream-processing" },
+    { "from": "outputs", "to": "reverse-etl", "around": "bottom" },
+    { "from": "reverse-etl", "to": "source-systems" }
+  ],
+  "views": [
+    {
+      "id": "modern-bi",
+      "title": "Self-serve reporting path",
+      "lit": ["source-systems", "replication", "warehouse", "metrics", "modeling", "dashboards", "embedded", "augmented", "workspace", "reverse-etl", "discovery", "observability"]
+    }
+  ]
+}

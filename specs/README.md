@@ -26,6 +26,7 @@ Merlion renders Mermaid diagrams to static, themeable, accessible SVG. It is a R
 | [state.md](state.md) | `stateDiagram-v2`: syntax, model, lowering onto the layered engine, SVG contract |
 | [chart.md](chart.md) | `merlion-chart/1`: data charts from a JSON spec of rows and marks, scales, layout, SVG contract |
 | [layer-map.md](layer-map.md) | `merlion-layer-map/1`: zones of ordered rows of cards in stable columns from a JSON spec, width fitting, SVG and viewer contract |
+| [architecture-map.md](architecture-map.md) | `merlion-architecture/1`: reference architectures from a JSON spec: a column grid of zones and items, nested zones, icons, flows routed through the gutters, views, SVG and viewer contract |
 | [gantt.md](gantt.md) | `gantt`: UTC scheduling, dependencies, calendar exclusions, time-axis layout and SVG contract |
 | [quadrant.md](quadrant.md) | `quadrantChart`: syntax, point styles, configuration, layout and SVG contract |
 | [svg-output.md](svg-output.md) | The SVG contract: CSS variables, roles, the stylesheet subset and baked palettes, accessibility, ids, data attributes, escaping |

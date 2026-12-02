@@ -14,6 +14,6 @@ Effort estimates are for one engineer working full time and are rough (±50%).
 | M5b | `merlion lsp`; `merlion-vscode` (VS Code Marketplace and Open VSX, serving Cursor); Zed extension for the language server | Extension renders every `compat` flowchart in the preview; theme follows the editor | 3–4 weeks |
 | M6 | 1.0: stable public API, token names, hint format `v1`, WASM ABI | Reproducible release verified by a second build on a different runner image; `SECURITY.md` published | 2 weeks |
 
-Charts from a JSON spec ([chart.md](chart.md)) sit outside the Mermaid milestones, as does their interaction in the viewer ([chart-interaction.md](chart-interaction.md)); `xychart` in M3 remains the Mermaid-compatible chart type. Layer maps from a JSON spec ([layer-map.md](layer-map.md)) sit outside them too.
+Charts from a JSON spec ([chart.md](chart.md)) sit outside the Mermaid milestones, as does their interaction in the viewer ([chart-interaction.md](chart-interaction.md)); `xychart` in M3 remains the Mermaid-compatible chart type. Layer maps and architecture maps from a JSON spec ([layer-map.md](layer-map.md), [architecture-map.md](architecture-map.md)) sit outside them too.
 
 Mindmap, gitGraph, C4, architecture, block, sankey, requirement, journey, radar and treemap are outside 1.0. TODO(owner): rank them after M4 by frequency in the `docs` corpus.

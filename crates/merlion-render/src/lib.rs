@@ -9,6 +9,7 @@
 
 extern crate alloc;
 
+pub mod architecture;
 pub mod chart;
 pub mod color;
 pub mod diag;
@@ -16,6 +17,7 @@ pub mod fuel;
 pub mod geometry;
 pub mod ids;
 pub mod json;
+pub mod jsonspec;
 pub mod layer_map;
 pub mod layout;
 pub mod math;
@@ -359,6 +361,18 @@ pub fn render_layer_map(spec: &str, opts: &RenderOptions) -> RenderResult {
 /// Checks a layer-map spec without drawing it.
 pub fn check_layer_map(spec: &str, strict: bool) -> Vec<Diagnostic> {
     layer_map::check(spec, strict)
+}
+
+/// Renders a `merlion-architecture/1` JSON spec (specs/architecture-map.md), drawing
+/// the view `opts.view` names when it is set. Never panics; failures are reported in
+/// `error` and `diagnostics`.
+pub fn render_architecture(spec: &str, opts: &RenderOptions) -> RenderResult {
+    architecture::render(spec, opts)
+}
+
+/// Checks an architecture-map spec without drawing it.
+pub fn check_architecture(spec: &str, strict: bool) -> Vec<Diagnostic> {
+    architecture::check(spec, strict)
 }
 
 /// Parses without rendering (`merlion check`).

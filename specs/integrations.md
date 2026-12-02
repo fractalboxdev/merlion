@@ -11,8 +11,10 @@ merlion render --chart [<spec.json>] [-o <output>] [--width <px>] [--font …] [
                [--outline <file>] [--json] [--css <file>]
 merlion render --layer-map [<spec.json>] [-o <output>] [--width <px>] [--font …] [--strict]
                [--outline <file>] [--json] [--css <file>] [--no-auto-tone]
+merlion render --architecture [<spec.json>] [--view <id>] [-o <output>] [--width <px>]
+               [--font …] [--strict] [--outline <file>] [--json] [--css <file>] [--no-auto-tone]
 merlion css    [<input.css>] [-o <output.css>] [--strict] [--follow-symlinks]
-merlion check  [<input>...] [--chart | --layer-map] [--strict] [--fix]
+merlion check  [<input>...] [--chart | --layer-map | --architecture] [--strict] [--fix]
 merlion outline [<input>] [--follow-symlinks]
 merlion --version
 ```
@@ -25,6 +27,7 @@ merlion --version
 - Decisions, stores, terminals and top-level subgraphs take automatic tones ([svg-output.md](svg-output.md#automatic-tones)); `--no-auto-tone` sets `auto_tone: false` and draws them untoned, byte-identical to the core with that option.
 - `--chart` reads the input as a `merlion-chart/1` JSON spec ([chart.md](chart.md)) and renders it through `render_chart`; `check --chart` checks every input as one. A chart reads no layout hint, so `--chart` with `--hint` or `--batch` is a usage error.
 - `--layer-map` reads the input as a `merlion-layer-map/1` JSON spec ([layer-map.md](layer-map.md)) and renders it through `render_layer_map`; `check --layer-map` checks every input as one. A layer map reads no layout hint, so `--layer-map` with `--hint` or `--batch` is a usage error, as is `--layer-map` with `--chart`.
+- `--architecture` reads the input as a `merlion-architecture/1` JSON spec ([architecture-map.md](architecture-map.md)) and renders it through `render_architecture`; `check --architecture` checks every input as one. `--view <id>` draws that view of the map; without `--architecture` it is a usage error. An architecture map reads no layout hint, so `--architecture` with `--hint` or `--batch` is a usage error, as is combining it with `--chart` or `--layer-map`.
 - Front matter and `%%{init}%%` never name a stylesheet.
 - Exit codes: `0` every diagram rendered (warnings allowed); `1` at least one diagram failed to parse or render; `2` usage error; `3` at least one input exceeds limits (`TooLarge`) and none failed otherwise.
 
@@ -50,6 +53,8 @@ export function renderChart(spec: ChartSpec | string, options?: RenderOptions): 
 export function checkChart(spec: ChartSpec | string, options?: { strict?: boolean }): Diagnostic[];
 export function renderLayerMap(spec: LayerMapSpec | string, options?: RenderOptions): RenderResult;
 export function checkLayerMap(spec: LayerMapSpec | string, options?: { strict?: boolean }): Diagnostic[];
+export function renderArchitecture(spec: ArchitectureSpec | string, options?: RenderOptions): RenderResult;
+export function checkArchitecture(spec: ArchitectureSpec | string, options?: { strict?: boolean }): Diagnostic[];
 export function compileStylesheet(
   css: string,
   options?: { theme?: string; autoDark?: string; strict?: boolean },
@@ -66,6 +71,7 @@ interface RenderOptions {
   fuel?: number;
   autoTone?: boolean;                          // automatic tones; default true, false draws them untoned
   palette?: Palette;                           // from compileStylesheet; validated against the token grammars
+  view?: string;                               // an architecture map's view id; other formats ignore it
 }
 type Palette = {
   roles: Record<string, string>;               // token name without `--merlion-` → value: `#` hex colours, `stroke` as a number string, `c-{name}-{fill|stroke}` may be `none`

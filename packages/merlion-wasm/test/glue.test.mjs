@@ -6,7 +6,20 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { init, initSync, render, check, renderChart, checkChart, renderLayerMap, checkLayerMap, compileStylesheet, __trapForTests } from "../index.js";
+import {
+  init,
+  initSync,
+  render,
+  check,
+  renderChart,
+  checkChart,
+  renderLayerMap,
+  checkLayerMap,
+  renderArchitecture,
+  checkArchitecture,
+  compileStylesheet,
+  __trapForTests,
+} from "../index.js";
 
 const script = fileURLToPath(new URL("../scripts/build-wasm.sh", import.meta.url));
 const wasmPath = fileURLToPath(new URL("./merlion-test.wasm", import.meta.url));
@@ -16,6 +29,7 @@ const VALID = "flowchart LR\nA-->B\n";
 const INVALID = "this is not a diagram\n";
 const CHART = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/chart/dumbbell.json", import.meta.url), "utf8");
 const LAYER_MAP = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/layer-map/platform.json", import.meta.url), "utf8");
+const ARCHITECTURE = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/architecture/unified.json", import.meta.url), "utf8");
 const GANTT = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/gantt/delivery.mmd", import.meta.url), "utf8");
 const QUADRANT = readFileSync(new URL("../../../crates/merlion-render/tests/fixtures/quadrant/campaigns.mmd", import.meta.url), "utf8");
 
@@ -189,6 +203,52 @@ test("checkLayerMap reports spec errors with their JSON path", () => {
   const unknown = checkLayerMap({ layerMap: 1, title: "t", zones: [zone("a", [{ id: "x", label: "X", colour: "red" }])] });
   assert.ok(unknown.some((d) => d.code === "E021" && d.message.includes("/zones/0/rows/0/cards/0/colour")), JSON.stringify(unknown));
   assert.throws(() => renderLayerMap(42), TypeError);
+});
+
+test("renderArchitecture takes a JSON string or an object and draws a view", () => {
+  initSync(bytes);
+  const result = renderArchitecture(ARCHITECTURE, { width: 960, strict: true, idPrefix: "arch" });
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  assert.ok(result.svg.includes('class="merlion merlion-architecture"'));
+  assert.ok(result.outline.startsWith("Architecture map. Data infrastructure by stage."));
+  assert.deepEqual(Object.keys(result).sort(), ["diagnostics", "error", "fuelUsed", "outline", "svg"]);
+  assert.equal(renderArchitecture(JSON.parse(ARCHITECTURE), { width: 960, strict: true, idPrefix: "arch" }).svg, result.svg);
+  const view = renderArchitecture(ARCHITECTURE, { view: "modern-bi", idPrefix: "arch" });
+  assert.ok(view.svg.includes('data-merlion-view="modern-bi"'));
+  assert.ok(view.svg.includes("merlion-arch-dim"));
+  const missing = renderArchitecture(ARCHITECTURE, { view: "nope" });
+  assert.equal(missing.svg, null);
+  assert.ok(missing.diagnostics.some((d) => d.code === "E027"), JSON.stringify(missing.diagnostics));
+  assert.equal(checkArchitecture(ARCHITECTURE, { strict: true }).some((d) => d.severity === "error"), false);
+});
+
+test("every architecture fixture and view renders the native bytes recorded in architecture-digests.txt", () => {
+  initSync(bytes);
+  const fixtures = new URL("../../../crates/merlion-render/tests/fixtures/", import.meta.url);
+  const lines = readFileSync(new URL("architecture-digests.txt", fixtures), "utf8").trim().split("\n");
+  assert.ok(lines.length >= 4);
+  for (const line of lines) {
+    const [label, svgDigest, outlineDigest] = line.split(" ");
+    const [name, view] = label.split("@");
+    const spec = readFileSync(new URL(`architecture/${name}`, fixtures), "utf8");
+    const result = renderArchitecture(spec, view ? { view } : undefined);
+    assert.equal(result.error, null, `${label}: ${JSON.stringify(result.diagnostics)}`);
+    const blanked = result.svg.replace(/data-merlion-version="[^"]*"/, 'data-merlion-version=""');
+    assert.equal(fnv1a64(blanked), svgDigest, label);
+    assert.equal(fnv1a64(result.outline), outlineDigest, label);
+  }
+});
+
+test("checkArchitecture reports spec errors with their JSON path", () => {
+  initSync(bytes);
+  const base = { architecture: 1, title: "t", columns: [{ id: "c" }] };
+  const d = checkArchitecture({ ...base, items: [{ id: "a", label: "A", at: { column: 0 } }, { id: "b", label: "B", at: { column: 0 } }] });
+  const e = d.find((d) => d.code === "E026");
+  assert.ok(e, JSON.stringify(d));
+  assert.ok(e.message.startsWith("`/items/1/at`"), e.message);
+  const unknown = checkArchitecture({ ...base, items: [{ id: "a", label: "A", at: { column: 0 } }], flows: [{ from: "a", to: "ghost" }] });
+  assert.ok(unknown.some((d) => d.code === "E027" && d.message.includes("/flows/0/to")), JSON.stringify(unknown));
+  assert.throws(() => renderArchitecture(42), TypeError);
 });
 
 test("checkChart reports spec errors with their JSON path", () => {

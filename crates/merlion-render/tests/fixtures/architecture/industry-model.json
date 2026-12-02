@@ -1,0 +1,82 @@
+{
+  "architecture": 1,
+  "title": "Industry data models on a data platform",
+  "description": "Sources land through ingestion into a raw layer, conform into curated industry models, and serve analytics and governed sharing; governed results feed back to the sources.",
+  "columns": [
+    { "id": "sources" },
+    { "id": "ingest" },
+    { "id": "platform" },
+    { "id": "outputs" }
+  ],
+  "zones": [
+    { "id": "source-band", "title": "Source systems", "header": "bar", "style": "filled", "role": "muted", "at": { "column": "sources", "rows": 2 } },
+    { "id": "ingest-band", "title": "Ingest and connect", "header": "bar", "style": "filled", "role": "muted", "at": { "column": "ingest", "rows": 2 } },
+    { "id": "platform-zone", "title": "Shared data platform", "header": "bar", "role": "accent", "cols": 2, "at": { "column": "platform", "rows": 2 } },
+    { "id": "consume", "title": "Analytics and apps", "header": "bar", "style": "filled", "role": "muted", "cols": 2, "at": { "column": "outputs", "row": 0 } },
+    { "id": "govern", "title": "Sharing and control", "header": "bar", "style": "filled", "role": "muted", "cols": 2, "at": { "column": "outputs", "row": 1 } },
+    { "id": "banner", "title": "Deploying the industry model", "header": "bar", "in": "platform-zone", "span": 2 },
+    { "id": "bronze", "title": "Raw layer: landing as received", "header": "bar", "style": "dashed", "in": "platform-zone" },
+    { "id": "silver", "title": "Curated layer: industry model", "header": "bar", "style": "dashed", "cols": 2, "in": "platform-zone" },
+    { "id": "foundation", "title": "Platform foundation", "header": "bar", "style": "dashed", "cols": 6, "in": "platform-zone", "span": 2 },
+    { "id": "silver-models", "style": "none", "in": "silver" },
+    { "id": "silver-scope", "style": "none", "in": "silver" },
+    { "id": "scope", "title": "Choose a scope", "header": "bar", "style": "dashed", "in": "silver-scope" },
+    { "id": "manifest", "style": "dashed", "in": "silver-scope" }
+  ],
+  "items": [
+    { "id": "core-systems", "label": "Operational databases", "icon": "database", "form": "icon", "in": "source-band" },
+    { "id": "business-apps", "label": "Finance and customer apps", "icon": "app", "form": "icon", "in": "source-band" },
+    { "id": "industry-apps", "label": "Line-of-business software", "icon": "gear", "form": "icon", "in": "source-band" },
+    { "id": "event-streams", "label": "Logs and event feeds", "icon": "stream", "form": "icon", "in": "source-band" },
+    { "id": "partner-data", "label": "Third-party data", "icon": "globe", "form": "icon", "in": "source-band" },
+
+    { "id": "connectors", "label": "Connector service", "icon": "pipeline", "form": "icon", "in": "ingest-band" },
+    { "id": "file-loader", "label": "Cloud file loader", "icon": "cloud", "form": "icon", "in": "ingest-band" },
+    { "id": "service-apis", "label": "REST endpoints", "icon": "api", "form": "icon", "in": "ingest-band" },
+    { "id": "message-bus", "label": "Message broker", "icon": "queue", "form": "icon", "in": "ingest-band" },
+    { "id": "bulk-files", "label": "Batch file drops", "icon": "folder", "form": "icon", "in": "ingest-band" },
+
+    { "id": "raw-data", "label": "Source records kept as received", "icon": "database", "form": "row", "in": "bronze" },
+    { "id": "source-tables", "label": "One table per source", "icon": "table", "form": "row", "in": "bronze" },
+    { "id": "batch-stream", "label": "Scheduled and continuous loads", "icon": "stream", "form": "row", "in": "bronze" },
+    { "id": "light-transform", "label": "Minimal cleanup, typed on read", "icon": "pipeline", "form": "row", "in": "bronze" },
+
+    { "id": "base-model", "label": "Shared analytical core model", "icon": "model", "form": "row", "in": "silver-models" },
+    { "id": "validated", "label": "Schemas checked against rules", "icon": "shield", "form": "row", "in": "silver-models" },
+    { "id": "keys", "label": "Keys and joins between entities", "icon": "table", "form": "row", "in": "silver-models" },
+    { "id": "tags", "label": "Sensitivity labels", "icon": "catalog", "form": "row", "in": "silver-models" },
+    { "id": "metric-tables", "label": "Tables ready for metrics", "icon": "chart", "form": "row", "in": "silver-models" },
+    { "id": "scope-options", "label": "Deploy one of", "form": "list", "check": true, "list": ["Whole model", "Core entities", "One business domain"], "in": "scope" },
+    { "id": "manifest-file", "label": "Model definition file published to the catalog", "icon": "code", "form": "row", "in": "manifest" },
+
+    { "id": "governed-catalog", "label": "Metadata catalog", "detail": "Owners and descriptions", "icon": "catalog", "form": "card", "in": "foundation" },
+    { "id": "table-format", "label": "Open table storage", "detail": "Versioned and transactional", "icon": "storage", "form": "card", "in": "foundation" },
+    { "id": "constraints", "label": "Integrity rules", "detail": "Keys and constraints", "icon": "lock", "form": "card", "in": "foundation" },
+    { "id": "classification", "label": "Data labels", "detail": "Search and policy", "icon": "search", "form": "card", "in": "foundation" },
+    { "id": "metric-views", "label": "Metric definitions", "detail": "Shared KPIs", "icon": "chart", "form": "card", "in": "foundation" },
+    { "id": "sample-data", "label": "Sample datasets", "detail": "Generated for tests", "icon": "notebook", "form": "card", "in": "foundation" },
+
+    { "id": "reporting", "label": "Reports and BI", "icon": "dashboard", "form": "icon", "in": "consume" },
+    { "id": "ask-data", "label": "Ask in plain language", "icon": "search", "form": "icon", "in": "consume" },
+    { "id": "features", "label": "Machine learning features", "icon": "model", "form": "icon", "in": "consume" },
+    { "id": "ops-dashboards", "label": "Live operations views", "icon": "chart", "form": "icon", "in": "consume" },
+    { "id": "downstream", "label": "Apps built on the data", "icon": "database", "form": "icon", "in": "consume", "span": 2 },
+
+    { "id": "secure-sharing", "label": "Partner sharing", "icon": "lock", "form": "icon", "in": "govern" },
+    { "id": "lineage", "label": "Lineage tracking", "icon": "users", "form": "icon", "in": "govern" },
+    { "id": "reusable-metrics", "label": "Shared metric catalog", "icon": "chart", "form": "icon", "in": "govern" },
+    { "id": "domain-deploy", "label": "Per-domain rollout", "icon": "globe", "form": "icon", "in": "govern" }
+  ],
+  "flows": [
+    { "id": "land", "from": "source-band", "to": "ingest-band", "step": 1, "note": "Sources land through connectors and loaders" },
+    { "id": "load", "from": "ingest-band", "to": "bronze" },
+    { "id": "conform", "from": "bronze", "to": "silver" },
+    { "from": "manifest", "to": "scope" },
+    { "id": "serve", "from": "platform-zone", "to": "consume", "step": 3, "note": "Curated models serve reporting, ML and apps" },
+    { "id": "share", "from": "platform-zone", "to": "govern", "step": 4, "note": "Governed sharing and lineage across domains" },
+    { "id": "feedback", "from": "source-band", "to": "govern", "around": "bottom", "step": 2, "note": "Governed results feed back to the source systems" }
+  ],
+  "views": [
+    { "id": "ingestion", "title": "Ingestion path", "lit": ["source-band", "ingest-band", "bronze", "land", "load"] }
+  ]
+}

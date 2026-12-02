@@ -1,0 +1,6 @@
+industry-model.json 0855ba28e0ac24db 18b4c7dc932afd98
+industry-model.json@ingestion 8ac18fb4a385843e 7e5213818d5fcbf9
+ecosystem.json 0f4fda958bfca6fd 38ffc85954e88390
+unified.json f07fa233a5b6dc0c 352a1eae407c7e7c
+unified.json@modern-bi 8f9fec7a7d69aa56 4ce436e63b7409b6
+container.json 5aa1f2b24cdc797b e2e0da3fc73d6283

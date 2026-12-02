@@ -24,7 +24,7 @@ Every stage is a pure function of its inputs; no stage reads the clock, the envi
 
 The stylesheet compiler is outside the pipeline: `stylesheet::compile` turns CSS text into a typed `Stylesheet` once per invocation, and a render receives only the resolved `Palette` ([ADR-0009](adr/0009-stylesheet.md)). The palette reaches Draw alone; it never affects measurement, layout or the layout hint.
 
-Charts enter through `render_chart` as a `merlion-chart/1` JSON spec, not Mermaid source ([chart.md](chart.md), [ADR-0012](adr/0012-chart-spec.md)). Their pipeline reads and resolves the spec in place of Parse, then measures, lays out and draws with the same text tables, emitter, theme tokens and fuel. Layer maps enter through `render_layer_map` as a `merlion-layer-map/1` JSON spec the same way ([layer-map.md](layer-map.md), [ADR-0016](adr/0016-layer-map.md)): the chart's JSON reader, then a layout that places cards by authored zone, row and column, then the diagram emitter.
+Charts enter through `render_chart` as a `merlion-chart/1` JSON spec, not Mermaid source ([chart.md](chart.md), [ADR-0012](adr/0012-chart-spec.md)). Their pipeline reads and resolves the spec in place of Parse, then measures, lays out and draws with the same text tables, emitter, theme tokens and fuel. Layer maps enter through `render_layer_map` as a `merlion-layer-map/1` JSON spec the same way ([layer-map.md](layer-map.md), [ADR-0016](adr/0016-layer-map.md)): the chart's JSON reader, then a layout that places cards by authored zone, row and column, then the diagram emitter. Architecture maps enter through `render_architecture` as a `merlion-architecture/1` JSON spec ([architecture-map.md](architecture-map.md), [ADR-0019](adr/0019-architecture-map.md)): the same reader, then a grid layout and a gutter router that run in passes under the same fuel, then the diagram emitter.
 
 The diagram model is one tagged enum per diagram type (`Flowchart`, `Sequence`, `State`, `Class`, `Er`, `Gantt`, `Quadrant`, …). Graph-shaped types (flowchart, state, class, ER) lower to a shared `LayeredGraph` and share one layout engine. Types with a fixed geometry (sequence, gantt, quadrant, timeline, pie, XY, packet, kanban) have their own layout modules and do no graph layout.
 
@@ -38,7 +38,7 @@ The diagram model is one tagged enum per diagram type (`Flowchart`, `Sequence`, 
 | `@fractalboxdev/merlion-wasm` | npm | The `.wasm` file plus hand-written JS glue and `.d.ts` |
 | `@fractalboxdev/merlion-rehype` | npm | rehype plugin over `@fractalboxdev/merlion-wasm` |
 | `@fractalboxdev/merlion-astro` | npm | Astro integration registering the rehype plugin |
-| `@fractalboxdev/merlion-view` | npm | `<merlion-view>` web component, independent of the renderer; it loads `interact.js` for Merlion diagrams and layer maps, and `interact-chart.js` for Merlion charts ([viewer.md](viewer.md#interaction)) |
+| `@fractalboxdev/merlion-view` | npm | `<merlion-view>` web component, independent of the renderer; it loads `interact.js` for Merlion diagrams, layer maps and architecture maps, and `interact-chart.js` for Merlion charts ([viewer.md](viewer.md#interaction)) |
 | `tools/fontgen` | Rust binary, not published | Generates the committed font metric tables |
 | `bench/` | Not published | Benchmark harness ([benchmark.md](benchmark.md)) |
 

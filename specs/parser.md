@@ -119,9 +119,11 @@ The `fix` field lets an editor or an LLM loop apply the repair to the source tex
 | `E011` FrontMatterUnsupported | Error | YAML outside the accepted subset, or nested beyond 64 |
 | `E012` DirectiveTooLarge | Error | `%%{init}%%` JSON nested beyond 64 or with a string over 4,096 bytes |
 | `E013` StylesheetTooLarge | Error | Stylesheet over 64 KiB, 512 rules, 32 declarations per rule, 8 selectors per token rule, 16 theme names, 256 role selectors or block depth 2, or compiled output over 64 KiB ([svg-output.md](svg-output.md#stylesheet)) |
-| `E020`–`E023` | Error | Chart specs: invalid JSON, spec shape, value, more than eight series ([chart.md](chart.md#diagnostics)). Layer-map specs use `E020` and `E021` with the same meanings ([layer-map.md](layer-map.md#diagnostics)) |
+| `E020`–`E023` | Error | Chart specs: invalid JSON, spec shape, value, more than eight series ([chart.md](chart.md#diagnostics)). Layer-map and architecture-map specs use `E020` and `E021` with the same meanings ([layer-map.md](layer-map.md#diagnostics), [architecture-map.md](architecture-map.md#diagnostics)) |
 | `E024` QuadrantValueOutOfRange | Error | A quadrant chart point coordinate outside 0–1 ([quadrant.md](quadrant.md#points)) |
-| `E025` LayerMapDuplicateId | Error | A layer-map id that an earlier zone, row or card already uses ([layer-map.md](layer-map.md#ids)) |
+| `E025` DuplicateSpecId | Error | A layer-map or architecture-map id that an earlier element already uses ([layer-map.md](layer-map.md#ids), [architecture-map.md](architecture-map.md#ids)) |
+| `E026` ArchitecturePlacement | Error | An architecture-map cell outside the grid or overlapping another, a `span` wider than its zone, zones nested deeper than 4 or in a cycle, a separator on column 0, or a flow joining an element to itself or to its own zone or column ([architecture-map.md](architecture-map.md#placement)) |
+| `E027` ArchitectureUnknownId | Error | An id that an architecture map's `in`, `at.column`, flow, view or `view` option names and no element of the right kind has ([architecture-map.md](architecture-map.md#ids)) |
 | `W010` StyleRejected | Warning | Style property or value outside the accepted set, including a quadrant chart point style outside `radius`, `color`, `stroke-color` and `stroke-width` ([quadrant.md](quadrant.md#point-styles)) |
 | `W011` ClassNameRejected | Warning | `classDef` name outside `[A-Za-z_][A-Za-z0-9_-]{0,63}` |
 | `W012` LabelTruncated | Warning | Label longer than 4,096 bytes |
@@ -136,6 +138,8 @@ The `fix` field lets an editor or an LLM loop apply the repair to the source tex
 | `W021`–`W023` | Warning | Sequence diagrams ([sequence.md](sequence.md#diagnostics)) |
 | `W024`–`W025` | Warning | State diagrams ([state.md](state.md#diagnostics)) |
 | `W026` LabelRepeatsEndpoint | Warning | A flowchart edge or state transition label names only its endpoints ([Endpoint labels](#endpoint-labels)) |
+| `W027` IconUnknown | Warning | An architecture-map `icon` outside the built-in set; the element draws no icon ([architecture-map.md](architecture-map.md#icons)) |
+| `W028` FlowUnrouted | Warning | An architecture-map flow with no open route through the gutters, drawn as a direct path ([architecture-map.md](architecture-map.md#flows)) |
 | `I010` UnmeasuredGlyph | Info | Code point outside the font table ([text-measurement.md](text-measurement.md)) |
 | `I011` ThemeConfigIgnored | Info | `theme`, `themeVariables` or `look` in front matter or `%%{init}%%` |
 | `I020` LayoutHintDiscarded | Info | Fewer than 50% of nodes survive ([layout.md](layout.md#stable-layout)) |

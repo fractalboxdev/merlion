@@ -20,5 +20,8 @@
 | [0016](0016-layer-map.md) | Layer maps from a JSON spec rendered by the core, not a flowchart mode or chart extension | Proposed |
 | [0017](0017-candlestick-direction.md) | Candle direction in the `ok` and `danger` roles, with hollow and solid bodies | Proposed |
 | [0018](0018-log-axis-positions.md) | Log axis positions from a fixed-point logarithm of the written decimal | Proposed |
+| [0019](0019-architecture-map.md) | Architecture maps from a native grid spec, with Mermaid block and architecture sources as later adapters | Proposed |
+
+Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 
 A superseding decision is a new ADR; the old one keeps its text and changes status to `Superseded by <link>`.

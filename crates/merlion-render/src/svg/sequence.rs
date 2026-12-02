@@ -110,7 +110,7 @@ fn participant_role(kind: ParticipantKind) -> Option<&'static str> {
 
 /// The six built-in tone roles, which sequences extend to clusters at the cluster mix
 /// (specs/svg-output.md#built-in-roles).
-const CLUSTER_TONES: [(&str, Role); 6] = [
+pub(super) const CLUSTER_TONES: [(&str, Role); 6] = [
     ("accent", Role::Accent),
     ("ok", Role::Ok),
     ("warn", Role::Warn),
@@ -166,7 +166,7 @@ fn sequence_roles(seq: &Sequence, frags: &[FragmentKind], on: bool) -> Roles {
 
 /// Cluster rules for the tone roles a fragment takes. `BUILT_IN` lists those six roles
 /// on nodes only, so a flowchart's bytes are unchanged and a fragment still tones.
-fn cluster_tone_rules(roles: &Roles, layer: &Layer) -> Vec<RoleRule> {
+pub(super) fn cluster_tone_rules(roles: &Roles, layer: &Layer) -> Vec<RoleRule> {
     let mut out = Vec::new();
     for (name, role) in CLUSTER_TONES {
         if !roles.uses(Kind::Cluster, name) {
