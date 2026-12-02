@@ -266,14 +266,18 @@ export class MerlionView extends Base {
     s.left = s.top = 0;
     // Side placement also caps height so long explanations remain scrollable.
     s.maxHeight = `${b.height}px`;
-    s.maxWidth = `${Math.min(320, b.width * 0.9)}px`;
+    // An authored detail panel (a region) holds paragraphs, so it reads at a wider measure.
+    s.maxWidth = `${Math.min(p.getAttribute("role") === "region" ? 400 : 320, b.width * 0.9)}px`;
     // Whole pixels rounded up: a cap at the rounded-down offset width wraps the last word.
     const r = p.getBoundingClientRect();
     const q = place(el.getBoundingClientRect(), b, Math.ceil(r.width), Math.ceil(r.height));
     s.visibility = q ? "" : "hidden";
     if (!q) return;
-    s.left = `${q.x}px`;
-    s.top = `${q.y}px`;
+    // At left 0, top 0 the popover sits at its containing block's origin: the viewport, or an
+    // ancestor that captures fixed positioning (a transform, or a container query's
+    // `container-type`). Placement is in viewport coordinates, so subtract that origin.
+    s.left = `${q.x - r.left}px`;
+    s.top = `${q.y - r.top}px`;
     if (q.h) s.maxHeight = `${q.h}px`;
     if (q.w) s.maxWidth = `${q.w}px`;
   }

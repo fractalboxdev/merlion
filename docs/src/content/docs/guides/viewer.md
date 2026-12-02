@@ -70,8 +70,10 @@ click AUDIT href "/docs/proof-audit/" "Purpose: Inspect compiled proofs.<br>Exam
 ```
 
 Keep the node's title short. Put its purpose, constraints and an example in the quoted
-tooltip; `<br>` separates lines. The viewer displays that text with **Read more** and
-**Close details**, in place of the connection list. With the diagram focused, arrow
+tooltip; `<br>` separates lines. The viewer shows each line as its own paragraph and
+sets a short leading label such as `Purpose:` in bold, as well as one after a ` · `
+separator (`Support: vendor SLA · Hardware: any GPU`). It displays that text with
+**Read more** and **Close details**, in place of the connection list. With the diagram focused, arrow
 keys preview blocks and Enter pins one. Inside the panel, arrow keys scroll the
 explanation. Escape closes it. Ctrl/⌘-click follows the source link directly.
 

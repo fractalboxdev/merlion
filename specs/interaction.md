@@ -196,6 +196,7 @@ The rules live in the base element's light-DOM sheet (`MerlionView.style`), a co
 - A flowchart or state diagram's `click NODE href "URL" "Explanation"` stores the explanation in the node group's escaped `data-merlion-description`. It uses the label cleaning and byte limit, including `<br>` line breaks; it contributes no visible label, layout extent or connection-outline text.
 - An unmodified click on a node with authored details opens its explanation instead of navigating. Ctrl/Meta/Shift/Alt-click keeps the link's normal behavior. Nodes without authored details keep their existing gestures.
 - The detail panel shows the node title, explanation, a **Read more** link to the node's validated URL, and **Close details**. It omits the connection list. Explanations use `textContent`; HTML is inert. Read-more URLs allow relative links, HTTP, HTTPS and mailto only.
+- Each explanation line is a paragraph, 6 px from the next. A **field label** is bold: 1 to 32 characters without `:`, `.` or `·`, starting with a non-space and followed by `: `, at the start of a line or after a ` · ` separator. `Purpose: Inspect proofs.` and `Support: vendor SLA · Hardware: any GPU.` carry labels; `https://…`, `10:30` and a colon past the first sentence do not. Paragraph and label styles are inline, so the page's rules for `p` reach neither in fullscreen.
 - The explanation panel is an accessible region with selectable text, clickable controls and scrolling. The live region announces the title and explanation. Arrow-key traversal previews details, Enter pins them, and Escape, background click, a second node click or **Close details** dismisses them.
 - Panel-originated keys retain native scrolling and control behavior; Escape remains available to dismiss details. The base viewer never pans or zooms in response to panel keys. The panel height stays within the visible box in normal and fullscreen views, including side placement.
 - Standalone SVGs, JavaScript-disabled pages and `interactive="off"` retain ordinary node links. Callback execution remains unsupported.
@@ -215,7 +216,7 @@ Built with `textContent` from [Text reconstruction](#text-reconstruction), top t
 
 - The popover is the base element's `part="tooltip"` element, in the host's shadow root, or inside the fullscreen `<dialog>` while it is open, since the modal dialog sits in the top layer above the host. `part` lets a page restyle it through `merlion-view::part(tooltip)` outside fullscreen.
 - Connection popovers are `aria-hidden`, because the live region speaks the node's outline line ([Keyboard](#keyboard-and-screen-readers)), and have `pointer-events: none`. Authored detail panels follow [Authored details](#authored-details).
-- Maximum width 320 px or 90% of the visible box, whichever is smaller; long words wrap with `overflow-wrap: anywhere`. Its style is inline (set through the CSSOM, so a strict CSP allows it): `--merlion-bg` background, `--merlion-fg` text, a translucent grey border, 6 px radius, 13 px system UI font regardless of zoom.
+- Maximum width 320 px (400 px for an authored detail panel) or 90% of the visible box, whichever is smaller; long words wrap with `overflow-wrap: anywhere`. Its style is inline (set through the CSSOM, so a strict CSP allows it): `--merlion-bg` background, `--merlion-fg` text, a translucent grey border, 6 px radius, 13 px system UI font regardless of zoom.
 - It is dismissed with the pin: tapping the target again, tapping the background, or Esc.
 
 ### Placement
@@ -227,6 +228,8 @@ Positioned against the element's bounding rectangle `E` and the visible box `C` 
 3. If no side of `E` has 48 px free inside `C` (a node zoomed to fill the view), the popover stays hidden; the highlight and the announcement still happen.
 
 The popover never overlaps `E`. Every view change (zoom, pan, fullscreen, resize) and the end of a zoom animation place it again.
+
+`E` and `C` are viewport rectangles, and the popover is `position: fixed`. An ancestor of the host that captures fixed positioning — a `transform`, `filter` or `contain`, or a `container-type` such as a docs theme's content card — moves the popover's origin off the viewport's. The host measures that origin with the popover at `left: 0; top: 0` and subtracts it, so the popover lands beside `E` inside such an ancestor too.
 
 ## Keyboard and screen readers
 
