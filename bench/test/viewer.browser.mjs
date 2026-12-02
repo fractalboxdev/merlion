@@ -77,6 +77,7 @@ for (const header of ["flowchart LR\nA[Alpha] --> B[Beta]", 'stateDiagram-v2\nst
       await page.locator('[data-merlion-id="A"]').click();
       await page.getByRole("button", { name: "Close details" }).waitFor();
       assert.equal(await page.getByRole("region", { name: "Alpha details" }).locator("div").nth(1).textContent(), "First line.\nSecond line.");
+      assert.equal(await page.getByRole("region", { name: "Alpha details" }).locator("p").count(), 2);
       assert.equal(await page.getByRole("link", { name: "Read more" }).getAttribute("href"), "http://merlion.test/details");
       assert.equal(page.url(), "http://merlion.test/");
       const [source] = await Promise.all([
