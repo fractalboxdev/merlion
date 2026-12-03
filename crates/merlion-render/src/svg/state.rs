@@ -226,7 +226,7 @@ fn push_state(out: &mut String, cx: &StateCtx, i: usize, diags: &mut Diagnostics
         g.y + crate::layout::measure::label_offset(node.shape, g.w, g.h, g.label.height),
         "merlion-label",
         &paint.text,
-        &cx.detail(),
+        &super::node_detail(chart, node, cx.base.roles.node(i), &cx.base.light, &paint),
     );
     out.push_str("</g>");
     if href.is_some() {
@@ -504,7 +504,8 @@ pub fn draw_state(
         chart,
         super::auto::enabled(chart, opts.auto_tone).then_some(light.builtins.as_slice()),
     );
-    let (src_rules, flags) = super::source_rules(chart, &roles, &light);
+    let details = super::has_detail_lines(geom);
+    let (src_rules, flags) = super::source_rules(chart, &roles, &light, details);
     if flags.fixed_colour {
         diags.emit_once(
             Severity::Info,
@@ -537,7 +538,7 @@ pub fn draw_state(
         let mut r = super::built_in_rules(&roles, d);
         r.extend(palette_dark);
         r.extend(marks::state_rules(&d.table));
-        (r, super::source_rules(chart, &roles, d).0)
+        (r, super::source_rules(chart, &roles, d, details).0)
     });
     let markers = super::collect_markers(chart, geom, &roles, &light);
 

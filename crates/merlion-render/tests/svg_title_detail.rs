@@ -76,9 +76,11 @@ fn diagrams_without_the_pattern_have_no_detail_rule() {
     }
 }
 
+/// A source `color` colours a node's detail lines as well as its title, in CSS and in the
+/// literal fallback, so detail lines stay readable on a dark source fill.
 #[test]
-fn source_colour_styles_the_title_and_detail_stays_muted() {
-    let src = format!("{OBSERVE}  classDef hot color:#ff0000\n  class q hot\n");
+fn source_colour_styles_the_title_and_its_detail_lines() {
+    let src = format!("{OBSERVE}  classDef hot color:#ff0000,fill:#222222\n  class q hot\n");
     let s = svg(&src);
     let id = root_id(&s);
     let css = style_text(&s);
@@ -86,7 +88,68 @@ fn source_colour_styles_the_title_and_detail_stays_muted() {
         css.contains(&format!("#{id} .merlion-c-hot text{{")),
         "{css}"
     );
-    assert!(s.contains("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#7b7d81\""));
+    assert!(
+        css.contains(&format!(
+            "#{id} .merlion-c-hot .merlion-detail{{fill:var(--merlion-c-hot-color, #ff0000);}}"
+        )),
+        "{css}"
+    );
+    assert_eq!(
+        s.matches("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#ff0000\"")
+            .count(),
+        2
+    );
+    assert!(!s.contains("fill=\"#7b7d81\">250 push slots"));
+}
+
+/// A node's own `style … color` does the same; a source style without a colour, and an
+/// unstyled node, keep the muted detail colour.
+#[test]
+fn style_colour_reaches_detail_lines_and_other_nodes_stay_muted() {
+    let src = concat!(
+        "flowchart LR\n",
+        "  a[\"**A**<br/>first detail\"] --> b[\"**B**<br/>second detail\"] --> c[\"**C**<br/>third detail\"]\n",
+        "  style a color:#00aa00\n",
+        "  classDef filled fill:#333333\n",
+        "  class b filled\n",
+    );
+    let s = svg(src);
+    assert!(s.contains("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#00aa00\">first detail"));
+    assert!(
+        s.contains("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#7b7d81\">second detail")
+    );
+    assert!(s.contains("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#7b7d81\">third detail"));
+    assert!(
+        style_text(&s).contains(" .merlion-detail{fill:#00aa00;}"),
+        "{}",
+        style_text(&s)
+    );
+}
+
+/// State diagrams lower to the same node drawing, so a `classDef` colour reaches their
+/// detail lines too.
+#[test]
+fn state_detail_lines_take_a_class_colour() {
+    let s = svg(concat!(
+        "stateDiagram-v2\n",
+        "  state \"**Idle**<br/>waiting for work\" as idle\n",
+        "  [*] --> idle\n",
+        "  classDef hot color:#ff0000,fill:#222222\n",
+        "  class idle hot\n",
+    ));
+    assert!(
+        s.contains("class=\"merlion-detail\" font-size=\"11.2\" fill=\"#ff0000\">waiting for work")
+    );
+    assert!(style_text(&s).contains(" .merlion-c-hot .merlion-detail{"));
+}
+
+/// Without detail lines, a source colour adds no detail rule, so such diagrams keep their bytes.
+#[test]
+fn a_source_colour_adds_no_detail_rule_without_detail_lines() {
+    let s = svg(
+        "flowchart LR\n  a[plain] --> b[also plain]\n  classDef hot color:#ff0000\n  class a hot\n",
+    );
+    assert!(!s.contains("merlion-detail"));
 }
 
 #[test]

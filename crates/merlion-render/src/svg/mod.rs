@@ -601,6 +601,8 @@ impl Paint {
 struct SourceStyles {
     rules: Vec<SourceRule>,
     fixed_colour: bool,
+    /// Whether some node label has detail lines, so a source colour also names them.
+    details: bool,
 }
 
 impl SourceStyles {
@@ -627,6 +629,17 @@ impl SourceStyles {
             (
                 alloc::format!("{} text", class),
                 color::text_decls(style, token),
+            ),
+            // A detail line's own `.merlion-detail` fill outranks the colour it would inherit
+            // from `text`, so a source colour names it too (specs/svg-output.md#text). A
+            // separate rule: a selector list would leave its second selector unscoped.
+            (
+                alloc::format!("{} .merlion-detail", class),
+                if self.details {
+                    color::text_decls(style, token)
+                } else {
+                    String::new()
+                },
             ),
         ] {
             if !body.is_empty() {
@@ -757,13 +770,47 @@ fn push_node(out: &mut String, cx: &Ctx, i: usize, diags: &mut Diagnostics) {
         g.y + crate::layout::measure::label_offset(node.shape, g.w, g.h, g.label.height),
         "merlion-label",
         &paint.text,
-        &cx.light.lit(Role::NodeDetail),
+        &node_detail(cx.chart, node, cx.roles.node(i), &cx.light, &paint),
     );
     out.push_str("</g>");
     if href.is_some() {
         out.push_str("</a>");
     }
     out.push('\n');
+}
+
+/// Whether some node label in `geom` has detail lines.
+fn has_detail_lines(geom: &Geometry) -> bool {
+    geom.nodes
+        .iter()
+        .any(|n| n.label.lines.iter().any(|l| l.detail))
+}
+
+/// The literal fill of a node's detail lines: its text colour when a source `color` (its
+/// `style`, or a `classDef` it carries) sets that colour, else the muted detail colour.
+fn node_detail(
+    chart: &Flowchart,
+    node: &Node,
+    roles: &[String],
+    layer: &Layer,
+    paint: &Paint,
+) -> String {
+    let sets = |c: &Option<crate::model::Color>| {
+        c.as_ref()
+            .filter(|c| **c != crate::model::Color::None)
+            .and_then(color::color_css)
+            .is_some()
+    };
+    let source = sets(&node.style.color)
+        || chart
+            .class_defs
+            .iter()
+            .any(|cd| roles.contains(&cd.name) && sets(&cd.style.color));
+    if source {
+        paint.text.clone()
+    } else {
+        layer.lit(Role::NodeDetail)
+    }
 }
 
 fn node_paint(chart: &Flowchart, node: &Node, roles: &[String], layer: &Layer) -> Paint {
@@ -1156,10 +1203,12 @@ fn source_rules(
     chart: &Flowchart,
     roles: &Roles,
     layer: &Layer,
+    details: bool,
 ) -> (Vec<SourceRule>, StyleClasses) {
     let mut src = SourceStyles {
         rules: Vec::new(),
         fixed_colour: false,
+        details,
     };
     let values = |name: &str| {
         [ClassProp::Fill, ClassProp::Stroke, ClassProp::Color].map(|p| layer.class_value(name, p))
@@ -1305,7 +1354,8 @@ pub fn draw_flowchart(
         chart,
         auto::enabled(chart, opts.auto_tone).then_some(light.builtins.as_slice()),
     );
-    let (src_rules, flags) = source_rules(chart, &roles, &light);
+    let details = has_detail_lines(geom);
+    let (src_rules, flags) = source_rules(chart, &roles, &light, details);
     if flags.fixed_colour {
         diags.emit_once(
             Severity::Info,
@@ -1330,7 +1380,7 @@ pub fn draw_flowchart(
     let dark_rules = dark.as_ref().map(|d| {
         let mut r = built_in_rules(&roles, d);
         r.extend(palette_dark);
-        (r, source_rules(chart, &roles, d).0)
+        (r, source_rules(chart, &roles, d, details).0)
     });
     let markers = collect_markers(chart, geom, &roles, &light);
     let cx = Ctx {
