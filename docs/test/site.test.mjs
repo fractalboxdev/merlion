@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries } from "../scripts/prepare.mjs";
+import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries, showcaseEntries } from "../scripts/prepare.mjs";
+import { formatOf } from "../src/lib/spec-figures.mjs";
 import { check } from "../../scripts/check-docs-alignment.mjs";
 import { headingAndLead, specHref, specId, SPECS_BASE } from "../src/lib/specs.mjs";
 
@@ -107,19 +108,20 @@ const slugOf = (text) =>
     .trim()
     .replace(/\s+/g, "-");
 
-test("the landing tiles cover every group and link to pages and headings that exist", () => {
+test("the landing tiles cover every kind, Mermaid first, and link to pages and headings that exist", () => {
   const { hero, tiles } = landingEntries();
   assert.equal(hero.length, 3);
-  for (const h of hero) assert.ok(h.source.length > 0 && !tiles.some((t) => t.file === h.file), h.file);
+  for (const h of hero) assert.ok(h.text.length > 0 && !tiles.some((t) => t.file === h.file), h.file);
   assert.ok(tiles.length >= 12, `${tiles.length} tiles`);
-  for (const group of ["diagrams", "charts", "maps"]) {
-    assert.ok(tiles.some((t) => t.group === group), group);
-  }
+  for (const kind of Object.keys(KINDS)) assert.ok(tiles.some((t) => t.kind === kind), kind);
+  const firstJson = tiles.findIndex((t) => t.source === "json");
+  assert.ok(tiles.slice(firstJson).every((t) => t.source === "json"), "Mermaid tiles come first");
+  assert.equal(new Set(tiles.map((t) => t.file)).size, tiles.length, "no fixture repeats");
   const sections = gallerySections();
   const docs = new URL("../src/content/docs/", import.meta.url);
   for (const t of tiles) {
     assert.ok(KINDS[t.kind], t.title);
-    assert.ok(t.source.length > 0, t.file);
+    assert.ok(t.text.length > 0, t.file);
     assert.match(t.href, /^\/[a-z0-9/-]*\/(#[a-z0-9-]+)?$/, t.href);
     const [path, anchor] = t.href.split("#");
     const gallery = /^\/gallery\/([a-z-]+)\/$/.exec(path);
@@ -136,4 +138,31 @@ test("the landing tiles cover every group and link to pages and headings that ex
       assert.ok(headings.some((h) => slugOf(h.replace(/^#+ /, "")) === anchor), t.href);
     }
   }
+});
+
+test("every format guide opens with a showcase of fixtures", () => {
+  const showcases = showcaseEntries();
+  const docs = new URL("../src/content/docs/", import.meta.url);
+  const formats = ["state-diagrams", "gantt-diagrams", "quadrant-charts", "charts", "layer-maps", "architecture-maps", "rings"];
+  assert.deepEqual(Object.keys(showcases).sort(), formats.map((f) => `guides/${f}`).sort());
+  for (const [id, list] of Object.entries(showcases)) {
+    assert.ok(existsSync(new URL(`${id}.md`, docs)), id);
+    assert.ok(list.length >= 2, id);
+    for (const e of list) assert.ok(KINDS[e.kind] && e.text.length > 0, `${id}: ${e.file}`);
+  }
+});
+
+test("the JSON guides' spec examples are whole specs that render", () => {
+  const docs = new URL("../src/content/docs/guides/", import.meta.url);
+  for (const [guide, render] of [
+    ["charts.md", "renderChart"],
+    ["layer-maps.md", "renderLayerMap"],
+    ["architecture-maps.md", "renderArchitecture"],
+  ]) {
+    const blocks = [...readFileSync(new URL(guide, docs), "utf8").matchAll(/^```json\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+    assert.ok(blocks.length > 0, guide);
+    assert.ok(blocks.some((b) => formatOf(b) === render), guide);
+  }
+  assert.equal(formatOf('{ "x": 1 }'), null);
+  assert.equal(formatOf("not json"), null);
 });
