@@ -293,6 +293,28 @@ impl Dec {
         self.add(&other.negated())
     }
 
+    /// The exact product `self × 10^k`.
+    pub fn scaled(&self, k: i64) -> Dec {
+        if self.is_zero() {
+            return Dec::zero();
+        }
+        Dec {
+            neg: self.neg,
+            digits: self.digits.clone(),
+            exp: self.exp.saturating_add(k),
+        }
+    }
+
+    /// The number of fractional digits the exact value has in plain notation: 0 for an
+    /// integer, 2 for `12.25`.
+    pub fn places(&self) -> u32 {
+        if self.is_zero() {
+            0
+        } else {
+            u32::try_from((-self.exp).max(0)).unwrap_or(u32::MAX)
+        }
+    }
+
     /// The order of the exact values, without aligning their exponents.
     pub fn compare(&self, other: &Dec) -> core::cmp::Ordering {
         use core::cmp::Ordering;
@@ -405,11 +427,6 @@ impl Dec {
         out
     }
 
-    /// The number of fractional digits the value has, without trailing zeros.
-    pub fn places(&self) -> u32 {
-        u32::try_from((-self.exp).max(0)).unwrap_or(u32::MAX)
-    }
-
     /// The number of significant digits: the coefficient's, without zeros at either end.
     pub fn digit_count(&self) -> usize {
         self.digits.len()
@@ -427,18 +444,6 @@ impl Dec {
             .rev()
             .fold(0u64, |c, &d| c * 10 + u64::from(d));
         Some((c, self.exp))
-    }
-
-    /// The exact product `self × 10^k`.
-    pub fn scaled(&self, k: i64) -> Dec {
-        if self.is_zero() {
-            return Dec::zero();
-        }
-        Dec {
-            neg: self.neg,
-            digits: self.digits.clone(),
-            exp: self.exp.saturating_add(k),
-        }
     }
 
     /// `floor(self / (c × 10^s))`, an exact integer, for `c ≥ 1`; zero for `c = 0`.

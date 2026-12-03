@@ -6,6 +6,7 @@
 //! pipeline: read → resolve → layout → draw, each a pure function of its inputs.
 
 pub mod arc;
+pub mod boxplot;
 pub mod cell;
 pub mod decimal;
 pub mod histogram;

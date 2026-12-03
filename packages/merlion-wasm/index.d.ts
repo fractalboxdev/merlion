@@ -157,9 +157,14 @@ export interface ChartAxis {
   format?: { decimals?: number; prefix?: string; suffix?: string; group?: boolean } | string;
 }
 
-/** A mark on a chart with axes. */
+/**
+ * A mark on a chart with axes. A `boxplot` reads one value per row on its linear or log
+ * axis and draws one box per category, or per series in a category: type 7 quartiles,
+ * whiskers to the furthest values within 1.5 interquartile ranges of the box, and the
+ * values beyond them as rings, every statistic an exact decimal (specs/chart.md#box-plots).
+ */
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "histogram";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "boxplot" | "histogram";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;

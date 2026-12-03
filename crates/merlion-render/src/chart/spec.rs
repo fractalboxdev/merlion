@@ -81,6 +81,8 @@ pub enum MarkType {
     Candlestick,
     /// A bridge: each bar starts where the previous one ended (specs/chart.md#waterfalls).
     Waterfall,
+    /// Each category's values as quartiles, whiskers and outliers (specs/chart.md#box-plots).
+    Boxplot,
     /// Rows binned on a linear `x` axis and counted (specs/chart.md#histograms).
     Histogram,
 }
@@ -97,6 +99,7 @@ impl MarkType {
             MarkType::Span => "span",
             MarkType::Candlestick => "candlestick",
             MarkType::Waterfall => "waterfall",
+            MarkType::Boxplot => "boxplot",
             MarkType::Histogram => "histogram",
         }
     }
@@ -673,13 +676,14 @@ impl Reader<'_> {
                 Some("span") => MarkType::Span,
                 Some("candlestick") => MarkType::Candlestick,
                 Some("waterfall") => MarkType::Waterfall,
+                Some("boxplot") => MarkType::Boxplot,
                 Some("histogram") => MarkType::Histogram,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"histogram\", \"arc\" or \"cell\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"boxplot\", \"histogram\", \"arc\" or \"cell\"",
                     );
                     return None;
                 }
@@ -796,6 +800,8 @@ impl Reader<'_> {
             Candlestick => &["type", "x", "open", "high", "low", "close", "label"],
             // A bar's direction sets its colour, and every row is one bar of one running sum.
             Waterfall => &["type", "x", "y", "measure", "label", "total"],
+            // A box summarises many rows, so no one row's label belongs beside it.
+            Boxplot => &["type", "x", "y", "series", "tone"],
             // A bin's height is its count of rows, so a histogram reads `x` alone.
             Histogram => &["type", "x", "bin", "tone"],
         };
@@ -842,18 +848,19 @@ impl Reader<'_> {
                     require(self, k);
                 }
             }
-            Waterfall => {
+            Waterfall | Boxplot => {
                 require(self, "x");
                 require(self, "y");
-                // Each row is one bar, so a constant category or change has no meaning.
+                // Each row is one bar, or one value of a box, so a constant category or
+                // value has no meaning.
+                let why = if mark.kind == Waterfall {
+                    "a waterfall draws one bar per row, so it takes a field name, not a constant"
+                } else {
+                    "a box plot summarises one value per row, so it takes a field name, not a constant"
+                };
                 for (k, v) in m.iter().filter(|(k, _)| k == "x" || k == "y") {
                     if matches!(v.kind, Kind::Obj(_)) {
-                        self.error(
-                            v.start,
-                            v.end,
-                            &child(path, k),
-                            "a waterfall draws one bar per row, so it takes a field name, not a constant",
-                        );
+                        self.error(v.start, v.end, &child(path, k), why);
                     }
                 }
             }

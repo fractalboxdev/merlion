@@ -1,0 +1,17 @@
+{
+  "chart": 1,
+  "title": "A box plot reads its values on a linear or log axis",
+  "x": { "type": "band" },
+  "y": { "type": "time" },
+  "data": [
+    { "sector": "Software", "ev_ebitda": "2026-01" },
+    { "sector": "Software", "ev_ebitda": "2026-02" },
+    { "sector": "Software", "ev_ebitda": "2026-03" },
+    { "sector": "Energy", "ev_ebitda": "2026-04" },
+    { "sector": "Energy", "ev_ebitda": "2026-05" },
+    { "sector": "Energy", "ev_ebitda": "2026-06" }
+  ],
+  "marks": [
+    { "type": "boxplot", "x": "sector", "y": "ev_ebitda" }
+  ]
+}

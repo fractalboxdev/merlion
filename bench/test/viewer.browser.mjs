@@ -201,7 +201,7 @@ const rows = (svg, key, onY = false) => svg.evaluate((svg, [key, onY]) => {
     .filter((el) => (onY ? el.dataset.merlionY : el.dataset.merlionX) === key)
     .map((el) => {
       const d = el.dataset;
-      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "") + (d.merlionShare ? ` (${d.merlionShare})` : "");
+      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "") + (d.merlionShare ? ` (${d.merlionShare})` : "") + (d.merlionQ1 ? ` (${d.merlionQ1} – ${d.merlionQ3})` : "");
       return [getComputedStyle(el).color, `■ ${d.merlionSeries != null ? `${d.merlionSeries}: ` : ""}${v}`];
     })
     .filter((r) => !seen.has(r.join()) && seen.add(r.join()))
@@ -218,7 +218,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   } finally { await page.close(); }
 });
 
-for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true], ["histogram-deal-sizes", false], ["histogram-returns", false]]) {
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true], ["boxplot-salaries", false], ["boxplot-multiples", true], ["boxplot-latency", true], ["histogram-deal-sizes", false], ["histogram-returns", false]]) {
   test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
     const t = await openCharts([[name]]);
     try {
@@ -294,6 +294,70 @@ for (const [name, onY] of [["waterfall-ebitda", false], ["waterfall-budget", tru
     } finally { await t.page.close(); }
   });
 }
+
+// A box plot's mark group carries `merlion-chart-bar`, so each box is an entry of its
+// category, read out by its median and quartiles; its outliers are not entries.
+for (const [name, onY] of [["boxplot-salaries", false], ["boxplot-latency", true]]) {
+  test(`${name}: each box reads out its median and quartiles, and the walk follows the categories`, async () => {
+    const t = await openCharts([[name]]);
+    try {
+      const svg = t.host().locator(":scope > svg");
+      const [initial] = await t.page.evaluate(() => window.html());
+      // Each category's readout rows, from the boxes' attributes in document order.
+      const keys = await svg.evaluate((s, onY) => {
+        const m = new Map();
+        for (const el of s.querySelectorAll(".merlion-chart-boxplot>.merlion-chart-item")) {
+          const d = el.dataset;
+          const k = onY ? d.merlionY : d.merlionX;
+          const row = `■ ${d.merlionSeries != null ? `${d.merlionSeries}: ` : ""}${onY ? d.merlionX : d.merlionY} (${d.merlionQ1} – ${d.merlionQ3})`;
+          m.set(k, [...(m.get(k) ?? []), row]);
+        }
+        return [...m];
+      }, onY);
+      assert.ok(keys.length >= 5, name);
+      await t.host().focus();
+      const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+      for (const [key, lines] of keys) {
+        await t.page.keyboard.press(onY ? "ArrowDown" : "ArrowRight");
+        const [shown] = await t.readout();
+        assert.deepEqual(shown, [key, ...lines], `${name} ${key}`);
+        assert.equal(await said(), [key, ...lines.map((l) => l.slice(2))].join(". "));
+        // The category's boxes are lit, never an outlier on its own.
+        const lit = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-lit")].map((el) => el.getAttribute("class")));
+        assert.equal(lit.length, lines.length, `${name} ${key}`);
+        assert.ok(lit.every((c) => c.startsWith("merlion-chart-item ")), lit.join());
+      }
+      assert.ok(await svg.evaluate((s) => s.querySelectorAll(".merlion-chart-outlier").length) > 0);
+      await t.page.keyboard.press(onY ? "ArrowDown" : "ArrowRight");
+      assert.equal((await t.readout())[0][0], keys[0][0]);
+      await t.page.keyboard.press("Escape");
+      assert.equal(await t.guide(), null);
+      assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    } finally { await t.page.close(); }
+  });
+}
+
+test("a box plot's legend hides a series' boxes with their outliers, and Show all restores the markup", async () => {
+  const t = await openCharts([["boxplot-latency"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    await t.host().focus();
+    await t.page.keyboard.press("2");
+    const hidden = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-boxplot .merlion-hidden")].map((el) => [el.getAttribute("class").split(" ")[0], el.dataset.merlionSeries]));
+    assert.ok(hidden.length > 5);
+    assert.ok(hidden.every(([, series]) => series === "p95"), JSON.stringify(hidden));
+    assert.ok(hidden.some(([c]) => c === "merlion-chart-outlier"));
+    // The readout lists the visible series only.
+    await t.page.keyboard.press("ArrowDown");
+    const [shown] = await t.readout();
+    assert.equal(shown.length, 2);
+    assert.ok(shown[1].startsWith("■ p50: "), shown[1]);
+    await t.page.keyboard.press("Escape");
+    await t.page.keyboard.press("2");
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+  } finally { await t.page.close(); }
+});
 
 test("a normalised stack reads out each segment's value as written and its share, and announces both", async () => {
   const t = await openCharts([["normalize-survey"]]);

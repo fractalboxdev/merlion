@@ -132,6 +132,8 @@ pub struct MarkData {
     /// Stack totals, in category order, for a stacked bar with `total`; the sums of the
     /// total and absolute bars, in row order, for a waterfall with `total`.
     pub totals: Vec<StackTotal>,
+    /// A box plot's boxes, in category order and then series order.
+    pub boxes: Vec<super::boxplot::Summary>,
     /// A histogram's edges and counts, once binned; its items are then its bins.
     pub bins: Option<Box<super::histogram::Bins>>,
 }
@@ -539,6 +541,15 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 );
             }
         }
+        Boxplot => {
+            let value = |s: ScaleType| matches!(s, ScaleType::Linear | ScaleType::Log);
+            if !((xs == ScaleType::Band && value(ys)) || (ys == ScaleType::Band && value(xs))) {
+                return fail(
+                    cx,
+                    "a box plot needs one band axis and one linear or log axis",
+                );
+            }
+        }
     }
     if m.series.is_some() && m.tone != Tone::Series {
         return fail(
@@ -623,9 +634,17 @@ pub fn resolve(
         fuel.burn(1)
             .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
         // A stacked item's second unit covers its running sum and its share of the total; a
-        // waterfall bar's covers its running sum.
+        // waterfall bar's covers its running sum. A box plot's value takes one unit per
+        // halving of the rows its mark draws, for its share of the sort.
         let waterfall = mark.kind == MarkType::Waterfall;
-        let per_item = if mark.stack || waterfall { 2 } else { 1 };
+        let per_item = if mark.stack || waterfall {
+            2
+        } else if mark.kind == MarkType::Boxplot {
+            let drawn = spec.data.iter().filter(|r| complete_row(mark, r)).count();
+            1 + super::boxplot::sort_units(drawn)
+        } else {
+            1
+        };
         let mut charge_item = |row: Option<&Row>| {
             fuel.burn(per_item)
                 .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
@@ -854,7 +873,9 @@ fn resolve_values(
     let mut marks = Vec::with_capacity(spec.marks.len());
     for (mi, m) in spec.marks.iter().enumerate() {
         let horizontal = match m.kind {
-            MarkType::Bar | MarkType::Waterfall => spec.y.scale == ScaleType::Band,
+            MarkType::Bar | MarkType::Waterfall | MarkType::Boxplot => {
+                spec.y.scale == ScaleType::Band
+            }
             MarkType::Interval => m.x2.is_some(),
             _ => false,
         };
@@ -873,6 +894,7 @@ fn resolve_values(
                 stack: false,
                 normalize: false,
                 totals: Vec::new(),
+                boxes: Vec::new(),
                 bins: None,
             });
             continue;
@@ -1053,6 +1075,7 @@ fn resolve_values(
             stack: m.stack,
             normalize: m.normalize,
             totals: Vec::new(),
+            boxes: Vec::new(),
             bins: None,
         });
     }
@@ -1156,6 +1179,9 @@ fn resolve_values(
         }
         if m.kind == MarkType::Histogram {
             super::histogram::run(&mut cx, spec, mi, m, &x_others, y_domain, budget);
+        }
+        if m.kind == MarkType::Boxplot {
+            super::boxplot::run(m, budget);
         }
     }
     // An authored domain is a promise about every value: a value outside it would draw

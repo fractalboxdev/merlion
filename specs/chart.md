@@ -75,6 +75,7 @@
 | `histogram` | `x`; `bin`, `tone` | `x` linear, `y` linear | One bar per bin of `x` values, as tall as the number of rows in the bin ([Histograms](#histograms)) |
 | `arc` | `theta`, `series`; `label`, `tone`, `inner`, `centre` | None | One ring of slices, one per row, each sized by its share of the total ([Arcs](#arcs)) |
 | `cell` | `x`, `y`, `fill`; `label` | Both `band` | One cell per row, at its column and row, shaded by its `fill` value ([Heatmaps](#heatmaps)) |
+| `boxplot` | `x`, `y`; `series`, `tone` | One `band`, one `linear` or `log` | One box per category, or per series in a category, summarising its rows' values as quartiles, whiskers and outliers ([Box plots](#box-plots)) |
 
 - A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
 - `series` is a field whose value names the item's series, or `{ "value": "<name>" }` naming one series for the whole mark. A mark with `series` must keep the default `tone`.
@@ -207,6 +208,77 @@ A `waterfall` mark draws a running sum one bar per row: a revenue bridge from on
 - `total` writes each total and absolute bar's sum beyond its far end, as a stack total sits ([Stacking](#stacking)).
 - A waterfall adds no legend entry.
 - A waterfall's value axis always spans zero, and a `total` sums every bar before it. A total of only some of the bars before it, stacked or grouped waterfall bars, and labels inside bars are out of scope.
+
+## Box plots
+
+A `boxplot` mark summarises each category's values as a box from the first to the third quartile, a line at the median, whiskers to the furthest values within 1.5 interquartile ranges of the box, and a ring for each value beyond them. Salary bands by level, valuation multiples by sector and response times by region are box plots. [ADR-0026](adr/0026-box-plot.md) records why the quartiles are type 7 and why every statistic is an exact decimal.
+
+```json
+{
+  "chart": 1,
+  "title": "Enterprise deals take twice as long to close as mid-market ones, 68.5 days against 34 at the median",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Days from first meeting to signature" },
+  "data": [
+    { "segment": "SMB", "days": "14" },
+    { "segment": "SMB", "days": "9" },
+    { "segment": "SMB", "days": "21" },
+    { "segment": "SMB", "days": "17" },
+    { "segment": "SMB", "days": "12" },
+    { "segment": "SMB", "days": "19" },
+    { "segment": "SMB", "days": "58" },
+    { "segment": "SMB", "days": "16" },
+    { "segment": "Mid-market", "days": "31" },
+    { "segment": "Mid-market", "days": "26" },
+    { "segment": "Mid-market", "days": "38" },
+    { "segment": "Mid-market", "days": "44" },
+    { "segment": "Mid-market", "days": "29" },
+    { "segment": "Mid-market", "days": "35" },
+    { "segment": "Mid-market", "days": "41" },
+    { "segment": "Mid-market", "days": "33" },
+    { "segment": "Enterprise", "days": "62" },
+    { "segment": "Enterprise", "days": "48" },
+    { "segment": "Enterprise", "days": "95" },
+    { "segment": "Enterprise", "days": "71" },
+    { "segment": "Enterprise", "days": "57" },
+    { "segment": "Enterprise", "days": "66" },
+    { "segment": "Enterprise", "days": "84" },
+    { "segment": "Enterprise", "days": "180" }
+  ],
+  "marks": [{ "type": "boxplot", "x": "segment", "y": "days" }]
+}
+```
+
+| Member | Required | Meaning |
+|---|---|---|
+| `x`, `y` | yes | Field names: each row's category on the band axis and its value on the linear or log axis |
+| `series` | no | A field whose value names the row's series; the rows of one category and one series form one box |
+| `tone` | no | `"series"` (default), `"neutral"` or `"accent"`, as on other marks; only without `series` |
+
+### Rows and boxes
+
+- One axis must be `band` and the other `linear` or `log`; any other pair fails with `E021` at `/marks/{i}`. A band `x` axis draws vertical boxes left to right, a band `y` axis horizontal boxes top to bottom.
+- `x` and `y` are field names; `{ "value": … }` fails with `E021`. A box plot takes no `label`, `stack` or `total` (`E021`): a box summarises many rows, so no one row's label belongs beside it.
+- Each row with a category and a value is one value of its category's box, or with `series` of its category's and series' box. A row whose category or value is missing or `null` is not drawn and counts toward `I041`, as on other marks. A category with no value draws no box.
+- A value must be a linear value ([Values](#values)), else `E022` at `/data/{row}/{field}`; on a log axis it must be above zero. Every value must lie inside an authored domain (`E022`), outliers included, since a chart never clips a mark.
+- Boxes draw in category order, and within a category in series order.
+
+### Statistics
+
+- The `n` values of a box, sorted, are `x₀ … xₙ₋₁`. Quartile `k` of 1, 2 or 3 sits at `h = (n − 1) × k / 4`: it is `x⌊h⌋ + (h − ⌊h⌋) × (x⌊h⌋₊₁ − x⌊h⌋)`, the definition Hyndman and Fan call type 7 and the default of R's `quantile`, NumPy, pandas and Excel's `QUARTILE.INC`. The second quartile is the median; with an even `n` it is the exact mean of the two middle values. One value is every statistic of its box.
+- The fences lie at `q1 − 1.5 × (q3 − q1)` and `q3 + 1.5 × (q3 − q1)`. The lower whisker ends at the least value at or above the lower fence, and the upper whisker at the greatest value at or below the upper fence. When that value lies inside the box, the whisker ends at the box's edge instead: values `0`, `10`, `10`, `10` have `q1 = 7.5`, the lower fence at `3.75` and no value between it and `7.5`, so the lower whisker ends at `7.5` and `0` is an outlier.
+- Values below the lower fence or above the upper fence are outliers; a value on a fence is not.
+- Statistics use exact decimal arithmetic on the values as written, as stacks and waterfalls do: values sort and compare as decimals, so `"48.25"` and `"48.250"` are equal, and a quartile's weights are quarters, so it has at most two more fractional digits than the values it lies between. A position is the correctly rounded binary64 value of its statistic.
+- A statistic prints in plain decimal notation with the mark's precision, the most fractional digits any of the mark's values is written with, or more where its exact value needs them: values `"1.50"`, `"2"`, `"3"` and `"4"` print `q1` as `1.875` and the median as `2.50`. The minimum, the maximum and the whisker ends are values of the box and print with the same precision.
+
+### Boxes
+
+- A box's slot on the band axis is the slot of a bar: 72% of its category step, at most 48 px per series on a vertical chart and 22 px on a horizontal one. Boxes of several series in one category sit side by side in series order with a 2 px gap; a mark without `series` takes the whole slot. A chart that also draws bars gives bars and boxes the same slots.
+- The box runs from `q1` to `q3` on the value axis, filled with its colour at 20% opacity under a 1.25 px outline of the colour. The median line crosses the box's full width at 2.5 px, twice the outline's width, so it stands apart from the box's edges without colour.
+- A 1.25 px whisker runs from each box edge to its end, along the box's centre line, with a cap at the end half the box's width. A whisker that ends at the box's edge draws its cap on the edge.
+- Each outlier is a ring of radius 3 px at its value on the box's centre line, filled with the background colour and stroked 1.25 px in the box's colour.
+- A box plot adds no item labels. With `series`, the legend names each series, as for other marks.
+- Precomputed statistics in place of rows, whisker rules other than 1.5 interquartile ranges, notches, jittered or swarmed values beside a box, and a box plot without a band axis are out of scope.
 
 ## Histograms
 
@@ -457,7 +529,7 @@ The chart's top-level `fill` object sets the scale:
 | `data-merlion-x-domain` | Present when `x` is `linear`, `log` or `time`: `{min} {max}`, the domain the chart draws with, after widening. Linear and log: in data units, the shortest decimal that reads back as the same binary64 value, never with an exponent; a computed log domain prints its ends as powers of ten (`10 10000000`), and is absent when an end lies outside the binary64 range. Time: `YYYY-MM-DDTHH:MM:SSZ`, UTC |
 
 - An item's position along a linear or time `x` axis is `x + (v − min) / (max − min) × w` to the geometry's two decimals, with `v`, `min` and `max` read as numbers, or on a time axis as milliseconds since the Unix epoch. Along a log `x` axis it is `x + (lg v − lg min) / (lg max − lg min) × w` with `lg = log₁₀`, to the same two decimals.
-- Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. A waterfall's or a histogram's group also carries `merlion-chart-bar`, so the viewer reads its bars as bar entries ([chart-interaction.md](chart-interaction.md#model)). Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
+- Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. A waterfall's or a histogram's group also carries `merlion-chart-bar`, so the viewer reads its bars as bar entries ([chart-interaction.md](chart-interaction.md#model)), and so does a box plot's group, so the viewer reads each box as one. Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
 
 | Attribute | Value |
 |---|---|
@@ -468,6 +540,9 @@ The chart's top-level `fill` object sets the scale:
 | `data-merlion-sum` | On a waterfall bar: the running sum after it, as printed |
 | `data-merlion-series` | The series name |
 | `data-merlion-share` | On a segment of a normalised stack, and on each point of a normalised area: its share of the stack, as printed ([Normalised stacks](#normalised-stacks)) |
+| `data-merlion-n` | On a box: the number of values it summarises |
+| `data-merlion-min`, `-q1`, `-q3`, `-max` | On a box: the least value, the first and third quartiles and the greatest value, as printed ([Box plots](#box-plots)); its median is in `data-merlion-y`, or `data-merlion-x` on a band `y` axis |
+| `data-merlion-lower`, `-upper` | On a box: the ends of its lower and upper whiskers, as printed |
 | `data-merlion-points` | On a line or area path: the number of points |
 
 - Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
@@ -475,10 +550,11 @@ The chart's top-level `fill` object sets the scale:
 - The `<title>` of a normalised segment or point carries ` ({share})` right after its value: `Cloud: Q1 2025, 412.6 (34.4%)`, or on a horizontal bar `Raise a lot: 98 (31.4%), Banking`.
 - A candle item has the class `merlion-chart-up` or `merlion-chart-down`, which sets `color` from `--merlion-ok` or `--merlion-danger`, in place of a series class. It holds a `<line class="merlion-chart-stroke">` wick, then a `<rect>` body stroked in `currentColor`: `merlion-chart-hollow`, filled with `--merlion-bg`, when rising; `merlion-chart-solid`, filled with `currentColor`, when falling. Its `<title>` is `{x} | open {o} | high {h} | low {l} | close {c}`. The stylesheet carries these four rules only when the chart draws a candle or a waterfall.
 - A waterfall bar item has the class `merlion-chart-up` for an increase, `merlion-chart-down` for a decrease, or `merlion-chart-neutral` for a total or absolute bar. It holds one `<rect>` stroked in `currentColor`: `merlion-chart-hollow` for an increase, else `merlion-chart-solid`. Its `<title>` is `{category} | change {value} | sum {sum}` for a relative bar, and `{category} | total {value}` or `{category} | absolute {value}` otherwise. The connectors are one `<path class="merlion-chart-connector">` in the mark's group, before its items; the stylesheet carries its rule only when the chart draws a waterfall.
+- A box item carries its series' or tone's class and holds a `<path class="merlion-chart-stroke merlion-chart-whisker">` with both whiskers and their caps, a `<rect class="merlion-chart-box">`, a `<line class="merlion-chart-stroke merlion-chart-median">`, then one `<g class="merlion-chart-outlier">` per outlier in value order. Its `<title>` is `{category} | n {n} | min {min} | q1 {q1} | median {median} | q3 {q3} | max {max} | whiskers {lower} to {upper}`, after `{series}: ` when the box has a series. An outlier group carries its row's `data-merlion-row`, position and series attributes, each as written, its row's tooltip as a dot's, and a `<circle>`. The stylesheet carries the box and outlier rules only when the chart draws a box. The generated `<desc>` names the mark `box plot`.
 - A histogram bin item has no `data-merlion-row`. Its `data-merlion-x` is its range, `[a, b)`, or `[a, b]` for the last bin, `data-merlion-x2` its upper edge `b`, and `data-merlion-y` its count. It holds one `<path class="merlion-chart-fill">`, and its `<title>` is `{range} | count {n}`.
 - Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals and waterfall sums `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, each with a 3 px `stroke` in the background colour painted under its fill (`paint-order: stroke`, also written as attributes), axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
-- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each normalised mark adds a `share` column after the fields, in mark order: a row's share of its stack, or `-` for a row the mark does not draw. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order. Each waterfall then adds a `{category field} | sum` line and one `{category} | {sum}` line per bar, in row order. A histogram adds ` Histogram of {field}: {n} values in {b} bins of {step}.` to the first line, with `n` the values counted, prints its field in no row line, and adds a `{field} | count` line and one `{range} | {count}` line per bin, in edge order.
+- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each normalised mark adds a `share` column after the fields, in mark order: a row's share of its stack, or `-` for a row the mark does not draw. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order. Each waterfall then adds a `{category field} | sum` line and one `{category} | {sum}` line per bar, in row order. Each box plot then adds a `{category field} | n | min | q1 | median | q3 | max | lower whisker | upper whisker` line, with ` | {series field}` after the category field when it has `series`, or ` | series` for a constant series, and one line per box in drawing order. A histogram adds ` Histogram of {field}: {n} values in {b} bins of {step}.` to the first line, with `n` the values counted, prints its field in no row line, and adds a `{field} | count` line and one `{range} | {count}` line per bin, in edge order.
 
 An arc chart ([Arcs](#arcs)) differs in these points:
 
@@ -500,7 +576,7 @@ A heatmap ([Heatmaps](#heatmaps)) differs in these points:
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, a `stack` other than `true`, `false` or `"normalize"`, `total` without `stack` on a bar, `label` on a stacked bar; `zero` on a log axis, a bar, waterfall, stacked area or area without `y2` on a log axis; a constant `x` or `y` on a waterfall; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie; a cell mark beside another mark or off two band axes, `series` or `height` in a heatmap, `fill` outside one, `mid` on a sequential scale; a histogram off a linear `x` and a linear `y` axis, beside a mark other than a rule or span, with a constant `x`, or with `zero: false` on `y`; `bin` on another mark or with an unknown member |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, a `stack` other than `true`, `false` or `"normalize"`, `total` without `stack` on a bar, `label` on a stacked bar; `zero` on a log axis, a bar, waterfall, stacked area or area without `y2` on a log axis; a constant `x` or `y` on a waterfall; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie; a cell mark beside another mark or off two band axes, `series` or `height` in a heatmap, `fill` outside one, `mid` on a sequential scale; a box plot off one band and one linear or log axis, or with a constant `x` or `y`; a histogram off a linear `x` and a linear `y` axis, beside a mark other than a rule or span, with a constant `x`, or with `zero: false` on `y`; `bin` on another mark or with an unknown member |
 | `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a negative value or a zero total in a normalised stack, an authored domain other than `[0, 100]` on its axis, a value on that axis outside 0 to 100; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"`; a waterfall row without a category or value, a `measure` cell other than `"relative"`, `"total"` or `"absolute"`, a repeated or out-of-order category, a total that differs from its running sum, a running sum outside an authored domain or past the binary64 range; two cells with one `x` and `y`, a cell value outside `fill.domain`, a `fill.domain` whose minimum is not below its maximum, a midpoint not strictly inside `fill.domain`; a histogram step at or below zero or with more than 19 significant digits, more than 200 bins, a bin edge past the binary64 range or not above the previous edge in binary64, no default step that keeps the edges inside the binary64 range, a count above an authored `y` domain |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
@@ -517,10 +593,10 @@ A heatmap ([Heatmaps](#heatmaps)) differs in these points:
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point, each candle, each waterfall bar, each slice and each cell counts once), a second unit per item of a stacked mark for its sum, total and share, per waterfall bar for its running sum, per slice for its sum and shares and per cell for its shade, plus one per mark, against `fuel`; a histogram counts one unit per value and one per bin |
-| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, a normalised segment's share twice at 6 bytes, stack totals and an arc's total once; a waterfall bar's measure counts twice as 8 bytes, and its running sum three times, once more where `total` writes it; a cell's `x`, `y` and `fill` values count twice, its label once, and a heatmap's domain ends and midpoint once; a histogram's values count nothing, each bin edge eight times its printed length plus 8 bytes, and each count three times its length plus 8 bytes |
+| Fuel | One unit per drawn item (each line or area point, each candle, each waterfall bar, each slice and each cell counts once), a box plot's value `⌈log₂ R⌉` more for its share of the sort, where `R` is the number of rows the mark draws, a second unit per item of a stacked mark for its sum, total and share, per waterfall bar for its running sum, per slice for its sum and shares and per cell for its shade, plus one per mark, against `fuel`; a histogram counts one unit per value and one per bin |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, a normalised segment's share twice at 6 bytes, stack totals and an arc's total once; a waterfall bar's measure counts twice as 8 bytes, and its running sum three times, once more where `total` writes it; a cell's `x`, `y` and `fill` values count twice, its label once, and a heatmap's domain ends and midpoint once; a box's seven statistics and its count count twice; a histogram's values count nothing, each bin edge eight times its printed length plus 8 bytes, and each count three times its length plus 8 bytes |
 
-The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total, each waterfall sum and an arc's total count toward the text limit once summed, before the text is built; each histogram edge and count counts once computed, before its text is built, and a histogram's bins take their fuel once counted, at most 200. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. A share or a normalised position takes a fixed number of passes over the digits of its stack's sum, as the sum itself does, so its item's second unit covers it ([Normalised stacks](#normalised-stacks)). Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
+The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total, each waterfall sum and an arc's total count toward the text limit once summed, before the text is built, as each box's statistics do once computed; each histogram edge and count counts once computed, before its text is built, and a histogram's bins take their fuel once counted, at most 200. A box plot sorts each box's values with a stable `O(n log n)` sort whose comparisons each read at most the shorter value's digits, so each level of the sort reads a value's digits a bounded number of times, and a value's `⌈log₂ R⌉` sort units cover its levels, as a sum's unit covers a pass over its digits. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. A share or a normalised position takes a fixed number of passes over the digits of its stack's sum, as the sum itself does, so its item's second unit covers it ([Normalised stacks](#normalised-stacks)). Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
 ## Out of scope
 
@@ -533,6 +609,7 @@ Labels inside stack segments, facets and small multiples, a second value axis, l
 - `crates/merlion-render/tests/chart_waterfall.rs` checks that each relative bar starts exactly where the previous bar ended and each total or absolute bar at zero, connectors at the running sum between two bars and none into an absolute bar, bar widths, exact sums at an authored bound and beyond binary64 precision, a total's check against its running sum, the direction classes and fills, values as written in attributes, tooltips and the outline, labels beyond each far end clear of bars and tick labels at widths from 240 to 960 px, the value domain, the crosshair markup, fuel and the text limit, and each error with its JSON path, with category errors and a total's error reported together.
 - `crates/merlion-render/tests/chart_histogram.rs` checks bin membership for values on an edge written with up to 400 digits, a binary64 neighbour of an edge, a JSON number and a decimal string of one value, the closed last bin, negative values, anchors and long anchors, the default step and equal values, a default step no finer than the written digits or the binary64 spacing and with both end edges inside the binary64 range, anchors and steps written with trailing zeros, bins covering rules, spans and an authored domain, bar geometry with its 1 px gap and narrow bins, tick labels on edges that never overlap at widths from 240 to 960 px, long edge labels wrapped clear of the axis title, whole count ticks, values as printed in attributes, tooltips and the outline, the crosshair markup, fuel, the text limit and the 200-bin limit, and each error with its JSON path from `tests/fixtures/chart/invalid/histogram-*.json` and `bin-without-histogram.json`, with every value outside an authored domain reported.
 - `crates/merlion-render/tests/chart_cell.rs` checks heatmaps: cell order and source values, shades against `10 + 90 × d / s` rounded half up in integer arithmetic, including values whose binary64 ratio rounds the other way, both sides of a diverging scale and computed domains, the scale legend and its gradient stops, a flat strip for a domain whose ends are equal, two-line scale ends, `I041` for a `null` value, upright column labels and every `k`-th kept label, cells, labels, ticks and scale ends kept apart on generated grids at widths from 240 to 960 px, some with ends of up to 19 digits, label and halo colours with their contrast in the `light`, `dark`, `harbour` and `lantern` themes, fuel and the drawn-text limit, and one fixture per heatmap error in `tests/fixtures/chart/invalid/`.
+- `crates/merlion-render/tests/chart_boxplot.rs` checks every fixture box's statistics, attributes, tooltip and outline line against an independent type 7 computation in scaled integers, box tables after a stacked bar's totals table, outliers as exactly the values beyond the fences, as written, quartiles for one to eleven values, an even count's median as the exact mean, a value on a fence and one 10⁻¹⁹ beyond it, a whisker that ends at the box's edge, the mark's precision and equal values written differently, values that differ beyond binary64 precision and 2,000 values of 400 digits, box, median, whisker and outlier positions on linear and log scales, series slots, the stroke widths and rules, the crosshair markup, labels kept apart at widths from 240 to 960 px, fuel, the drawn-text limit, `I041`, and each error with its JSON path from `tests/fixtures/chart/invalid/boxplot-*.json`, with errors in several members reported together.
 - `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

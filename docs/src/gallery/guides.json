@@ -176,6 +176,12 @@
     },
     {
       "kind": "chart",
+      "title": "Valuation multiples by sector, as box plots",
+      "file": "crates/merlion-render/tests/fixtures/chart/boxplot-multiples.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "A rate inside its forecast band",
       "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
       "width": 560
