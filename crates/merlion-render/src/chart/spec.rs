@@ -167,6 +167,44 @@ pub struct Spec {
     pub height: Option<f64>,
 }
 
+/// The one mark of an arc chart (specs/chart.md#arcs). Every channel is a field name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArcMark {
+    pub theta: String,
+    pub series: String,
+    pub label: Option<String>,
+    /// A field whose cells are `"series"` or `"neutral"`.
+    pub tone: Option<String>,
+    /// The hole's radius as a share of the outer radius; 0 draws a pie.
+    pub inner: f64,
+    pub centre: Option<String>,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A chart without axes: one ring of slices (specs/chart.md#arcs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArcSpec {
+    pub title: String,
+    pub description: Option<String>,
+    pub data: Vec<Row>,
+    pub mark: ArcMark,
+    pub series_domain: Option<Vec<Lit>>,
+    pub legend: Option<bool>,
+}
+
+/// The two kinds of chart a spec can hold.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Chart {
+    /// Marks on an `x` and a `y` axis.
+    Axes(Spec),
+    /// One `arc` mark and no axes.
+    Arc(ArcSpec),
+}
+
+/// The default hole of an arc: a donut.
+pub const ARC_INNER: f64 = 0.6;
+
 /// Limits of one spec (specs/chart.md#limits).
 pub const MAX_ROWS: usize = json::MAX_ITEMS;
 pub const MAX_MARKS: usize = 16;
@@ -557,7 +595,7 @@ impl Reader<'_> {
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\" or \"candlestick\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\" or \"arc\"",
                     );
                     return None;
                 }
@@ -764,6 +802,227 @@ impl Reader<'_> {
         }
     }
 
+    /// The arc mark (specs/chart.md#arcs).
+    fn arc_mark(&mut self, v: &Value, path: &str) -> Option<ArcMark> {
+        let m = self.members(v, path)?;
+        self.known(
+            m,
+            &[
+                "type", "theta", "series", "label", "tone", "inner", "centre",
+            ],
+            path,
+        );
+        let mut mark = ArcMark {
+            theta: String::new(),
+            series: String::new(),
+            label: None,
+            tone: None,
+            inner: ARC_INNER,
+            centre: None,
+            start: v.start,
+            end: v.end,
+        };
+        let mut centre_at = None;
+        for (k, v) in m {
+            let p = child(path, k);
+            match k.as_str() {
+                "theta" => mark.theta = self.field(v, &p).unwrap_or_default(),
+                "series" => mark.series = self.field(v, &p).unwrap_or_default(),
+                "label" => mark.label = self.field(v, &p),
+                "tone" => mark.tone = self.field(v, &p),
+                "inner" => {
+                    if let Some(n) = self.number(v, &p, 0.0, 0.9) {
+                        mark.inner = n;
+                    }
+                }
+                "centre" => {
+                    mark.centre = self.string(v, &p, MAX_LABEL);
+                    centre_at = Some((v.start, v.end));
+                }
+                _ => {}
+            }
+        }
+        for k in ["theta", "series"] {
+            if !m.iter().any(|(n, _)| n == k) {
+                self.error(
+                    mark.start,
+                    mark.end,
+                    path,
+                    &alloc::format!("an arc mark needs `{}`", k),
+                );
+            }
+        }
+        if let Some((s, e)) = centre_at {
+            if mark.inner == 0.0 {
+                self.error(
+                    s,
+                    e,
+                    &child(path, "centre"),
+                    "needs a hole: a pie (`inner: 0`) has none",
+                );
+            }
+        }
+        Some(mark)
+    }
+
+    /// The marks of an arc chart: exactly one, the arc.
+    fn arc_marks(&mut self, v: &Value) -> Option<ArcMark> {
+        let Kind::Arr(items) = &v.kind else {
+            return None;
+        };
+        if items.len() > MAX_MARKS {
+            self.error(
+                v.start,
+                v.end,
+                "/marks",
+                &alloc::format!("expected 1 to {} marks, found {}", MAX_MARKS, items.len()),
+            );
+            return None;
+        }
+        let mut arc = None;
+        let mut seen = false;
+        for (i, it) in items.iter().enumerate() {
+            let path = index("/marks", i);
+            let kind = match &it.kind {
+                Kind::Obj(m) => m
+                    .iter()
+                    .find(|(k, _)| k == "type")
+                    .and_then(|(_, t)| t.as_str()),
+                _ => None,
+            };
+            match kind {
+                Some("arc") if !seen => {
+                    seen = true;
+                    arc = self.arc_mark(it, &path);
+                }
+                Some("arc") => self.error(it.start, it.end, &path, "a chart holds one arc"),
+                Some(other) => {
+                    let msg = alloc::format!(
+                        "an arc draws without axes, so it cannot share a chart with a {} mark",
+                        crate::diag::excerpt(other)
+                    );
+                    self.error(it.start, it.end, &path, &msg);
+                }
+                None => {
+                    self.error(
+                        it.start,
+                        it.end,
+                        &path,
+                        "an arc draws without axes, so it cannot share a chart with another mark",
+                    );
+                }
+            }
+        }
+        arc
+    }
+
+    /// An arc chart's members (specs/chart.md#the-chart): no axes and no `height`.
+    fn arc_chart(&mut self, root: &Value, m: &[(String, Value)]) -> Option<ArcSpec> {
+        let get = |k: &str| m.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+        for k in ["x", "y", "height"] {
+            if let Some(v) = get(k) {
+                self.error(
+                    v.start,
+                    v.end,
+                    &child("", k),
+                    "does not apply to an arc chart, which has no axes",
+                );
+            }
+        }
+        let (title, description) = self.head(root, m);
+        let data = self.rows(root, get("data"));
+        let mark = get("marks").and_then(|v| self.arc_marks(v));
+        let series_domain = get("series").and_then(|v| self.series_domain(v));
+        let legend = get("legend").and_then(|v| self.boolean(v, "/legend"));
+        if self.diags.has_errors() {
+            return None;
+        }
+        Some(ArcSpec {
+            title: title?,
+            description,
+            data,
+            mark: mark?,
+            series_domain,
+            legend,
+        })
+    }
+
+    /// `chart`, `title` and `description`, which every chart shares.
+    fn head(&mut self, root: &Value, m: &[(String, Value)]) -> (Option<String>, Option<String>) {
+        let get = |k: &str| m.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+        match get("chart") {
+            Some(v) if matches!(&v.kind, Kind::Num(n) if n == "1") => {}
+            Some(v) => self.error(v.start, v.end, "/chart", "expected the format version 1"),
+            None => self.error(
+                root.start,
+                root.end,
+                "",
+                "missing member `chart` (the format version, 1)",
+            ),
+        }
+        let title = match get("title") {
+            Some(v) => self.string(v, "/title", MAX_TITLE),
+            None => {
+                self.missing(root, "title");
+                None
+            }
+        };
+        let description =
+            get("description").and_then(|v| self.string(v, "/description", MAX_DESCRIPTION));
+        (title, description)
+    }
+
+    fn missing(&mut self, root: &Value, k: &str) {
+        self.error(
+            root.start,
+            root.start + 1,
+            "",
+            &alloc::format!("missing member `{}`", k),
+        )
+    }
+
+    /// `data`: 1 to [`MAX_ROWS`] rows.
+    fn rows(&mut self, root: &Value, v: Option<&Value>) -> Vec<Row> {
+        let mut data = Vec::new();
+        match v {
+            Some(v) => match &v.kind {
+                Kind::Arr(items) if items.is_empty() => {
+                    self.error(v.start, v.end, "/data", "needs at least one row")
+                }
+                Kind::Arr(items) if items.len() > MAX_ROWS => self.error(
+                    v.start,
+                    v.end,
+                    "/data",
+                    &alloc::format!("more than {} rows", MAX_ROWS),
+                ),
+                Kind::Arr(items) => {
+                    for (i, it) in items.iter().enumerate() {
+                        if let Some(row) = self.row(it, &index("/data", i)) {
+                            data.push(row);
+                        }
+                    }
+                }
+                _ => self.error(
+                    v.start,
+                    v.end,
+                    "/data",
+                    &alloc::format!("expected an array of rows, found {}", v.type_name()),
+                ),
+            },
+            None => self.missing(root, "data"),
+        }
+        data
+    }
+
+    /// `series`: `{ "domain": [...] }` with 1 to [`super::MAX_SERIES`] names.
+    fn series_domain(&mut self, v: &Value) -> Option<Vec<Lit>> {
+        let sm = self.members(v, "/series")?;
+        self.known(sm, &["domain"], "/series");
+        sm.iter()
+            .find(|(k, _)| k == "domain")
+            .and_then(|(_, d)| self.lits(d, "/series/domain", 1, super::MAX_SERIES))
+    }
+
     fn row(&mut self, v: &Value, path: &str) -> Option<Row> {
         let m = self.members(v, path)?;
         if m.len() > MAX_FIELDS {
@@ -822,8 +1081,39 @@ fn index(path: &str, i: usize) -> String {
     alloc::format!("{}/{}", path, i)
 }
 
-/// Reads a spec. Errors go to `diags`; `None` means the spec cannot be drawn.
+/// Whether `marks` holds an `arc`, which makes the spec an arc chart.
+fn holds_arc(marks: Option<&Value>) -> bool {
+    let Some(Kind::Arr(items)) = marks.map(|v| &v.kind) else {
+        return false;
+    };
+    items.iter().any(|it| match &it.kind {
+        Kind::Obj(m) => m
+            .iter()
+            .any(|(k, t)| k == "type" && t.as_str() == Some("arc")),
+        _ => false,
+    })
+}
+
+/// Reads a chart with axes. Errors go to `diags`; `None` means the spec cannot be drawn
+/// as a chart with axes. An arc chart, which [`read_chart`] returns, fails with `E021`.
 pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec> {
+    match read_chart(src, max_depth, diags)? {
+        Chart::Axes(spec) => Some(spec),
+        Chart::Arc(_) => {
+            diags.emit(
+                Severity::Error,
+                E_SPEC,
+                json::span(src, 0, 0),
+                String::from("an arc chart has no axes: read it with `read_chart`"),
+            );
+            None
+        }
+    }
+}
+
+/// Reads a spec of either kind. Errors go to `diags`; `None` means the spec cannot be
+/// drawn.
+pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Chart> {
     let root = match json::parse(src, max_depth) {
         Ok(v) => v,
         Err(e) => {
@@ -858,74 +1148,25 @@ pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec
         "",
     );
     let get = |k: &str| m.iter().find(|(n, _)| n == k).map(|(_, v)| v);
-    match get("chart") {
-        Some(v) if matches!(&v.kind, Kind::Num(n) if n == "1") => {}
-        Some(v) => r.error(v.start, v.end, "/chart", "expected the format version 1"),
-        None => r.error(
-            root.start,
-            root.end,
-            "",
-            "missing member `chart` (the format version, 1)",
-        ),
+    if holds_arc(get("marks")) {
+        return r.arc_chart(&root, m).map(Chart::Arc);
     }
-    let missing = |r: &mut Reader, k: &str| {
-        r.error(
-            root.start,
-            root.start + 1,
-            "",
-            &alloc::format!("missing member `{}`", k),
-        )
-    };
-    let title = match get("title") {
-        Some(v) => r.string(v, "/title", MAX_TITLE),
-        None => {
-            missing(&mut r, "title");
-            None
-        }
-    };
-    let description = get("description").and_then(|v| r.string(v, "/description", MAX_DESCRIPTION));
+    let (title, description) = r.head(&root, m);
     let x = match get("x") {
         Some(v) => r.axis(v, "/x"),
         None => {
-            missing(&mut r, "x");
+            r.missing(&root, "x");
             None
         }
     };
     let y = match get("y") {
         Some(v) => r.axis(v, "/y"),
         None => {
-            missing(&mut r, "y");
+            r.missing(&root, "y");
             None
         }
     };
-    let mut data = Vec::new();
-    match get("data") {
-        Some(v) => match &v.kind {
-            Kind::Arr(items) if items.is_empty() => {
-                r.error(v.start, v.end, "/data", "needs at least one row")
-            }
-            Kind::Arr(items) if items.len() > MAX_ROWS => r.error(
-                v.start,
-                v.end,
-                "/data",
-                &alloc::format!("more than {} rows", MAX_ROWS),
-            ),
-            Kind::Arr(items) => {
-                for (i, it) in items.iter().enumerate() {
-                    if let Some(row) = r.row(it, &index("/data", i)) {
-                        data.push(row);
-                    }
-                }
-            }
-            _ => r.error(
-                v.start,
-                v.end,
-                "/data",
-                &alloc::format!("expected an array of rows, found {}", v.type_name()),
-            ),
-        },
-        None => missing(&mut r, "data"),
-    }
+    let data = r.rows(&root, get("data"));
     let mut marks = Vec::new();
     match get("marks") {
         Some(v) => match &v.kind {
@@ -949,26 +1190,15 @@ pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec
                 &alloc::format!("expected an array of marks, found {}", v.type_name()),
             ),
         },
-        None => missing(&mut r, "marks"),
+        None => r.missing(&root, "marks"),
     }
-    let series_domain = match get("series") {
-        Some(v) => match r.members(v, "/series") {
-            Some(sm) => {
-                r.known(sm, &["domain"], "/series");
-                sm.iter()
-                    .find(|(k, _)| k == "domain")
-                    .and_then(|(_, d)| r.lits(d, "/series/domain", 1, super::MAX_SERIES))
-            }
-            None => None,
-        },
-        None => None,
-    };
+    let series_domain = get("series").and_then(|v| r.series_domain(v));
     let legend = get("legend").and_then(|v| r.boolean(v, "/legend"));
     let height = get("height").and_then(|v| r.number(v, "/height", 120.0, 2_000.0));
     if r.diags.has_errors() {
         return None;
     }
-    Some(Spec {
+    Some(Chart::Axes(Spec {
         title: title?,
         description,
         x: x?,
@@ -978,5 +1208,5 @@ pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec
         series_domain,
         legend,
         height,
-    })
+    }))
 }

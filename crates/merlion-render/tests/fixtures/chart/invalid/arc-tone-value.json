@@ -1,0 +1,34 @@
+{
+  "chart": 1,
+  "title": "Ownership after the seed round",
+  "data": [
+    {
+      "holder": "Founders",
+      "pct": "77.8",
+      "kind": "series"
+    },
+    {
+      "holder": "Lead investor",
+      "pct": "10.8",
+      "kind": "accent"
+    },
+    {
+      "holder": "Employee pool",
+      "pct": "8.6",
+      "kind": "series"
+    },
+    {
+      "holder": "Angels",
+      "pct": "2.8",
+      "kind": "series"
+    }
+  ],
+  "marks": [
+    {
+      "type": "arc",
+      "theta": "pct",
+      "series": "holder",
+      "tone": "kind"
+    }
+  ]
+}

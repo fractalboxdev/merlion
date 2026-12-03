@@ -1,0 +1,49 @@
+{
+  "chart": 1,
+  "title": "Ownership after the seed round",
+  "data": [
+    {
+      "holder": "Holder 1",
+      "pct": "11"
+    },
+    {
+      "holder": "Holder 2",
+      "pct": "12"
+    },
+    {
+      "holder": "Holder 3",
+      "pct": "13"
+    },
+    {
+      "holder": "Holder 4",
+      "pct": "14"
+    },
+    {
+      "holder": "Holder 5",
+      "pct": "15"
+    },
+    {
+      "holder": "Holder 6",
+      "pct": "16"
+    },
+    {
+      "holder": "Holder 7",
+      "pct": "17"
+    },
+    {
+      "holder": "Holder 8",
+      "pct": "18"
+    },
+    {
+      "holder": "Holder 9",
+      "pct": "19"
+    }
+  ],
+  "marks": [
+    {
+      "type": "arc",
+      "theta": "pct",
+      "series": "holder"
+    }
+  ]
+}

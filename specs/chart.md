@@ -18,12 +18,12 @@
 | `chart` | the number `1` | yes | Format version |
 | `title` | string, 1–200 characters | yes | The chart's accessible name, written into `<title>`. The chart draws no visible title: the host page draws the figure's frame (number, title, source, notes) as text it can wrap and select |
 | `description` | string, at most 2,000 characters | no | Replaces the generated `<desc>` |
-| `x`, `y` | axis object | yes | The two axes ([Axes](#axes)) |
+| `x`, `y` | axis object | yes, except in an arc chart | The two axes ([Axes](#axes)). An arc chart has none ([Arcs](#arcs)) |
 | `data` | array of 1–10,000 row objects | yes | Each row maps at most 64 field names to a string, a number or `null` |
 | `marks` | array of 1–16 mark objects | yes | Drawn in array order, except that `span` marks draw first ([Marks](#marks)) |
 | `series` | `{ "domain": [...] }` | no | Series names in colour order, 1–8 of them |
-| `legend` | boolean | no | Default: drawn when two or more series are drawn |
-| `height` | number, 120–2,000 | no | Total SVG height in px for a chart whose `y` axis is not `band`; a band `y` axis sets the height from its categories |
+| `legend` | boolean | no | Default: drawn when two or more series are drawn, and always in an arc chart |
+| `height` | number, 120–2,000 | no | Total SVG height in px for a chart whose `y` axis is not `band`; a band `y` axis sets the height from its categories, and an arc chart from its ring |
 
 ## Axes
 
@@ -69,11 +69,12 @@
 | `rule` | Exactly one of `x`, `y`; `text`, `tone`, `dash`, `thickness` | That axis linear, log or time | A line across the whole plot at the value |
 | `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear, log or time | A shaded band across the whole plot between the values |
 | `candlestick` | `x`, `open`, `high`, `low`, `close`; `label` | `x` band or time, `y` linear | A wick from `low` to `high` and a body from `open` to `close` ([Candlesticks](#candlesticks)) |
+| `arc` | `theta`, `series`; `label`, `tone`, `inner`, `centre` | None | One ring of slices, one per row, each sized by its share of the total ([Arcs](#arcs)) |
 
 - A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
 - `series` is a field whose value names the item's series, or `{ "value": "<name>" }` naming one series for the whole mark. A mark with `series` must keep the default `tone`.
 - `label` is a field; its value is drawn beside the item exactly as written. A bar labels outward from zero; an interval labels past its far end, to the right or above; a dot labels to the right, except that on a band `y` axis a dot at the low end of its row's dots and intervals labels to the left, so a dumbbell's labels sit outside its segment; a candlestick labels above its wick; a line labels its last point.
-- `tone` is `"series"` (default), `"neutral"` (the `line` role, for context marks) or `"accent"` (the `accent` role).
+- `tone` is `"series"` (default), `"neutral"` (the `line` role, for context marks) or `"accent"` (the `accent` role). On an arc, `tone` names a field instead, so each slice takes its own tone ([Arcs](#arcs)).
 - `text` is the note of a rule or span, at most 80 characters. A rule across `x` writes its note in a row above the plot, right of the line, or left of it when the right side is taken; a third note at the same place sits inside the plot. A rule across `y` writes its note above the line at the plot's right edge. A span writes its note inside its top-left corner.
 - `thickness` is the stroke width in px, 1–40. An interval defaults to 2 px when `neutral`, else 45% of the band width up to 12 px; a rule defaults to 1.25 px.
 - A member a mark type does not accept fails with `E021`, as does a mark missing a required member.
@@ -108,6 +109,65 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - `label` writes its value above the wick, wrapped to the spacing less 4 px, from 24 to 160 px, and moved inward where it would cross the plot's left or right edge. The gutter above the plot holds the tallest candle label.
 - A row missing any of the five values, or its `label`, is not drawn and counts toward the mark's `I041`.
 - A candlestick adds no legend entry.
+
+## Arcs
+
+An `arc` mark draws how one whole divides among a few parts: an ownership split, a budget by category, a vote share. Each row is one slice of one ring, and each slice's angle is its value's share of the total. [ADR-0020](adr/0020-arc-mark.md) records why the ring is a mark in a chart without axes.
+
+```json
+{
+  "chart": 1,
+  "title": "Founders keep three quarters after the seed round",
+  "data": [
+    { "holder": "Founders", "pct": "77.8" },
+    { "holder": "Lead investor", "pct": "10.8" },
+    { "holder": "Employee pool", "pct": "8.6" },
+    { "holder": "Angels", "pct": "2.8" }
+  ],
+  "marks": [{ "type": "arc", "theta": "pct", "series": "holder", "label": "pct", "centre": "77.8% founders" }]
+}
+```
+
+| Member | Required | Meaning |
+|---|---|---|
+| `theta` | yes | The field holding each slice's value |
+| `series` | yes | The field naming each slice's series |
+| `label` | no | A field whose value is drawn beside its slice, exactly as written |
+| `tone` | no | A field whose value is `"series"` or `"neutral"` in each row; a missing or `null` cell is `"series"`. A neutral slice draws in the `line` role, so a context slice such as "Other" or "Unissued" stays grey beside the subject |
+| `inner` | no | The hole's radius as a share of the outer radius, from 0 to 0.9; default 0.6. `0` draws a pie |
+| `centre` | no | Text drawn in the hole, at most 80 characters, written as given: a total or a headline |
+
+### The chart
+
+- A chart with an `arc` mark holds that one mark and no other. Any other mark, or a second arc, fails with `E021` at `/marks/{i}`.
+- An arc chart has no axes. `x`, `y` or `height` on it fails with `E021` at its path.
+- `theta`, `series`, `label` and `tone` are field names; `{ "value": … }` fails with `E021`. A field no row has fails with `E021`, as on every mark.
+- `centre` with `inner: 0` fails with `E021` at `/marks/0/centre`: a pie has no hole to hold it.
+
+### Slices
+
+- Every row is a slice. Its `theta` value must be a linear value ([Values](#values)) above zero. Zero, a negative value, or a missing or `null` cell fails with `E022` at `/data/{row}/{field}`, or at `/data/{row}` when the cell is missing.
+- Its `series` value names the slice: a string, or a number's text as written. A missing or `null` series fails with `E022`. Two rows of one series fail with `E022` at the second.
+- Series order and colours follow [Series and colour](#series-and-colour): `series.domain` when given, else row order. A series outside the domain fails with `E022`, a ninth with `E023`. A slice takes `--merlion-series-{k}` for its series position `k`, or the `line` role when neutral. A neutral slice keeps its position, so making one slice neutral never recolours the others.
+- A `tone` cell other than `"series"` or `"neutral"` fails with `E022`.
+- Slices run clockwise from 12 o'clock in series order.
+- The total is the exact sum of the values as written, as a stack sums ([Stacking](#stacking)), printed in plain decimal notation with as many fractional digits as the most precise value.
+- Angles count in hundredths of a degree, 36,000 to the circle. Each slice but the largest takes `36000 × value / total`, rounded half up from the exact ratio, and at least 1. The largest slice, the first in series order among equal values, takes what the others leave, so the angles sum to exactly 360°.
+- A slice's share is `100 × value / total` with one fractional digit, rounded half up from the exact ratio, followed by `%`: `77.8%`. A share that rounds to zero prints `<0.1%`. Each share is rounded on its own, so shares need not sum to `100.0%`.
+
+### Geometry
+
+- The legend sits above the ring, as on other charts, and lists every slice in series order; a neutral slice's swatch is grey. `legend: false` hides it.
+- The ring's outer diameter is `clamp(round(0.45 × width), 120, 320)` px, reduced to the width left after an 8 px margin on each side and the label columns. The ring and its columns are centred across the chart as one group. The hole's radius is `inner` times the outer radius.
+- Each slice is outlined 1 px in the background colour, so neighbouring slices separate in every theme.
+- A label first tries its slice, centred at `max(0.62, (1 + inner) / 2)` of the outer radius: at the slice's middle angle, then at angles alternately after and before the middle in steps of 0.5°, staying inside the slice. It takes the first angle at which its box, grown 2 px on each side, lies inside the slice. An inside label draws with a 3 px halo in the background colour, so it reads on every series colour.
+- A label that fits at no angle goes to a column beside the ring: right of the ring for a slice whose middle angle is below 180°, else left. Labels wrap to `clamp(0.22 × width, 48, 140)` px. Each column starts beyond the ring's widest point, so no label crosses the ring, and takes width only on its own side.
+- In each column, labels keep their slices' order from top to bottom. Each label has an elbow 8 px beyond the ring at its slice's middle angle. Neighbouring elbows of a column keep 3 px apart in height: an elbow below 3 and 9 o'clock moves further out along its radius, away from the elbow above it, and an elbow above them moves out away from the elbow below it. An elbow moves at most 24 px further out, and never past the column's first lane.
+- A label sits level with its elbow, and moves down only as far as it must to clear the label above it by 2 px.
+- A leader joins each column label to its slice: a radial segment from 2 px outside the ring to the elbow, then a horizontal segment, then, for a label that moved down, a vertical segment and a horizontal one into the label. Each label in a column has its own vertical lane, the lanes 3 px apart and the topmost label's farthest from the ring, so leaders never cross the ring or each other.
+- Columns take width from the ring, and a smaller ring can push another label out of its slice. Placement repeats until no further label leaves its slice.
+- `centre` is drawn at the chart's `font_size`. It sits in the middle of the hole, wrapped to the widest width, in 4 px steps down from the hole's diameter less 4 px, at which no word breaks and its box, grown 2 px on each side, lies inside the hole. When no width fits, it sits below the ring and its labels, centred and wrapped to the chart's width less the margins.
+- The chart's height holds the legend, the ring, its labels and the centre text, with an 8 px margin above and below.
 
 ## Log axes
 
@@ -189,13 +249,20 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
 - The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
 
+An arc chart ([Arcs](#arcs)) differs in these points:
+
+- The root carries `data-merlion-total`, the total as printed, in place of `data-merlion-plot`, `data-merlion-axes` and `data-merlion-x-domain`, so the viewer attaches no chart interaction to it ([chart-interaction.md](chart-interaction.md#loading)). The generated `<desc>` names the chart `Donut chart` or `Pie chart`, the `theta` and `series` fields, the slice count and the total.
+- Each slice is a `merlion-chart-item` with `data-merlion-row`, `data-merlion-series`, `data-merlion-theta` (the value as written), `data-merlion-share` and `data-merlion-angles`. The angles are `{start} {end}` in degrees clockwise from 12 o'clock, printed from the hundredths: `0 280.08`. The item holds one `<path class="merlion-chart-slice">`, and its `<title>` is `{series} | {value} | {share}`.
+- A slice label is `merlion-chart-label`, with `merlion-chart-inside` when drawn in its slice, and carries its slice's `data-merlion-series`. A leader is a `<path class="merlion-chart-leader">` carrying the same attribute. The centre text is `merlion-chart-centre`. The stylesheet carries these rules only in an arc chart.
+- The outline is `Chart. {title}. {n} rows. Series: {series, in series order}. Total {total}.`, then a header line `{series field} | {theta field} | share`, with the label field before `share` when it is a third field, then one line per row in row order.
+
 ## Diagnostics
 
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"` |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -211,18 +278,18 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point and each candle counts once), a second unit per item of a stacked mark for its sum and total, plus one per mark, against `fuel` |
-| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals once |
+| Fuel | One unit per drawn item (each line or area point, each candle and each slice counts once), a second unit per item of a stacked mark for its sum and total and per slice for its sum and shares, plus one per mark, against `fuel` |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once |
 
-The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total counts toward the text limit once summed, before its text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
+The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total and an arc's total count toward the text limit once summed, before the text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
 ## Out of scope
 
-Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
+Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and chart interaction. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
 
 ## Validation
 
-- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick or log-axis error in `tests/fixtures/chart/invalid/`. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick, log-axis or arc error in `tests/fixtures/chart/invalid/`. For arcs it checks that slice angles sum to exactly 36,000 hundredths with the remainder on the largest slice, shares and totals from exact ratios, slice paths against their angles, and that labels clear each other, the ring and the chart's edges at widths from 240 to 960 px, 320 px among them. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
 - `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

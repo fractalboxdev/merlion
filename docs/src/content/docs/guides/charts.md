@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, rule and span charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, rule, span, donut and pie charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -58,6 +58,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `candlestick` | Open, high, low and close per row: a wick from low to high and a body from open to close |
 | `rule` | A reference line across the plot, with an optional note |
 | `span` | A shaded window across the plot, with an optional note |
+| `arc` | A donut or pie of one slice per row, in a chart without axes |
 
 ## Stacks
 
@@ -149,6 +150,36 @@ Daily open, high, low and close, one candle per row:
 - Hover a candle, or read the outline, for `2026-03-02 | open 100.00 | high 100.38 | low 98.37 | close 99.35`: all four values as written.
 - A high below the open or close, or a low above them, fails with `E022` naming the cell.
 
+## Donuts and pies
+
+A part-to-whole split, one slice per row:
+
+```json
+{
+  "chart": 1,
+  "title": "Founders keep three quarters after the seed round",
+  "data": [
+    { "holder": "Founders", "pct": "77.8" },
+    { "holder": "Lead investor", "pct": "10.8" },
+    { "holder": "Employee pool", "pct": "8.6" },
+    { "holder": "Angels", "pct": "2.8" }
+  ],
+  "marks": [
+    { "type": "arc", "theta": "pct", "series": "holder", "label": "pct", "centre": "77.8% founders" }
+  ]
+}
+```
+
+- An arc chart has no `x`, `y` or `height`, and holds one `arc` and no other mark. It sets its own height from the ring, its labels and the legend.
+- `theta` names each slice's value, and `series` its name. Slices run clockwise from 12 o'clock in series order: the order of `series.domain`, else first appearance. Every value must be above zero, and each series has one slice.
+- Each slice's angle is its exact share of the total, in hundredths of a degree. The largest slice takes the rounding remainder, so the slices always make one turn, and every slice keeps at least a hundredth of a degree. Shares print to one decimal, from the exact ratio: `<0.1%` for a sliver, never `0.0%`.
+- `inner` sets the hole, as a fraction of the radius: `0.6` by default, `0` for a pie. `centre` writes text in the hole, and drops below the ring when the hole is too small to hold it with every word whole.
+- A `label` sits in its slice when it fits there. Otherwise it moves to a column beside the ring with a leader line, so thin slices never draw overlapping text.
+- `tone` names a field, not a value: a row whose field holds `"neutral"` draws grey, for slices such as "Other" or "Unassigned". The slice keeps its colour slot, so the other series keep their colours.
+- Hover a slice, or read the outline, for `Founders | 77.8 | 77.8%`: the value as written and its share. The outline lists every slice and the exact total.
+
+A pie is the same mark with `"inner": 0`; its labels sit in the slices that hold them.
+
 ## A log axis
 
 When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
@@ -192,6 +223,8 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - `stack` without `series`, or on an area with `y2` (`E021`).
 - A candle whose high is below its open or close, or whose low is above them (`E022`).
 - Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
+- A slice of zero, a negative value, or no value (`E022`): leave the row out, or fold it into another slice.
+- Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 
@@ -229,3 +262,5 @@ host.addEventListener("merlion-brush", (e) => {
 ```
 
 `from` and `to` are numbers on a `linear` or `log` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. On a `log` axis the range follows the axis: a drag across its middle third spans the middle third of its decades. An authored domain must hold every value the chart draws, so the handler keeps only the rows inside the range; a `rule` or `span` at a constant position outside it still fails, and the handler then keeps the chart as drawn. It replaces only the `<svg>`, so the host keeps its controls and state. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
+
+A donut or pie has no axes, so the viewer leaves it static: each slice keeps its tooltip, and the outline lists every slice.

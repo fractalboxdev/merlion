@@ -5,6 +5,7 @@
 //! outline line drawn from it shows the same text. The pipeline mirrors the diagram
 //! pipeline: read → resolve → layout → draw, each a pure function of its inputs.
 
+pub mod arc;
 pub mod decimal;
 pub mod json;
 pub mod layout;
@@ -44,8 +45,10 @@ pub fn render(src: &str, opts: &RenderOptions) -> RenderResult {
     if src.len() > opts.limits.input_bytes {
         return failed(RenderError::TooLarge { what: "input" }, diags, 0);
     }
-    let Some(spec) = spec::read(src, opts.limits.nesting, &mut diags) else {
-        return failed(RenderError::Parse, diags, 0);
+    let spec = match spec::read_chart(src, opts.limits.nesting, &mut diags) {
+        Some(spec::Chart::Axes(spec)) => spec,
+        Some(spec::Chart::Arc(spec)) => return render_arc(src, &spec, opts, diags),
+        None => return failed(RenderError::Parse, diags, 0),
     };
     let mut fuel = crate::fuel::Fuel::new(opts.fuel);
     let resolved = match resolve::resolve(src, &spec, &mut diags, &mut fuel) {
@@ -76,6 +79,34 @@ pub fn render(src: &str, opts: &RenderOptions) -> RenderResult {
     }
 }
 
+/// Renders an arc chart (specs/chart.md#arcs).
+fn render_arc(
+    src: &str,
+    spec: &spec::ArcSpec,
+    opts: &RenderOptions,
+    mut diags: Diagnostics,
+) -> RenderResult {
+    let mut fuel = crate::fuel::Fuel::new(opts.fuel);
+    let data = match arc::resolve(src, spec, &mut diags, &mut fuel) {
+        Ok(Some(data)) => data,
+        Ok(None) => return failed(RenderError::Parse, diags, fuel.used()),
+        Err(error) => return failed(error, diags, fuel.used()),
+    };
+    let geom = arc::layout(spec, &data, opts, &mut diags);
+    let id = crate::diagram_id(src, opts, "chart");
+    let out = crate::svg::chart::draw_arc(spec, &data, &geom, opts, &id);
+    if diags.has_errors() {
+        return failed(RenderError::Parse, diags, fuel.used());
+    }
+    RenderResult {
+        svg: Some(out.svg),
+        outline: Some(out.outline),
+        diagnostics: diags.items,
+        error: None,
+        fuel_used: fuel.used(),
+    }
+}
+
 /// Reads and resolves a spec without drawing it (`merlion check --chart`).
 pub fn check(src: &str, strict: bool) -> Vec<Diagnostic> {
     let opts = RenderOptions {
@@ -91,11 +122,16 @@ pub fn check(src: &str, strict: bool) -> Vec<Diagnostic> {
             }));
         return diags.items;
     }
-    if let Some(spec) = spec::read(src, opts.limits.nesting, &mut diags) {
-        let mut fuel = crate::fuel::Fuel::new(opts.fuel);
-        if let Err(error) = resolve::resolve(src, &spec, &mut diags, &mut fuel) {
-            diags.items.push(crate::error_diagnostic(&error));
+    let mut fuel = crate::fuel::Fuel::new(opts.fuel);
+    let resolved = match spec::read_chart(src, opts.limits.nesting, &mut diags) {
+        Some(spec::Chart::Axes(spec)) => {
+            resolve::resolve(src, &spec, &mut diags, &mut fuel).map(|_| ())
         }
+        Some(spec::Chart::Arc(spec)) => arc::resolve(src, &spec, &mut diags, &mut fuel).map(|_| ()),
+        None => Ok(()),
+    };
+    if let Err(error) = resolved {
+        diags.items.push(crate::error_diagnostic(&error));
     }
     diags.items
 }

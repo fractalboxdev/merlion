@@ -1,0 +1,18 @@
+{
+  "chart": 1,
+  "title": "One region holds nearly all of the installed base",
+  "data": [
+    { "region": "North America", "units": 91240 },
+    { "region": "Europe", "units": 3120 },
+    { "region": "Japan", "units": 1980 },
+    { "region": "Korea", "units": 1460 },
+    { "region": "Australia", "units": 1010 },
+    { "region": "Brazil", "units": 620 },
+    { "region": "India", "units": 410 },
+    { "region": "Unassigned", "units": 160, "tone": "neutral" }
+  ],
+  "series": { "domain": ["North America", "Europe", "Japan", "Korea", "Australia", "Brazil", "India", "Unassigned"] },
+  "marks": [
+    { "type": "arc", "theta": "units", "series": "region", "label": "units", "tone": "tone", "inner": 0.55, "centre": "99,000 units" }
+  ]
+}
