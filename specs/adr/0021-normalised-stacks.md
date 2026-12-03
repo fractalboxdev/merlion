@@ -16,6 +16,7 @@ Computing the shares in the renderer raises the questions arcs raised ([ADR-0020
 `stack` takes a third value, `"normalize"`, on the marks that already stack. A normalised stack keeps every rule of a stack and adds these:
 
 - Each stack's total is the exact decimal sum of its values as written. Each segment end is the exact cumulative share, counted in billionths of the total and rounded half up once, then divided by `10^7` into percent. The first end is 0 and the last is 100 exactly, and each segment starts where the one below it ends, because both read the same count.
+- A ratio reads the 19 leading digits of each value and decides the rounding from them, unless the exact count, in `n` units, lies within `2n × 10^-18` of a half; then one exact remainder corrects the estimate. Each end is computed once, and the next segment starts from it. A normalised item takes a fixed number of passes over the digits of its stack's sum, as a plain stacked item does, and costs the same two fuel units.
 - Shares are defined only for parts at or above zero. A negative value and a stack that sums to zero fail with `E022` at the JSON path of the value.
 - The value axis is a 0 to 100 percent axis. An authored `domain` there must equal `[0, 100]` exactly. Its tick labels take the suffix `%` unless the axis `format` sets `suffix`. Other marks on that axis read in percent, so a reference rule at 50 marks half.
 - Each segment keeps its value as written, and carries its share beside it in `data-merlion-share`, its `<title>`, the outline's `share` column and the viewer's crosshair readout. The share is printed by the rule for arc slices: one decimal, rounded half up from the exact ratio, `<0.1%` above zero.
@@ -33,6 +34,7 @@ Computing the shares in the renderer raises the questions arcs raised ([ADR-0020
 | Negative parts allowed, normalised by absolute value or per side | Diverging survey scales | A share of a mixed-sign stack has no single meaning; a diverging stack is its own form |
 | A 0 to 1 axis with a percent format | Shares as fractions, as Vega-Lite places them | Rules and domains written as fractions while ticks, tooltips and shares print percent |
 | Any authored domain on the axis | Zooming into a band of shares | A chart never clips a mark ([chart.md § Axes](../chart.md#axes)), and every stack reaches 100 |
+| Each count by binary search over exact products | Short code, no estimate to prove | About 70 products of the whole sum per segment; sums of `1e307` and `1e-323` span 631 digits, and 10,000 such items take 17× the plain stack |
 
 ## Criteria
 

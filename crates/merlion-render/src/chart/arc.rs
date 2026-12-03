@@ -414,7 +414,7 @@ pub fn resolve(
     }
     let spans: Vec<u32> = raws
         .iter()
-        .map(|r| (r.dec.ratio(&total, u64::from(TURN)) as u32).max(1))
+        .map(|r| r.dec.ratio(&total, TURN).max(1))
         .collect();
     let rest: u32 = spans
         .iter()

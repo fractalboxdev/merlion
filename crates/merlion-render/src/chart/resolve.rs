@@ -27,7 +27,7 @@ pub const MAX_DRAWN_TEXT_BYTES: usize = 8 << 20;
 const MAX_SHARE_BYTES: usize = 6;
 /// A normalised stack's positions count in billionths of its total; one unit is 10^-7
 /// percent (specs/chart.md#normalised-stacks).
-const NORMALISED_UNITS: u64 = 1_000_000_000;
+const NORMALISED_UNITS: u32 = 1_000_000_000;
 const UNITS_PER_PERCENT: f64 = 10_000_000.0;
 
 /// A value placed on an axis.
@@ -1316,14 +1316,17 @@ fn stack(
                 }
                 continue;
             }
-            let at = |d: &Dec| d.ratio(total, NORMALISED_UNITS) as f64 / UNITS_PER_PERCENT;
+            // Each segment starts where the one below it ends, so each end is counted once.
+            let mut below = 0u32;
             for (i, _, start, end) in parts {
+                let at = end.ratio(total, NORMALISED_UNITS);
                 m.items[i].segment = Some(Segment {
-                    start: at(&start),
-                    end: at(&end),
+                    start: f64::from(below) / UNITS_PER_PERCENT,
+                    end: f64::from(at) / UNITS_PER_PERCENT,
                     inner: !start.is_zero(),
                     outer: end != *total,
                 });
+                below = at;
                 m.items[i].share = written[i]
                     .as_ref()
                     .map(|w| Rc::from(w.value.share(total).as_str()));

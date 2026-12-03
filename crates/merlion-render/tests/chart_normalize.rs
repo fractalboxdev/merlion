@@ -611,6 +611,52 @@ fn normalised_stacks_stay_within_fuel_and_text_limits() {
     ));
 }
 
+/// A normalised stack costs a constant factor of the same plain stack, however many digits
+/// its sums span. Alternating `1e307` and `1e-323` gives every sum 631 digits. Each
+/// segment end is one ratio, decided from the leading digits; a binary search per ratio,
+/// about 70 products of the whole sum per segment, takes 17× the plain stack here.
+#[test]
+fn normalised_stacks_cost_what_plain_stacks_cost() {
+    // The most rows `data` holds: 10 000.
+    const XS: usize = 1_250;
+    let data: Vec<String> = (0..XS)
+        .flat_map(|x| {
+            (0..8).map(move |s| {
+                let v = if s % 2 == 0 { "1e307" } else { "1e-323" };
+                format!(r#"{{"k":{x},"s":"s{s}","v":{v}}}"#)
+            })
+        })
+        .collect();
+    let src = |stack: &str| {
+        format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"linear"}},"y":{{"type":"linear"}},"data":[{}],"marks":[{{"type":"area","x":"k","y":"v","series":"s","stack":{stack}}}]}}"#,
+            data.join(",")
+        )
+    };
+    let time = |src: &str| {
+        let mut diagnostics = Diagnostics::new(false);
+        let parsed = spec::read(src, 64, &mut diagnostics)
+            .unwrap_or_else(|| panic!("{:?}", diagnostics.items));
+        let mut fuel = Fuel::new(1_000_000);
+        let t = std::time::Instant::now();
+        let r = resolve::resolve(src, &parsed, &mut diagnostics, &mut fuel).unwrap();
+        let elapsed = t.elapsed();
+        assert!(r.is_some(), "{:?}", diagnostics.items);
+        elapsed
+    };
+    let (plain, normalised) = (src("true"), src("\"normalize\""));
+    // Each shape twice, keeping the faster run, so a cold cache or a descheduled first
+    // run cannot decide the comparison.
+    let p = time(&plain).min(time(&plain));
+    let n = time(&normalised).min(time(&normalised));
+    // 3× leaves room for the shares, which a plain stack does not compute.
+    assert!(
+        n <= p * 3 + core::time::Duration::from_millis(50),
+        "{} normalised items took {n:?}, the same plain stack took {p:?}",
+        XS * 8
+    );
+}
+
 /// Native renders repeat byte for byte at every width.
 #[test]
 fn renders_are_byte_identical() {
