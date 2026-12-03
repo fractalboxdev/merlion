@@ -216,7 +216,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   } finally { await page.close(); }
 });
 
-for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true]]) {
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true]]) {
   test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
     const t = await openCharts([[name]]);
     try {
@@ -254,6 +254,41 @@ for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["sta
       assert.equal(await t.guide(), null);
       assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-state")), false);
       assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-lit").length), 0);
+    } finally { await t.page.close(); }
+  });
+}
+
+// A waterfall's mark group carries `merlion-chart-bar`, so each bar is an entry of its own
+// category, read out by its change as written; the connectors are not entries.
+for (const [name, onY] of [["waterfall-ebitda", false], ["waterfall-budget", true]]) {
+  test(`${name}: each bar reads out its change as written, and the walk follows the rows`, async () => {
+    const t = await openCharts([[name]]);
+    try {
+      const svg = t.host().locator(":scope > svg");
+      const [initial] = await t.page.evaluate(() => window.html());
+      const bars = await svg.evaluate((s, onY) => [...s.querySelectorAll(".merlion-chart-waterfall>.merlion-chart-item")].map((el) => {
+        const d = el.dataset;
+        return [onY ? d.merlionY : d.merlionX, onY ? d.merlionX : d.merlionY];
+      }), onY);
+      assert.ok(bars.length >= 6, name);
+      await t.host().focus();
+      const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+      for (const [key, change] of bars) {
+        await t.page.keyboard.press(onY ? "ArrowDown" : "ArrowRight");
+        const [shown] = await t.readout();
+        assert.deepEqual(shown, [key, `■ ${change}`], `${name} ${key}`);
+        assert.equal(await said(), `${key}. ${change}`);
+        const lit = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-lit")].map((el) => el.getAttribute("class")));
+        assert.equal(lit.length, 1, `${name} ${key}: one bar lit`);
+        assert.ok(lit[0].startsWith("merlion-chart-item "), lit[0]);
+      }
+      // The walk wraps from the last bar to the first.
+      await t.page.keyboard.press(onY ? "ArrowDown" : "ArrowRight");
+      assert.equal((await t.readout())[0][0], bars[0][0]);
+      assert.equal(await svg.evaluate((s) => s.querySelector(".merlion-chart-connector").classList.length), 1);
+      await t.page.keyboard.press("Escape");
+      assert.equal(await t.guide(), null);
+      assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
     } finally { await t.page.close(); }
   });
 }

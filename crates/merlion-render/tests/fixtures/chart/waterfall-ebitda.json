@@ -1,0 +1,18 @@
+{
+  "chart": 1,
+  "title": "A $7.5m impairment turned $18.4m of EBITDA into a $3.5m net loss",
+  "description": "Waterfall from 2026 EBITDA to net income, in millions of dollars.",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "$m" },
+  "data": [
+    { "line": "EBITDA", "amount": "18.4", "kind": "absolute" },
+    { "line": "Depreciation", "amount": "-9.6", "note": "-9.6" },
+    { "line": "Interest", "amount": "-6.1", "note": "-6.1" },
+    { "line": "Impairment", "amount": "-7.5", "note": "-7.5" },
+    { "line": "Tax credit", "amount": "1.3", "note": "+1.3" },
+    { "line": "Net loss", "amount": "-3.5", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "line", "y": "amount", "measure": "kind", "label": "note", "total": true }
+  ]
+}

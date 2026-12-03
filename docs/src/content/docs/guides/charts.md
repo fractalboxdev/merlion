@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, rule, span, donut and pie charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, waterfall, rule, span, donut and pie charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -56,6 +56,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `dot` | A point on any axes |
 | `interval` | A segment between two values: ranges, dumbbells, scenario bands |
 | `candlestick` | Open, high, low and close per row: a wick from low to high and a body from open to close |
+| `waterfall` | A bridge: one bar per row, each starting where the previous one ended, with totals from zero |
 | `rule` | A reference line across the plot, with an optional note |
 | `span` | A shaded window across the plot, with an optional note |
 | `arc` | A donut or pie of one slice per row, in a chart without axes |
@@ -180,6 +181,41 @@ A part-to-whole split, one slice per row:
 
 A pie is the same mark with `"inner": 0`; its labels sit in the slices that hold them.
 
+## Waterfalls
+
+A bridge from budget to actual, one bar per variance driver. Each bar starts where the previous one ended:
+
+```json
+{
+  "chart": 1,
+  "title": "Operating profit came in $3.1m under budget as freight and wages outran volume",
+  "x": { "type": "linear", "label": "Operating profit ($m)" },
+  "y": { "type": "band" },
+  "data": [
+    { "driver": "Budget", "delta": "48.0", "kind": "absolute" },
+    { "driver": "Volume", "delta": "5.2", "note": "+5.2" },
+    { "driver": "Price and mix", "delta": "1.9", "note": "+1.9" },
+    { "driver": "Freight", "delta": "-4.6", "note": "-4.6" },
+    { "driver": "Wages", "delta": "-3.8", "note": "-3.8" },
+    { "driver": "Energy", "delta": "-1.2", "note": "-1.2" },
+    { "driver": "Other", "delta": "-0.6", "note": "-0.6" },
+    { "driver": "Actual", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "delta", "y": "driver", "measure": "kind", "label": "note", "total": true }
+  ]
+}
+```
+
+- `measure` names a field that sets each row's role. `"relative"`, the default, adds the row's value to the running sum. `"absolute"` draws its value from zero and restarts the sum there: the opening figure. `"total"` draws the running sum from zero: a subtotal or the closing figure.
+- Leave a total's value out and the bar draws the running sum, `44.9` here. Write it, and it must equal the running sum exactly, or the chart fails with `E022` naming the sum: a closing figure that disagrees with its steps never draws.
+- Sums are exact decimals, so `"0.1"` and `"0.2"` reach `0.3`, and each sum prints with the most decimal places any value in the mark has.
+- An increase is hollow in the `--merlion-ok` colour and a decrease solid in `--merlion-danger`, as candles are, so the fill tells them apart without colour. Totals and opening figures are solid grey and stand on the zero line. A thin grey connector joins each bar to the next at the running sum.
+- `label` writes beyond each bar's far end, and `total: true` writes the sum of each total and opening bar in place of its label.
+- Every row draws a bar, in row order: a missing category or value fails with `E022` instead of shifting every later bar. Write `0` for a driver with no change.
+- A band `x` axis draws the bridge left to right, as the revenue walk in the gallery does; a band `y` axis draws it top to bottom, as here, for long driver names.
+- Hover a bar, or read the outline, for `Freight | change -4.6 | sum 50.5`: the change as written and the running sum after it. The outline adds every running sum as its own table.
+
 ## A log axis
 
 When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
@@ -225,6 +261,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
 - A slice of zero, a negative value, or no value (`E022`): leave the row out, or fold it into another slice.
 - Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
+- A waterfall total whose written value differs from its running sum, a waterfall row without a category or value, or a category out of row order (`E022`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 

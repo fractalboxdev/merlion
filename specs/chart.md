@@ -40,7 +40,7 @@
 - Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a log axis spans whole decades ([Log axes](#log-axes)); a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
 - A time axis that a candlestick draws on extends half the candle spacing, rounded up to a whole second, beyond its domain, computed or authored, at each end ([Candlesticks](#candlesticks)). With an authored domain, the drawn axis then runs past the authored ends; values are still checked against the authored domain, so the padding never rejects a value. A host that renders again with the drawn domain (`data-merlion-x-domain`) as an authored one sees it padded again.
 - With `domain`, every value drawn on the axis must lie inside it, or the chart fails with `E022`. A chart never clips a mark.
-- An authored value domain for a bar, or the `y` domain for an area without `y2`, must include zero (`E022`).
+- An authored value domain for a bar or a waterfall, or the `y` domain for an area without `y2`, must include zero (`E022`).
 - A band axis without `domain` lists categories in order of first appearance: marks in array order, rows in array order.
 
 ## Values
@@ -69,11 +69,12 @@
 | `rule` | Exactly one of `x`, `y`; `text`, `tone`, `dash`, `thickness` | That axis linear, log or time | A line across the whole plot at the value |
 | `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear, log or time | A shaded band across the whole plot between the values |
 | `candlestick` | `x`, `open`, `high`, `low`, `close`; `label` | `x` band or time, `y` linear | A wick from `low` to `high` and a body from `open` to `close` ([Candlesticks](#candlesticks)) |
+| `waterfall` | `x`, `y`; `measure`, `label`, `total` | One `band`, one `linear` | One bar per row, each starting where the previous one ended, with totals from zero ([Waterfalls](#waterfalls)) |
 | `arc` | `theta`, `series`; `label`, `tone`, `inner`, `centre` | None | One ring of slices, one per row, each sized by its share of the total ([Arcs](#arcs)) |
 
 - A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
 - `series` is a field whose value names the item's series, or `{ "value": "<name>" }` naming one series for the whole mark. A mark with `series` must keep the default `tone`.
-- `label` is a field; its value is drawn beside the item exactly as written. A bar labels outward from zero; an interval labels past its far end, to the right or above; a dot labels to the right, except that on a band `y` axis a dot at the low end of its row's dots and intervals labels to the left, so a dumbbell's labels sit outside its segment; a candlestick labels above its wick; a line labels its last point.
+- `label` is a field; its value is drawn beside the item exactly as written. A bar labels outward from zero; an interval labels past its far end, to the right or above; a dot labels to the right, except that on a band `y` axis a dot at the low end of its row's dots and intervals labels to the left, so a dumbbell's labels sit outside its segment; a candlestick labels above its wick; a waterfall bar labels beyond its far end ([Waterfalls](#waterfalls)); a line labels its last point.
 - `tone` is `"series"` (default), `"neutral"` (the `line` role, for context marks) or `"accent"` (the `accent` role). On an arc, `tone` names a field instead, so each slice takes its own tone ([Arcs](#arcs)).
 - `text` is the note of a rule or span, at most 80 characters. A rule across `x` writes its note in a row above the plot, right of the line, or left of it when the right side is taken; a third note at the same place sits inside the plot. A rule across `y` writes its note above the line at the plot's right edge. A span writes its note inside its top-left corner.
 - `thickness` is the stroke width in px, 1–40. An interval defaults to 2 px when `neutral`, else 45% of the band width up to 12 px; a rule defaults to 1.25 px.
@@ -109,6 +110,68 @@ A `candlestick` mark draws one candle per row: a wick from `low` to `high` and a
 - `label` writes its value above the wick, wrapped to the spacing less 4 px, from 24 to 160 px, and moved inward where it would cross the plot's left or right edge. The gutter above the plot holds the tallest candle label.
 - A row missing any of the five values, or its `label`, is not drawn and counts toward the mark's `I041`.
 - A candlestick adds no legend entry.
+
+## Waterfalls
+
+A `waterfall` mark draws a running sum one bar per row: a revenue bridge from one quarter to the next, a walk from EBITDA to net income, a budget-to-actual variance. Each bar starts where the previous one ended, and a total bar stands on zero. [ADR-0022](adr/0022-waterfall-mark.md) records why.
+
+```json
+{
+  "chart": 1,
+  "title": "Revenue rose 10.8% to $456.6m as new customers and expansion outran churn",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Revenue ($m)" },
+  "data": [
+    { "step": "Q3 2026", "revenue": "412.0", "kind": "absolute" },
+    { "step": "New customers", "revenue": "38.5", "note": "+38.5" },
+    { "step": "Expansion", "revenue": "21.3", "note": "+21.3" },
+    { "step": "Churn", "revenue": "-17.6", "note": "-17.6" },
+    { "step": "Price", "revenue": "4.8", "note": "+4.8" },
+    { "step": "FX", "revenue": "-2.4", "note": "-2.4" },
+    { "step": "Q4 2026", "revenue": "456.6", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "revenue", "measure": "kind", "label": "note", "total": true }
+  ]
+}
+```
+
+| Member | Required | Meaning |
+|---|---|---|
+| `x`, `y` | yes | Field names: each row's category on the band axis and its value on the linear axis |
+| `measure` | no | A field whose value is `"relative"`, `"total"` or `"absolute"` in each row; a missing or `null` cell is `"relative"` |
+| `label` | no | A field whose value is drawn beyond its bar's far end, exactly as written |
+| `total` | no | `true` writes the sum of each total and absolute bar beyond its far end, in place of its label |
+
+### Rows and sums
+
+- One axis must be `band` and the other `linear`; any other pair fails with `E021` at `/marks/{i}`, a log value axis included. A band `x` axis draws the bars left to right, a band `y` axis top to bottom. `zero: false` on the value axis fails with `E021`.
+- A waterfall takes no `series`, `tone` or `stack` (`E021`): each bar's role and direction set its colour. `x` and `y` are field names; `{ "value": … }` fails with `E021`.
+- Every row is one bar, because skipping a bar would move every bar after it. A row whose category or value is missing or `null` fails with `E022` at `/data/{row}/{field}`, or at `/data/{row}` when the cell is missing; the one exception is a total's value. A waterfall adds no `I041`. A missing or `null` `label` cell draws no label.
+- Bars draw in row order. Each row's category must come after the previous row's on the band axis. A repeated category, or an authored `domain` in another order, fails with `E022` at the row's category cell.
+- The running sum starts at zero. Each row draws one bar and sets the running sum:
+
+| `measure` | The bar runs from | to | The running sum becomes |
+|---|---|---|---|
+| `relative` | the running sum | the running sum plus the value | the running sum plus the value |
+| `absolute` | zero | the value | the value |
+| `total` | zero | the running sum | unchanged |
+
+- A total's value is optional. Missing or `null`, the bar takes the running sum. Written, it must equal the running sum exactly, compared as decimals so `"456.6"` equals `"456.60"`, or it fails with `E022` at its cell, naming the sum.
+- Sums use exact decimal arithmetic on the values as written, as a stack does ([Stacking](#stacking)); a position is the correctly rounded binary64 value of its sum. A sum beyond the finite binary64 range fails with `E022`.
+- A sum prints in plain decimal notation with as many fractional digits as the mark's most precise value, a written total's value included.
+- A computed value domain spans zero and every running sum. An authored one must include zero and every running sum; the first sum outside it fails with `E022`, naming the bar and the sum it reaches.
+
+### Bars
+
+- An increase, a `relative` value at or above zero, draws in the `ok` role as a hollow bar filled with the background colour. A decrease, a `relative` value below zero, draws in the `danger` role as a solid bar. A total or absolute bar draws solid in the neutral `line` role. The fill tells an increase from a decrease without colour, as a candle's body does ([Candlesticks](#candlesticks)), and a total or absolute bar stands on the zero line.
+- A bar is 72% of its category step, at most 48 px on a vertical chart and 22 px on a horizontal one, and is centred on its category. Its outline is 1.25 px wide and both ends are square. A bar shorter than 1 px draws 1 px long, centred between its ends.
+- A 1 px connector in the `muted` role joins each bar to the next at the running sum between them, from the first bar's far side to the second bar's near side. No connector runs into an absolute bar, which does not start where the previous bar ended.
+- A bar's far end is its end at the running sum after it: the top of a bar that runs up, the bottom of one that runs down, or right and left on a band `y` axis. A total or absolute bar runs from zero, so its far end is the one away from zero. A change of zero runs up.
+- `label` writes its value 5 px beyond the far end. On a vertical chart it wraps to the category step less 4 px, from 24 to 160 px; on a horizontal chart, to 160 px. The gutter on each side of the plot holds the tallest or widest label on that side.
+- `total` writes each total and absolute bar's sum beyond its far end, as a stack total sits ([Stacking](#stacking)).
+- A waterfall adds no legend entry.
+- A waterfall's value axis always spans zero, and a `total` sums every bar before it. A total of only some of the bars before it, stacked or grouped waterfall bars, and labels inside bars are out of scope.
 
 ## Arcs
 
@@ -218,7 +281,7 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 - A linear axis has about one tick per 56 px of height or 90 px of width, between 2 and 10, at the 1-2-5 steps of Heckbert's nice numbers. A tick label is printed from the integer multiple of its step, so it is exact. If widening to a whole step exceeds the finite binary64 range, the computed domain keeps that finite endpoint. A time axis uses the Gantt automatic interval for one tick per 90 px, aligned to UTC boundaries.
 - A band axis divides its length evenly among categories. A bar fills 72% of its category's step, at most 48 px per series on a vertical chart and 22 px per series on a horizontal one, where a stacked bar counts as one series; bars of one category are separated by a 2 px gap. A horizontal chart gives each category at least 28 px. Category labels wrap: below a vertical chart to their step, beside a horizontal chart to 180 px or 32% of the width.
 - Without `height`, a chart whose `y` axis is not `band` has a plot of `clamp(round(0.45 × width), 180, 380)` px.
-- Grid lines run from each tick of a linear, log or time axis across the plot. A zero line runs across the value axis of bars and areas, else across a linear `y` axis that spans zero. A log axis takes its ticks from [Log axes](#log-axes).
+- Grid lines run from each tick of a linear, log or time axis across the plot. A zero line runs across the value axis of bars, waterfalls and areas, else across a linear `y` axis that spans zero. A log axis takes its ticks from [Log axes](#log-axes).
 
 ## SVG
 
@@ -232,22 +295,25 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 | `data-merlion-x-domain` | Present when `x` is `linear`, `log` or `time`: `{min} {max}`, the domain the chart draws with, after widening. Linear and log: in data units, the shortest decimal that reads back as the same binary64 value, never with an exponent; a computed log domain prints its ends as powers of ten (`10 10000000`), and is absent when an end lies outside the binary64 range. Time: `YYYY-MM-DDTHH:MM:SSZ`, UTC |
 
 - An item's position along a linear or time `x` axis is `x + (v − min) / (max − min) × w` to the geometry's two decimals, with `v`, `min` and `max` read as numbers, or on a time axis as milliseconds since the Unix epoch. Along a log `x` axis it is `x + (lg v − lg min) / (lg max − lg min) × w` with `lg = log₁₀`, to the same two decimals.
-- Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
+- Each mark is a `<g class="merlion-chart-mark merlion-chart-{type}" data-merlion-mark="{index}">`. A waterfall's group also carries `merlion-chart-bar`, so the viewer reads its bars as bar entries ([chart-interaction.md](chart-interaction.md#model)). Each item inside is a `<g class="merlion-chart-item …">` with a `<title>` tooltip and these attributes:
 
 | Attribute | Value |
 |---|---|
 | `data-merlion-row` | The row index, absent for a constant |
-| `data-merlion-x`, `-y`, `-x2`, `-y2` | The value as written in the spec |
+| `data-merlion-x`, `-y`, `-x2`, `-y2` | The value as written in the spec; on a waterfall total without a written value, its sum as printed |
 | `data-merlion-open`, `-high`, `-low`, `-close` | On a candle: the value as written in the spec |
+| `data-merlion-measure` | On a waterfall bar: `relative`, `total` or `absolute` |
+| `data-merlion-sum` | On a waterfall bar: the running sum after it, as printed |
 | `data-merlion-series` | The series name |
 | `data-merlion-points` | On a line or area path: the number of points |
 
 - Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
 - A stacked area's path has the class `merlion-chart-layer`; the stylesheet carries that rule only when the chart has a stacked area.
-- A candle item has the class `merlion-chart-up` or `merlion-chart-down`, which sets `color` from `--merlion-ok` or `--merlion-danger`, in place of a series class. It holds a `<line class="merlion-chart-stroke">` wick, then a `<rect>` body stroked in `currentColor`: `merlion-chart-hollow`, filled with `--merlion-bg`, when rising; `merlion-chart-solid`, filled with `currentColor`, when falling. Its `<title>` is `{x} | open {o} | high {h} | low {l} | close {c}`. The stylesheet carries these four rules only when the chart draws a candle.
-- Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
+- A candle item has the class `merlion-chart-up` or `merlion-chart-down`, which sets `color` from `--merlion-ok` or `--merlion-danger`, in place of a series class. It holds a `<line class="merlion-chart-stroke">` wick, then a `<rect>` body stroked in `currentColor`: `merlion-chart-hollow`, filled with `--merlion-bg`, when rising; `merlion-chart-solid`, filled with `currentColor`, when falling. Its `<title>` is `{x} | open {o} | high {h} | low {l} | close {c}`. The stylesheet carries these four rules only when the chart draws a candle or a waterfall.
+- A waterfall bar item has the class `merlion-chart-up` for an increase, `merlion-chart-down` for a decrease, or `merlion-chart-neutral` for a total or absolute bar. It holds one `<rect>` stroked in `currentColor`: `merlion-chart-hollow` for an increase, else `merlion-chart-solid`. Its `<title>` is `{category} | change {value} | sum {sum}` for a relative bar, and `{category} | total {value}` or `{category} | absolute {value}` otherwise. The connectors are one `<path class="merlion-chart-connector">` in the mark's group, before its items; the stylesheet carries its rule only when the chart draws a waterfall.
+- Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals and waterfall sums `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
-- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
+- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order. Each waterfall then adds a `{category field} | sum` line and one `{category} | {sum}` line per bar, in row order.
 
 An arc chart ([Arcs](#arcs)) differs in these points:
 
@@ -261,8 +327,8 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"` |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack` on a bar, `label` on a stacked bar; `zero` on a log axis, a bar, waterfall, stacked area or area without `y2` on a log axis; a constant `x` or `y` on a waterfall; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"`; a waterfall row without a category or value, a `measure` cell other than `"relative"`, `"total"` or `"absolute"`, a repeated or out-of-order category, a total that differs from its running sum, a running sum outside an authored domain or past the binary64 range |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -278,10 +344,10 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point, each candle and each slice counts once), a second unit per item of a stacked mark for its sum and total and per slice for its sum and shares, plus one per mark, against `fuel` |
-| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once |
+| Fuel | One unit per drawn item (each line or area point, each candle, each waterfall bar and each slice counts once), a second unit per item of a stacked mark for its sum and total, per waterfall bar for its running sum and per slice for its sum and shares, plus one per mark, against `fuel` |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once; a waterfall bar's measure counts twice as 8 bytes, and its running sum three times, once more where `total` writes it |
 
-The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total and an arc's total count toward the text limit once summed, before the text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
+The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total, each waterfall sum and an arc's total count toward the text limit once summed, before the text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
 ## Out of scope
 
@@ -290,6 +356,7 @@ Stacks normalised to 100%, labels inside stack segments, facets and small multip
 ## Validation
 
 - `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick, log-axis or arc error in `tests/fixtures/chart/invalid/`. For arcs it checks that slice angles sum to exactly 36,000 hundredths with the remainder on the largest slice, shares and totals from exact ratios, slice paths against their angles, and that labels clear each other, the ring and the chart's edges at widths from 240 to 960 px, 320 px among them. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_waterfall.rs` checks that each relative bar starts exactly where the previous bar ended and each total or absolute bar at zero, connectors at the running sum between two bars and none into an absolute bar, bar widths, exact sums at an authored bound and beyond binary64 precision, a total's check against its running sum, the direction classes and fills, values as written in attributes, tooltips and the outline, labels beyond each far end clear of bars and tick labels at widths from 240 to 960 px, the value domain, the crosshair markup, fuel and the text limit, and each error with its JSON path.
 - `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

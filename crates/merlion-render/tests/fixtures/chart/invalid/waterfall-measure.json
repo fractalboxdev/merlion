@@ -1,0 +1,16 @@
+{
+  "chart": 1,
+  "title": "A measure other than relative, total or absolute is refused",
+  "x": { "type": "band" },
+  "y": { "type": "linear" },
+  "data": [
+    { "step": "Q3", "change": "412.0", "kind": "absolute" },
+    { "step": "New customers", "change": "38.5" },
+    { "step": "Expansion", "change": "21.3" },
+    { "step": "Churn", "change": "-17.6", "kind": "subtotal" },
+    { "step": "Q4", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "change", "measure": "kind" }
+  ]
+}
