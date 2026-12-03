@@ -1,0 +1,38 @@
+{
+  "chart": 1,
+  "title": "Size on a bar mark is refused",
+  "x": {
+    "type": "band"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "data": [
+    {
+      "company": "Corvane",
+      "growth": "9.4",
+      "margin": "31.2",
+      "revenue": "48.6"
+    },
+    {
+      "company": "Brightwell",
+      "growth": "14.8",
+      "margin": "18.3",
+      "revenue": "9.7"
+    },
+    {
+      "company": "Vaultline",
+      "growth": "38.4",
+      "margin": "-6.2",
+      "revenue": "1.9"
+    }
+  ],
+  "marks": [
+    {
+      "type": "bar",
+      "x": "company",
+      "y": "revenue",
+      "size": "revenue"
+    }
+  ]
+}

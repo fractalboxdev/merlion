@@ -1,0 +1,42 @@
+{
+  "chart": 1,
+  "title": "A size maximum of zero is refused",
+  "x": {
+    "type": "linear"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "size": {
+    "max": "0"
+  },
+  "data": [
+    {
+      "company": "Corvane",
+      "growth": "9.4",
+      "margin": "31.2",
+      "revenue": "48.6"
+    },
+    {
+      "company": "Brightwell",
+      "growth": "14.8",
+      "margin": "18.3",
+      "revenue": "9.7"
+    },
+    {
+      "company": "Vaultline",
+      "growth": "38.4",
+      "margin": "-6.2",
+      "revenue": "1.9"
+    }
+  ],
+  "marks": [
+    {
+      "type": "dot",
+      "x": "growth",
+      "y": "margin",
+      "size": "revenue",
+      "label": "company"
+    }
+  ]
+}

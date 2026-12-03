@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 25] = [
+const FIXTURES: [(&str, &str); 28] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -81,6 +81,18 @@ const FIXTURES: [(&str, &str); 25] = [
     (
         "normalize-survey",
         include_str!("fixtures/chart/normalize-survey.json"),
+    ),
+    (
+        "bubble-software",
+        include_str!("fixtures/chart/bubble-software.json"),
+    ),
+    (
+        "bubble-countries",
+        include_str!("fixtures/chart/bubble-countries.json"),
+    ),
+    (
+        "slope-margins",
+        include_str!("fixtures/chart/slope-margins.json"),
     ),
 ];
 
@@ -1246,6 +1258,7 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "linear time",
                 "time log",
                 "log log",
+                "log linear",
                 "band band"
             ]
             .contains(&axes),

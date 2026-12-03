@@ -23,3 +23,6 @@ cell-returns.json b971331611116d3c 061a31594f2c2e32
 normalize-revenue-mix.json b0583987cb14901c acf17db5ed9fda73
 normalize-market-share.json 973915f6f8a65707 7f6809975e1ef015
 normalize-survey.json 648c577a28302510 e3084ccc00e336b6
+bubble-software.json eaae52026cbd4443 e843bda7cee9022a
+bubble-countries.json b7afa8a5821c9fe7 bd14f2df542bb823
+slope-margins.json 621a1648d1fbdfb7 4fe2e59753057c8b

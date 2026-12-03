@@ -9,14 +9,14 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::resolve::{Item, MarkData, Pos, Resolved, Val};
+use super::resolve::{Item, MarkData, Pos, Resolved, SizeData, Val};
 use super::scale::{self, Step};
 use super::spec::{Axis, MarkType, ScaleType, Spec, Tone};
 use super::waterfall::{self, StepKind};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::layout::LayoutError;
-use crate::math::{ceil, clamp, max, min, round};
+use crate::math::{ceil, clamp, max, min, round, sqrt};
 use crate::model::gantt::calendar;
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
@@ -36,6 +36,24 @@ const FILL_GAP: f64 = 2.0;
 /// Share of the spacing between candles a candle's body fills, and its widest body.
 const CANDLE_SHARE: f64 = 0.6;
 const MAX_CANDLE: f64 = 12.0;
+/// The smallest radius of a sized dot, so that every bubble stays visible
+/// (specs/chart.md#bubbles).
+pub const BUBBLE_MIN_R: f64 = 3.0;
+/// Space between a size legend's circle and its value, and between its entries.
+const SIZE_KEY_GAP: f64 = 4.0;
+const SIZE_ENTRY_GAP: f64 = 12.0;
+
+/// The radius of a sized dot at the top of its scale: `clamp(round(width / 30), 12, 24)`
+/// px (specs/chart.md#bubbles).
+pub fn bubble_max_radius(width: f64) -> f64 {
+    clamp(round(width / 30.0), 12.0, 24.0)
+}
+
+/// The radius of a sized dot of value `v` on a scale whose top `max` takes `top` px: its
+/// area is proportional to `v`, and it is at least [`BUBBLE_MIN_R`].
+pub fn bubble_radius(v: f64, max_value: f64, top: f64) -> f64 {
+    max(BUBBLE_MIN_R, top * sqrt(v / max_value))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
@@ -63,6 +81,12 @@ pub enum Shape {
         points: Vec<PointGeom>,
     },
     Dot {
+        cx: f64,
+        cy: f64,
+        r: f64,
+    },
+    /// A sized dot: a translucent circle whose area is proportional to its size.
+    Bubble {
         cx: f64,
         cy: f64,
         r: f64,
@@ -147,6 +171,23 @@ pub struct LegendItem {
     pub text: TextGeom,
 }
 
+/// One circle of the size legend, with its value as written beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeKey {
+    pub value: Rc<str>,
+    pub cx: f64,
+    pub cy: f64,
+    pub r: f64,
+    pub text: TextGeom,
+}
+
+/// The size legend under the series legend (specs/chart.md#bubbles).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeLegend {
+    pub title: Option<TextGeom>,
+    pub keys: Vec<SizeKey>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartGeometry {
     pub width: f64,
@@ -167,6 +208,8 @@ pub struct ChartGeometry {
     /// The zero line of a linear value axis: (x1, y1, x2, y2).
     pub zero: Option<(f64, f64, f64, f64)>,
     pub legend: Vec<LegendItem>,
+    /// The size legend of a chart with sized dots.
+    pub sizes: Option<SizeLegend>,
     pub marks: Vec<MarkGeom>,
 }
 
@@ -229,6 +272,87 @@ pub(super) fn legend(
     (legend, top + row_h + 10.0)
 }
 
+/// The size legend at `top`: the scale's title, then a circle per legend value, largest
+/// first, each with its value as written right of it, wrapping to the chart width.
+/// Returns the legend and the top of what follows.
+fn size_legend(
+    ms: &mut Measure,
+    size: &SizeData,
+    top_r: f64,
+    width: f64,
+    top: f64,
+) -> (SizeLegend, f64) {
+    // Each entry: its width, its height, and a title or a key.
+    type Entry<'v> = (
+        f64,
+        f64,
+        Option<LabelLayout>,
+        Option<(&'v Val, f64, LabelLayout)>,
+    );
+    let mut entries: Vec<Entry> = Vec::new();
+    if let Some(t) = &size.label {
+        let l = ms.text(t, width - 2.0 * PAD);
+        entries.push((l.width, l.height, Some(l), None));
+    }
+    for v in &size.legend {
+        let r = bubble_radius(v.pos.num(), size.max.pos.num(), top_r);
+        let l = ms.text(
+            &v.raw,
+            max(width - 2.0 * PAD - 2.0 * r - SIZE_KEY_GAP, 24.0),
+        );
+        let (w, h) = (2.0 * r + SIZE_KEY_GAP + l.width, max(2.0 * r, l.height));
+        entries.push((w, h, None, Some((v, r, l))));
+    }
+    // Rows: each entry left of the next, a row breaking before an entry that would cross
+    // the right margin.
+    let mut rows: Vec<Vec<(f64, usize)>> = alloc::vec![Vec::new()];
+    let mut x = PAD;
+    for (i, e) in entries.iter().enumerate() {
+        let row = rows.last_mut().expect("a row");
+        if !row.is_empty() && x + e.0 > width - PAD {
+            rows.push(Vec::new());
+            x = PAD;
+        }
+        rows.last_mut().expect("a row").push((x, i));
+        let gap = if e.2.is_some() { 8.0 } else { SIZE_ENTRY_GAP };
+        x += e.0 + gap;
+    }
+    let mut legend = SizeLegend {
+        title: None,
+        keys: Vec::new(),
+    };
+    let mut y = top;
+    for row in rows {
+        let h = row.iter().fold(0.0f64, |a, &(_, i)| max(a, entries[i].1));
+        let mid = y + h / 2.0;
+        for (x, i) in row {
+            let (w, _, title, key) = core::mem::replace(&mut entries[i], (0.0, 0.0, None, None));
+            if let Some(label) = title {
+                legend.title = Some(TextGeom {
+                    x: x + w / 2.0,
+                    y: mid,
+                    label,
+                });
+            }
+            if let Some((v, r, label)) = key {
+                legend.keys.push(SizeKey {
+                    value: v.raw.clone(),
+                    cx: x + r,
+                    cy: mid,
+                    r,
+                    text: TextGeom {
+                        x: x + 2.0 * r + SIZE_KEY_GAP + label.width / 2.0,
+                        y: mid,
+                        label,
+                    },
+                });
+            }
+        }
+        y += h + 4.0;
+    }
+    (legend, y - 4.0 + 10.0)
+}
+
 impl Measure<'_> {
     pub(super) fn text(&mut self, s: &str, wrap: f64) -> LabelLayout {
         let style = TextStyle {
@@ -250,6 +374,8 @@ struct Continuous {
     d1: f64,
     step: Option<Step>,
     log: bool,
+    /// The domain runs beyond its ticks' domain by the largest bubble's radius.
+    padded: bool,
 }
 
 impl Continuous {
@@ -366,8 +492,7 @@ fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
     let padded = Continuous {
         d0: c.d0 - pad,
         d1: c.d1 + pad,
-        step: c.step,
-        log: c.log,
+        ..c
     };
     (padded, gap)
 }
@@ -438,7 +563,13 @@ fn continuous(
             ScaleType::Log => Some(scale::decade_stride(length / (d1 - d0), per_tick)),
             _ => None,
         };
-        return Continuous { d0, d1, step, log };
+        return Continuous {
+            d0,
+            d1,
+            step,
+            log,
+            padded: false,
+        };
     }
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
@@ -460,6 +591,7 @@ fn continuous(
             d1: hi,
             step: None,
             log,
+            padded: false,
         };
     }
     if log {
@@ -469,6 +601,7 @@ fn continuous(
             d1,
             step: Some(stride),
             log,
+            padded: false,
         };
     }
     if zero || spec_zero == Some(true) {
@@ -483,7 +616,50 @@ fn continuous(
         d1,
         step: Some(scale::domain_step(d0, d1, count)),
         log,
+        padded: false,
     }
+}
+
+/// The padding of an axis `length` px long for bubbles of radius up to `radius`: that
+/// radius, at most a quarter of the length (specs/chart.md#bubbles).
+fn bubble_padding(length: f64, radius: Option<f64>) -> f64 {
+    radius.map_or(0.0, |r| min(r, length / 4.0))
+}
+
+/// `c` widened so that its domain, drawn across `length` px, ends `pad` px inside each
+/// end of the axis: every circle of a radius up to `pad` then lies inside the plot. A
+/// time axis widens by whole seconds, rounded up, so `data-merlion-x-domain` writes it
+/// exactly. An end that would leave the binary64 range stays where it is.
+fn pad_for_bubbles(c: Continuous, length: f64, pad: f64, time: bool) -> Continuous {
+    let span = c.d1 - c.d0;
+    if pad <= 0.0 || !span.is_finite() {
+        return c;
+    }
+    let mut e = span * pad / (length - 2.0 * pad);
+    if time {
+        e = ceil(e / 1_000.0) * 1_000.0;
+    }
+    let (d0, d1) = (c.d0 - e, c.d1 + e);
+    Continuous {
+        d0: if d0.is_finite() { d0 } else { c.d0 },
+        d1: if d1.is_finite() { d1 } else { c.d1 },
+        padded: true,
+        ..c
+    }
+}
+
+/// How far the first category of a band `x` axis sits from the plot's left edge so that
+/// a label `l` px wide left of its centre stays inside the plot: the band starts
+/// `max(0, (2nl − w) / (2n − 1))` px in, where `w` is the plot width and `n` the number
+/// of categories. `None` when that is more than half the plot: the labels then go right
+/// of their dots (specs/chart.md#marks).
+fn first_band_inset(w: f64, n: usize, l: f64) -> Option<f64> {
+    if l <= 0.0 {
+        return Some(0.0);
+    }
+    let n = n as f64;
+    let inset = max(0.0, (2.0 * n * l - w) / (2.0 * n - 1.0));
+    (inset <= w / 2.0).then_some(inset)
 }
 
 /// The domain of `c` in data units: on a log axis the authored ends, or the powers of ten
@@ -492,8 +668,12 @@ fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64
     if !c.log {
         return Some((c.d0, c.d1));
     }
-    let (a, b) =
-        authored.unwrap_or_else(|| (scale::scaled(1, c.d0 as i32), scale::scaled(1, c.d1 as i32)));
+    // A padded log axis ends between powers of ten.
+    let (a, b) = match authored {
+        _ if c.padded => (scale::exp10(c.d0), scale::exp10(c.d1)),
+        Some(ends) => ends,
+        None => (scale::scaled(1, c.d0 as i32), scale::scaled(1, c.d1 as i32)),
+    };
     (a > 0.0 && b.is_finite()).then_some((a, b))
 }
 
@@ -592,6 +772,29 @@ pub fn layout(
         Vec::new()
     };
     let (legend, mut top) = legend(&mut ms, &entries, width);
+    // Sized dots: one scale, its legend under the series legend, and the largest drawn
+    // radius, by which every continuous axis pads (specs/chart.md#bubbles).
+    let top_r = bubble_max_radius(width);
+    let sizes = match &r.size {
+        Some(size) if spec.legend != Some(false) => {
+            let (g, next) = size_legend(&mut ms, size, top_r, width, top);
+            top = next;
+            Some(g)
+        }
+        _ => None,
+    };
+    let radius_of = |v: &Val| {
+        r.size.as_ref().map_or(DOT_R, |s| {
+            bubble_radius(v.pos.num(), s.max.pos.num(), top_r)
+        })
+    };
+    let bubble_r = r.size.as_ref().map(|_| {
+        r.marks
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .filter_map(|it| it.size.as_ref())
+            .fold(BUBBLE_MIN_R, |a, v| max(a, radius_of(v)))
+    });
 
     let y_title_label = spec
         .y
@@ -608,6 +811,36 @@ pub fn layout(
         g
     });
     let line_h = ms.text("0", 1e9).height;
+
+    // On a band x axis, a labelled dot in the first category labels to the left when a
+    // line has a point in that category, so a slope chart's labels sit outside its lines;
+    // the band then starts far enough in to hold those labels (specs/chart.md#marks).
+    let at_first = |it: &Item| {
+        matches!(
+            &it.x,
+            Some(Val {
+                pos: Pos::Cat(0),
+                ..
+            })
+        )
+    };
+    let first_left = r.x.scale == ScaleType::Band
+        && r.marks
+            .iter()
+            .any(|m| m.kind == MarkType::Line && m.items.iter().any(at_first));
+    let first_label_w = if first_left {
+        r.marks
+            .iter()
+            .filter(|m| m.kind == MarkType::Dot)
+            .flat_map(|m| m.items.iter())
+            .filter(|it| at_first(it))
+            .filter_map(|it| it.label.as_ref())
+            .fold(0.0f64, |a, l| {
+                max(a, ms.text(l, 160.0).width + DOT_R + LABEL_GAP)
+            })
+    } else {
+        0.0
+    };
 
     let label_width = |ms: &mut Measure, m: &MarkData, positive: Option<bool>| -> f64 {
         let mut w = 0.0f64;
@@ -735,6 +968,16 @@ pub fn layout(
                 right_gutter = max(right_gutter, w);
                 left_gutter = max(left_gutter, w);
             }
+            // A dot whose label goes left of the first category takes no width on the right.
+            (MarkType::Dot, false) if first_left => {
+                let w = m
+                    .items
+                    .iter()
+                    .filter(|it| !at_first(it))
+                    .filter_map(|it| it.label.as_ref())
+                    .fold(0.0f64, |a, l| max(a, ms.text(l, 160.0).width));
+                right_gutter = max(right_gutter, w + 8.0);
+            }
             _ => right_gutter = max(right_gutter, label_width(&mut ms, m, None) + 8.0),
         }
     }
@@ -851,16 +1094,10 @@ pub fn layout(
         let bottom_base = bottom_gutter;
         for _pass in 0..2 {
             let plot_h = max(total - plot_y - bottom, 60.0);
-            let c = continuous(
-                spec.y.zero,
-                r.y.scale,
-                y_authored,
-                &ys,
-                y_zero,
-                plot_h,
-                56.0,
-            );
-            y_labels = continuous_ticks(&c, &spec.y, plot_h, 56.0, r.y_domain)
+            // Ticks span the length left inside the bubbles' padding.
+            let inner = plot_h - 2.0 * bubble_padding(plot_h, bubble_r);
+            let c = continuous(spec.y.zero, r.y.scale, y_authored, &ys, y_zero, inner, 56.0);
+            y_labels = continuous_ticks(&c, &spec.y, inner, 56.0, r.y_domain)
                 .into_iter()
                 .map(|(v, s)| (v, ms.text(&s, 200.0), s))
                 .collect();
@@ -894,7 +1131,8 @@ pub fn layout(
             }
             if r.x.scale == ScaleType::Band {
                 let n = r.x.categories.len().max(1);
-                let wrap = max(plot_w / n as f64 - 4.0, 24.0);
+                let inset = first_band_inset(plot_w, n, first_label_w).unwrap_or(0.0);
+                let wrap = max((plot_w - inset) / n as f64 - 4.0, 24.0);
                 x_labels = r.x.categories.iter().map(|s| ms.text(s, wrap)).collect();
                 let h = x_labels.iter().fold(line_h, |a, l| max(a, l.height));
                 bottom = TICK_GAP + h + x_title_h + PAD + bottom_gutter;
@@ -906,8 +1144,15 @@ pub fn layout(
             d1: 1.0,
             step: None,
             log: false,
+            padded: false,
         });
         let plot_h = max(total - plot_y - bottom, 60.0);
+        let c = pad_for_bubbles(
+            c,
+            plot_h,
+            bubble_padding(plot_h, bubble_r),
+            r.y.scale == ScaleType::Time,
+        );
         height = plot_y + plot_h + bottom;
         plot = Rect {
             x: plot_x,
@@ -932,9 +1177,10 @@ pub fn layout(
         if r.x.scale == ScaleType::Band {
             let n = r.x.categories.len().max(1);
             let groups = bar_groups(r);
-            let step = plot.w / n as f64;
+            let inset = first_band_inset(plot.w, n, first_label_w).unwrap_or(0.0);
+            let step = (plot.w - inset) / n as f64;
             let band = Band {
-                start: plot.x,
+                start: plot.x + inset,
                 step,
                 width: min(step * BAR_SHARE, MAX_BAR * groups as f64),
             };
@@ -955,20 +1201,16 @@ pub fn layout(
             }
             x_band = Some(band);
         } else {
-            let c = continuous(
-                spec.x.zero,
-                r.x.scale,
-                x_authored,
-                &xs,
-                x_zero,
-                plot.w,
-                90.0,
-            );
+            let pad = bubble_padding(plot.w, bubble_r);
+            let inner = plot.w - 2.0 * pad;
+            let c = continuous(spec.x.zero, r.x.scale, x_authored, &xs, x_zero, inner, 90.0);
             let c = match candle_share {
                 Some(_) => pad_for_candles(c, candle_gap(r)).0,
                 None => c,
             };
-            for (v, s) in continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain) {
+            let ticks = continuous_ticks(&c, &spec.x, inner, 90.0, r.x_domain);
+            let c = pad_for_bubbles(c, plot.w, pad, r.x.scale == ScaleType::Time);
+            for (v, s) in ticks {
                 let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
                 let label = ms.text(&s, 200.0);
                 let half = label.width / 2.0;
@@ -1093,6 +1335,22 @@ pub fn layout(
         }
     }
 
+    // Whether first-category labels go left: only when the band can start far enough in.
+    let slope_left = first_left
+        && first_band_inset(plot.w, r.x.categories.len().max(1), first_label_w).is_some();
+    // Every bubble's circle, and the bubble labels placed so far, largest bubble first
+    // (specs/chart.md#bubbles).
+    let circles: Vec<(f64, f64, f64)> = r
+        .marks
+        .iter()
+        .filter(|m| m.kind == MarkType::Dot)
+        .flat_map(|m| m.items.iter())
+        .filter_map(|it| {
+            let v = it.size.as_ref()?;
+            Some((px(it.x.as_ref()?), py(it.y.as_ref()?), radius_of(v)))
+        })
+        .collect();
+    let mut placed: Vec<Rect> = Vec::new();
     marks_geom = Vec::with_capacity(r.marks.len());
     for (index, m) in r.marks.iter().enumerate() {
         let mut g = MarkGeom {
@@ -1125,6 +1383,9 @@ pub fn layout(
             }
             if let Some(v) = &it.y2 {
                 d.push(("data-merlion-y2", v.raw.clone()));
+            }
+            if let Some(v) = &it.size {
+                d.push(("data-merlion-size", v.raw.clone()));
             }
             if let Some(s) = &it.step {
                 d.push(("data-merlion-measure", Rc::from(s.measure.as_str())));
@@ -1187,6 +1448,11 @@ pub fn layout(
                     t.push(Rc::from(": "));
                 }
             }
+            // A bubble's tooltip leads with its label, which can give way to another's.
+            if let (Some(_), Some(l)) = (&it.size, &it.label) {
+                t.push(Rc::from(l.as_str()));
+                t.push(Rc::from(" | "));
+            }
             if let Some(s) = name(it.series) {
                 t.push(s);
                 t.push(Rc::from(": "));
@@ -1207,6 +1473,10 @@ pub fn layout(
                     t.push(s.clone());
                     t.push(Rc::from(")"));
                 }
+            }
+            if let Some(v) = &it.size {
+                t.push(Rc::from(", size "));
+                t.push(v.raw.clone());
             }
             t
         };
@@ -1496,7 +1766,12 @@ pub fn layout(
                 }
             }
             MarkType::Dot => {
-                for it in &m.items {
+                // Larger circles draw first, so smaller ones stay visible on top of them;
+                // equal sizes keep row order.
+                let mut order: Vec<&Item> = m.items.iter().collect();
+                let size = |it: &Item| it.size.as_ref().map_or(0.0, |v| v.pos.num());
+                order.sort_by(|a, b| size(b).total_cmp(&size(a)));
+                for it in order {
                     let (Some(xv), Some(yv)) = (&it.x, &it.y) else {
                         continue;
                     };
@@ -1505,21 +1780,58 @@ pub fn layout(
                         Pos::Cat(c) => row_extent
                             .get(c)
                             .is_some_and(|e| e.0 < e.1 && xv.pos.num() <= e.0),
-                        Pos::Num(_) => false,
+                        Pos::Num(_) => slope_left && at_first(it),
                     };
-                    let label = it.label.as_ref().map(|l| {
+                    let rad = it.size.as_ref().map_or(DOT_R, radius_of);
+                    let label = it.label.as_ref().and_then(|l| {
                         let label = ms.text(l, 160.0);
-                        let off = DOT_R + LABEL_GAP + label.width / 2.0;
-                        TextGeom {
-                            x: if low_end { cx - off } else { cx + off },
-                            y: cy,
-                            label,
+                        let off = rad + LABEL_GAP + label.width / 2.0;
+                        if it.size.is_none() {
+                            return Some(TextGeom {
+                                x: if low_end { cx - off } else { cx + off },
+                                y: cy,
+                                label,
+                            });
                         }
+                        // A bubble's label sits right of its circle, else left, above or
+                        // below it: the first place inside the plot, or in the right gutter,
+                        // 2 px clear of every circle and of every bubble label placed before.
+                        let (hw, hh) = (label.width / 2.0, label.height / 2.0);
+                        let down = rad + LABEL_GAP + hh;
+                        let at = |(x, y): (f64, f64)| Rect {
+                            x: x - hw,
+                            y: y - hh,
+                            w: label.width,
+                            h: label.height,
+                        };
+                        let (x, y) = [
+                            (cx + off, cy),
+                            (cx - off, cy),
+                            (cx, cy - down),
+                            (cx, cy + down),
+                        ]
+                        .into_iter()
+                        .find(|&c| {
+                            let b = at(c);
+                            b.x >= plot.x
+                                && b.x + b.w <= width - PAD
+                                && b.y >= plot.y
+                                && b.y + b.h <= plot.y + plot.h
+                                && circles.iter().all(|&o| clears(&b, o))
+                                && placed.iter().all(|p| apart(p, &b))
+                        })?;
+                        placed.push(at((x, y)));
+                        Some(TextGeom { x, y, label })
                     });
+                    let shape = if it.size.is_some() {
+                        Shape::Bubble { cx, cy, r: rad }
+                    } else {
+                        Shape::Dot { cx, cy, r: DOT_R }
+                    };
                     g.items.push(ItemGeom {
                         row: it.row,
                         series: it.series,
-                        shape: Shape::Dot { cx, cy, r: DOT_R },
+                        shape,
                         label,
                         tip: tip_of(it),
                         data: data_of(it),
@@ -1777,8 +2089,25 @@ pub fn layout(
         y_title,
         zero,
         legend,
+        sizes,
         marks: marks_geom,
     })
+}
+
+/// Whether a label box keeps at least 2 px from the circle `(cx, cy, r)`.
+fn clears(b: &Rect, (cx, cy, r): (f64, f64, f64)) -> bool {
+    let dx = max(max(b.x - cx, cx - (b.x + b.w)), 0.0);
+    let dy = max(max(b.y - cy, cy - (b.y + b.h)), 0.0);
+    let reach = r + 2.0;
+    dx * dx + dy * dy >= reach * reach
+}
+
+/// Whether two label boxes keep at least 2 px between them.
+fn apart(a: &Rect, b: &Rect) -> bool {
+    a.x + a.w + 2.0 <= b.x
+        || b.x + b.w + 2.0 <= a.x
+        || a.y + a.h + 2.0 <= b.y
+        || b.y + b.h + 2.0 <= a.y
 }
 
 /// Whether the item's value end is at or above zero (bars label outward from zero).

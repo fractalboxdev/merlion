@@ -119,6 +119,9 @@ pub struct Mark {
     pub low: Option<Channel>,
     pub close: Option<Channel>,
     pub series: Option<Channel>,
+    /// A dot's size: each circle's area is proportional to its value
+    /// (specs/chart.md#bubbles).
+    pub size: Option<Channel>,
     /// A waterfall's field naming each row's role: `relative`, `total` or `absolute`.
     pub measure: Option<String>,
     pub label: Option<String>,
@@ -175,6 +178,20 @@ pub struct Spec {
     pub series_domain: Option<Vec<Lit>>,
     pub legend: Option<bool>,
     pub height: Option<f64>,
+    /// The size scale of sized dots: the top-level `size` object.
+    pub size: Option<SizeScale>,
+}
+
+/// The size scale shared by every sized dot of a chart (specs/chart.md#bubbles).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeScale {
+    /// The legend's title.
+    pub label: Option<String>,
+    /// The value that takes the largest radius, as written; `None` means the largest
+    /// drawn value.
+    pub max: Option<Lit>,
+    pub start: usize,
+    pub end: usize,
 }
 
 /// The one mark of an arc chart (specs/chart.md#arcs). Every channel is a field name.
@@ -282,13 +299,14 @@ pub const MAX_LABEL: usize = 80;
 pub const MAX_AFFIX: usize = 8;
 
 /// Every member a mark object can have; each mark type accepts a subset.
-const MARK_MEMBERS: [&str; 18] = [
+const MARK_MEMBERS: [&str; 19] = [
     "type",
     "x",
     "y",
     "x2",
     "y2",
     "series",
+    "size",
     "label",
     "text",
     "tone",
@@ -685,6 +703,7 @@ impl Reader<'_> {
             low: None,
             close: None,
             series: None,
+            size: None,
             measure: None,
             label: None,
             text: None,
@@ -709,6 +728,7 @@ impl Reader<'_> {
                 "low" => mark.low = self.channel(v, &p),
                 "close" => mark.close = self.channel(v, &p),
                 "series" => mark.series = self.channel(v, &p),
+                "size" => mark.size = self.channel(v, &p),
                 "measure" => mark.measure = self.field(v, &p),
                 "label" => mark.label = self.field(v, &p),
                 "text" => mark.text = self.string(v, &p, MAX_LABEL),
@@ -761,7 +781,7 @@ impl Reader<'_> {
             ],
             Line => &["type", "x", "y", "series", "label", "tone", "dash"],
             Area => &["type", "x", "y", "y2", "series", "tone", "stack"],
-            Dot => &["type", "x", "y", "series", "label", "tone"],
+            Dot => &["type", "x", "y", "series", "size", "label", "tone"],
             Interval => &[
                 "type",
                 "x",
@@ -1026,6 +1046,7 @@ impl Reader<'_> {
             }
         }
         self.no_fill(m);
+        self.no_size(m);
         let (title, description) = self.head(root, m);
         let data = self.rows(root, get("data"));
         let mark = get("marks").and_then(|v| self.arc_marks(v));
@@ -1054,6 +1075,40 @@ impl Reader<'_> {
                 "applies only to a chart with a cell mark",
             );
         }
+    }
+
+    /// `size` outside a chart with axes, which alone draws dots.
+    fn no_size(&mut self, m: &[(String, Value)]) {
+        if let Some((_, v)) = m.iter().find(|(n, _)| n == "size") {
+            self.error(
+                v.start,
+                v.end,
+                "/size",
+                "applies only to a chart with a dot mark that sets `size`",
+            );
+        }
+    }
+
+    /// The top-level `size` object (specs/chart.md#bubbles): the legend's `label` and the
+    /// scale's `max`.
+    fn size_scale(&mut self, v: &Value) -> Option<SizeScale> {
+        let m = self.members(v, "/size")?;
+        self.known(m, &["label", "max"], "/size");
+        let mut size = SizeScale {
+            label: None,
+            max: None,
+            start: v.start,
+            end: v.end,
+        };
+        for (k, v) in m {
+            let p = child("/size", k);
+            match k.as_str() {
+                "label" => size.label = self.string(v, &p, MAX_LABEL),
+                "max" => size.max = self.lit(v, &p),
+                _ => {}
+            }
+        }
+        Some(size)
     }
 
     /// The cell mark (specs/chart.md#heatmaps): `x`, `y` and `fill` name fields, and so
@@ -1208,6 +1263,7 @@ impl Reader<'_> {
                 "does not apply to a cell chart: its rows set its height",
             );
         }
+        self.no_size(m);
         let (title, description) = self.head(root, m);
         let axis = |r: &mut Self, k: &str| match get(k) {
             Some(v) => r.axis(v, &child("", k)),
@@ -1477,6 +1533,7 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             "legend",
             "height",
             "fill",
+            "size",
         ],
         "",
     );
@@ -1547,6 +1604,17 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
     let series_domain = get("series").and_then(|v| r.series_domain(v));
     let legend = get("legend").and_then(|v| r.boolean(v, "/legend"));
     let height = get("height").and_then(|v| r.number(v, "/height", 120.0, 2_000.0));
+    let size = get("size").and_then(|v| r.size_scale(v));
+    if let Some(s) = &size {
+        if !marks.iter().any(|mk| mk.size.is_some()) {
+            r.error(
+                s.start,
+                s.end,
+                "/size",
+                "applies only to a chart with a dot mark that sets `size`",
+            );
+        }
+    }
     if r.diags.has_errors() {
         return None;
     }
@@ -1560,5 +1628,6 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
         series_domain,
         legend,
         height,
+        size,
     }))
 }

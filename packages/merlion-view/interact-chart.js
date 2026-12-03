@@ -87,8 +87,9 @@ export const chart = (host, svg) => {
       const e = {
         el,
         series: v.merlionSeries,
-        // A normalised segment's share follows its value: `12.5 (41.3%)`.
-        v: (onY ? v.merlionX : v.merlionY) + (v.merlionY2 ? ` – ${v.merlionY2}` : "") + (v.merlionShare ? ` (${v.merlionShare})` : ""),
+        // A normalised segment's share follows its value: `12.5 (41.3%)`; a bubble's size
+        // follows its `y`: `31.2, size 48.6`.
+        v: (onY ? v.merlionX : v.merlionY) + (v.merlionY2 ? ` – ${v.merlionY2}` : "") + (v.merlionShare ? ` (${v.merlionShare})` : "") + (v.merlionSize ? `, size ${v.merlionSize}` : ""),
         lo: onY ? b.y : b.x,
         hi: onY ? b.y + b.height : b.x + b.width,
       };
