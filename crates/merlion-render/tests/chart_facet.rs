@@ -686,6 +686,11 @@ fn every_invalid_fixture_names_its_json_path() {
             "`/marks/0`: a waterfall's running sum runs through every row",
         ),
         (
+            include_str!("fixtures/chart/invalid/facet-boxplot.json"),
+            "E021",
+            "`/marks/0`: a box summarises every row of its category",
+        ),
+        (
             include_str!("fixtures/chart/invalid/facet-height.json"),
             "E021",
             "`/height`: does not apply to a faceted chart",

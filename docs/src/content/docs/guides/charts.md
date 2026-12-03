@@ -61,6 +61,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `span` | A shaded window across the plot, with an optional note |
 | `arc` | A donut or pie of one slice per row, in a chart without axes |
 | `cell` | A heatmap: one shaded cell per row, on two band axes |
+| `boxplot` | A box per category: quartiles, whiskers and outliers of the rows' values, on one band and one linear or log axis |
 
 ## Stacks
 
@@ -289,6 +290,55 @@ A matrix of cells on two band axes, each shaded by its value. Cohort retention r
 - When a column label does not fit its column, every column label turns upright. When the columns are narrower than an upright label, every second, third or later column keeps its label, starting from the first.
 - Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
 
+## Box plots
+
+One box per category, summarising every row's value in it. Sales cycles by segment, one row per closed deal:
+
+```json
+{
+  "chart": 1,
+  "title": "Enterprise deals take twice as long to close as mid-market ones, 68.5 days against 34 at the median",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Days from first meeting to signature" },
+  "data": [
+    { "segment": "SMB", "days": "14" },
+    { "segment": "SMB", "days": "9" },
+    { "segment": "SMB", "days": "21" },
+    { "segment": "SMB", "days": "17" },
+    { "segment": "SMB", "days": "12" },
+    { "segment": "SMB", "days": "19" },
+    { "segment": "SMB", "days": "58" },
+    { "segment": "SMB", "days": "16" },
+    { "segment": "Mid-market", "days": "31" },
+    { "segment": "Mid-market", "days": "26" },
+    { "segment": "Mid-market", "days": "38" },
+    { "segment": "Mid-market", "days": "44" },
+    { "segment": "Mid-market", "days": "29" },
+    { "segment": "Mid-market", "days": "35" },
+    { "segment": "Mid-market", "days": "41" },
+    { "segment": "Mid-market", "days": "33" },
+    { "segment": "Enterprise", "days": "62" },
+    { "segment": "Enterprise", "days": "48" },
+    { "segment": "Enterprise", "days": "95" },
+    { "segment": "Enterprise", "days": "71" },
+    { "segment": "Enterprise", "days": "57" },
+    { "segment": "Enterprise", "days": "66" },
+    { "segment": "Enterprise", "days": "84" },
+    { "segment": "Enterprise", "days": "180" }
+  ],
+  "marks": [{ "type": "boxplot", "x": "segment", "y": "days" }]
+}
+```
+
+- A `boxplot` mark names two fields: the category on the band axis and the value on the linear or log axis. Rows that share a category form one box. Add `series` to draw boxes of several series side by side in each category, such as p50 and p95 latency by region.
+- The box runs from the first quartile to the third, and the thicker line across it is the median, so it stands out without colour. Enterprise's box runs from `60.75` to `86.75` days, with the median at `68.5`.
+- Quartiles are the type 7 quantiles of R, NumPy, pandas and a spreadsheet's `QUARTILE.INC`, so a reader gets the same numbers from the same rows. The median of an even count is the mean of the two middle values: Mid-market's 8 deals have `33` and `35` in the middle, so its median is `34`.
+- Each whisker reaches the furthest value within 1.5 interquartile ranges of the box. Values beyond that are outliers, drawn as rings at their values: SMB's 58-day deal and Enterprise's 180-day deal.
+- Statistics are exact decimals, so the median of `"0.1"` and `"0.2"` is `0.15`, and each prints with the most decimal places any value in the mark has, plus up to two where a quartile falls between two values.
+- A row without a value is skipped and counted in an `I041` note. A value that is not a number fails with `E022` naming its cell.
+- Use a band `y` axis for horizontal boxes when category names are long, as the valuation multiples in the gallery are.
+- Hover a box for `Enterprise | n 8 | min 48 | q1 60.75 | median 68.5 | q3 86.75 | max 180 | whiskers 48 to 95`, or an outlier for its row. The crosshair reads each box's median and quartiles, `68.5 (60.75 – 86.75)`. The outline lists every row as written, then a table of each box's count and seven statistics.
+
 ## Small multiples
 
 One chart per value of a field, in a grid of panels on one set of scales. Monthly active users with one panel per platform, and the release date marked in each:
@@ -327,7 +377,7 @@ One chart per value of a field, in a grid of panels on one set of scales. Monthl
 - `columns` sets the most columns; the default is the square root of the panel count, rounded up. On a narrow page the grid takes fewer columns, down to one, so no plot is narrower than 120 px.
 - Each panel is titled with its value. `y` tick labels sit beside the first column and `x` tick labels below the last panel of each column; the legend and the axis titles appear once.
 - Stacks and their totals belong to a panel, so stacked bars with `total` show each panel's own sums.
-- A waterfall, a donut or a heatmap cannot be faceted, and `height` does not apply: each panel's height follows its width.
+- A waterfall, a box plot, a donut or a heatmap cannot be faceted, and `height` does not apply: each panel's height follows its width.
 - The outline has one section per panel, headed `platform: iOS`, with that panel's rows.
 
 ## A log axis
@@ -378,7 +428,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
 - A waterfall total whose written value differs from its running sum, a waterfall row without a category or value, or a category out of row order (`E022`).
 - Two rows for the same cell of a heatmap, or a cell value outside `fill.domain` (`E022`); a `cell` mark beside another mark or on an axis that is not `band` (`E021`).
-- A 25th panel, or a panel value outside `facet.domain` (`E022`); `facet` on a donut or heatmap, or beside a waterfall or `height` (`E021`).
+- A 25th panel, or a panel value outside `facet.domain` (`E022`); `facet` on a donut or heatmap, or beside a waterfall, a box plot or `height` (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 

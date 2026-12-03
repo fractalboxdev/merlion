@@ -1,0 +1,18 @@
+{
+  "chart": 1,
+  "title": "Enterprise deals close slowest in every region",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Days to close" },
+  "facet": { "field": "region" },
+  "data": [
+    { "region": "North", "segment": "SMB", "days": "14" },
+    { "region": "North", "segment": "SMB", "days": "21" },
+    { "region": "North", "segment": "Enterprise", "days": "62" },
+    { "region": "North", "segment": "Enterprise", "days": "95" },
+    { "region": "South", "segment": "SMB", "days": "12" },
+    { "region": "South", "segment": "SMB", "days": "19" },
+    { "region": "South", "segment": "Enterprise", "days": "57" },
+    { "region": "South", "segment": "Enterprise", "days": "84" }
+  ],
+  "marks": [{ "type": "boxplot", "x": "segment", "y": "days" }]
+}

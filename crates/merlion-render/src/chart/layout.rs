@@ -91,6 +91,21 @@ pub enum Shape {
         rect: Rect,
         kind: StepKind,
     },
+    /// A box plot's box, `width` across at `centre` on the band axis. Along the value
+    /// axis: whiskers from `lower` to `q1` and from `q3` to `upper`, each capped at its
+    /// end, a box from `q1` to `q3` and a median line across it. `horizontal` when the
+    /// value axis is `x`. Each outlier is a point with its row's values.
+    BoxPlot {
+        horizontal: bool,
+        centre: f64,
+        width: f64,
+        lower: f64,
+        q1: f64,
+        median: f64,
+        q3: f64,
+        upper: f64,
+        outliers: Vec<PointGeom>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -347,11 +362,11 @@ pub(super) fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
     out
 }
 
-/// Bar slots per category: one per series, or one for a stacked bar.
+/// Bar and box slots per category: one per series, or one for a stacked bar.
 pub(super) fn bar_groups(r: &Resolved) -> usize {
     r.marks
         .iter()
-        .filter(|m| m.kind == MarkType::Bar)
+        .filter(|m| matches!(m.kind, MarkType::Bar | MarkType::Boxplot))
         .map(|m| if m.stack { 1 } else { m.series.len().max(1) })
         .max()
         .unwrap_or(1)
@@ -1545,6 +1560,119 @@ pub(super) fn place(
                     });
                 }
                 g.totals = totals(&mut *ms, m);
+            }
+            MarkType::Boxplot => {
+                // Boxes of one category sit side by side in series order, in the slots
+                // bars of several series take.
+                let (band, cats) = if m.horizontal {
+                    (&y_band, &r.y.categories)
+                } else {
+                    (&x_band, &r.x.categories)
+                };
+                let Some(band) = band else { continue };
+                let groups = m.series.len().max(1);
+                let sub = band.width / groups as f64;
+                let gap = if groups > 1 { FILL_GAP } else { 0.0 };
+                let thick = max(sub - gap, 1.0);
+                let along = |v: &Val| if m.horizontal { px(v) } else { py(v) };
+                for b in &m.boxes {
+                    let slot = b
+                        .series
+                        .and_then(|s| m.series.iter().position(|&k| k == s))
+                        .unwrap_or(0);
+                    let centre =
+                        band.centre(b.category) - band.width / 2.0 + (slot as f64 + 0.5) * sub;
+                    let outliers = b
+                        .outliers
+                        .iter()
+                        .filter_map(|&i| {
+                            let it = m.items.get(i)?;
+                            let at = along(if m.horizontal {
+                                it.x.as_ref()?
+                            } else {
+                                it.y.as_ref()?
+                            });
+                            let (cx, cy) = if m.horizontal {
+                                (at, centre)
+                            } else {
+                                (centre, at)
+                            };
+                            Some(PointGeom {
+                                row: it.row,
+                                cx,
+                                cy,
+                                tip: tip_of(it),
+                                data: data_of(it),
+                            })
+                        })
+                        .collect();
+                    let category: Rc<str> = cats
+                        .get(b.category)
+                        .cloned()
+                        .unwrap_or_else(|| Rc::from(""));
+                    let n: Rc<str> = Rc::from(alloc::format!("{}", b.n));
+                    // `{category} | n {n} | min {min} | q1 {q1} | median {median} | q3 {q3}
+                    // | max {max} | whiskers {lower} to {upper}`, after the series.
+                    let mut tip = Vec::with_capacity(20);
+                    if let Some(s) = name(b.series) {
+                        tip.push(s);
+                        tip.push(Rc::from(": "));
+                    }
+                    tip.push(category.clone());
+                    tip.push(Rc::from(" | n "));
+                    tip.push(n.clone());
+                    for (word, v) in [
+                        (" | min ", &b.min),
+                        (" | q1 ", &b.q1),
+                        (" | median ", &b.median),
+                        (" | q3 ", &b.q3),
+                        (" | max ", &b.max),
+                        (" | whiskers ", &b.lower),
+                        (" to ", &b.upper),
+                    ] {
+                        tip.push(Rc::from(word));
+                        tip.push(v.raw.clone());
+                    }
+                    // The category and the median take the position attributes, so the
+                    // crosshair keys a box by its category and reads its median.
+                    let (x, y) = if m.horizontal {
+                        (b.median.raw.clone(), category)
+                    } else {
+                        (category, b.median.raw.clone())
+                    };
+                    let mut data: Vec<(&'static str, Rc<str>)> = alloc::vec![
+                        ("data-merlion-x", x),
+                        ("data-merlion-y", y),
+                        ("data-merlion-n", n),
+                        ("data-merlion-min", b.min.raw.clone()),
+                        ("data-merlion-q1", b.q1.raw.clone()),
+                        ("data-merlion-q3", b.q3.raw.clone()),
+                        ("data-merlion-max", b.max.raw.clone()),
+                        ("data-merlion-lower", b.lower.raw.clone()),
+                        ("data-merlion-upper", b.upper.raw.clone()),
+                    ];
+                    if let Some(s) = name(b.series) {
+                        data.push(("data-merlion-series", s));
+                    }
+                    g.items.push(ItemGeom {
+                        row: None,
+                        series: b.series,
+                        shape: Shape::BoxPlot {
+                            horizontal: m.horizontal,
+                            centre,
+                            width: thick,
+                            lower: along(&b.lower),
+                            q1: along(&b.q1),
+                            median: along(&b.median),
+                            q3: along(&b.q3),
+                            upper: along(&b.upper),
+                            outliers,
+                        },
+                        label: None,
+                        tip,
+                        data,
+                    });
+                }
             }
             MarkType::Line | MarkType::Area => {
                 let mut keys: Vec<Option<usize>> = Vec::new();

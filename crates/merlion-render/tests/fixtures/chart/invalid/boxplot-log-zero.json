@@ -1,0 +1,17 @@
+{
+  "chart": 1,
+  "title": "A log axis holds values above zero",
+  "x": { "type": "band" },
+  "y": { "type": "log" },
+  "data": [
+    { "sector": "Software", "ev_ebitda": "22.4" },
+    { "sector": "Software", "ev_ebitda": "31.0" },
+    { "sector": "Software", "ev_ebitda": "17.9" },
+    { "sector": "Energy", "ev_ebitda": "5.2" },
+    { "sector": "Energy", "ev_ebitda": "6.1" },
+    { "sector": "Energy", "ev_ebitda": "0" }
+  ],
+  "marks": [
+    { "type": "boxplot", "x": "sector", "y": "ev_ebitda" }
+  ]
+}
