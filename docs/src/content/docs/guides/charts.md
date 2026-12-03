@@ -214,7 +214,7 @@ A bridge from budget to actual, one bar per variance driver. Each bar starts whe
 - `label` writes beyond each bar's far end, and `total: true` writes the sum of each total and opening bar in place of its label.
 - Every row draws a bar, in row order: a missing category or value fails with `E022` instead of shifting every later bar. Write `0` for a driver with no change.
 - A band `x` axis draws the bridge left to right, as the revenue walk in the gallery does; a band `y` axis draws it top to bottom, as here, for long driver names.
-- Hover a bar, or read the outline, for `Freight | change -4.6 | sum 50.5`: the change as written and the running sum after it. The outline adds every running sum as its own table.
+- Hover a bar for `Freight | change -4.6 | sum 50.5`: the change as written and the running sum after it. The outline lists the row as written, `Freight | -4.6 | - | -4.6`, and then every running sum in a `driver | sum` table, where this bar's line is `Freight | 50.5`.
 
 ## A log axis
 

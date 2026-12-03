@@ -246,7 +246,9 @@ pub(super) fn run(
         }
     };
 
-    // Bars draw in row order along the band axis, one per category.
+    // Bars draw in row order along the band axis, one per category. Each repeated or
+    // out-of-order category fails against the previous row; the running sums follow row
+    // order alone, so the value checks below still run and report their own errors.
     let mut seen: Vec<usize> = Vec::with_capacity(m.items.len());
     let mut last: Option<Val> = None;
     for it in &m.items {
@@ -277,14 +279,17 @@ pub(super) fn run(
         if let Some(message) = message {
             let (s, e) = cell_span(it.row, cat_field);
             cx.error(E_VALUE, s, e, message);
-            return;
         }
-        seen.push(c);
+        if !seen.contains(&c) {
+            seen.push(c);
+        }
         last = Some(v);
     }
 
     // Sums print with the most fractional digits any of the mark's values has, so every
-    // sum of one waterfall shares one precision.
+    // sum of one waterfall shares one precision. A value that does not parse leaves no sum
+    // to check.
+    let parse_before = cx.errors;
     let mut places = 0u32;
     let mut values: Vec<Option<Dec>> = Vec::with_capacity(m.items.len());
     for it in &m.items {
@@ -311,7 +316,7 @@ pub(super) fn run(
         }
         values.push(w.map(|w| w.value));
     }
-    if cx.errors != errors_before {
+    if cx.errors != parse_before {
         return;
     }
 

@@ -934,3 +934,29 @@ fn waterfall_errors_name_their_json_path() {
         assert_eq!(errors[0].message, message);
     }
 }
+
+/// A check reports every problem at once: each repeated or out-of-order category, and the
+/// value errors after them, since the running sums follow row order alone.
+#[test]
+fn category_errors_do_not_hide_later_errors() {
+    let src = chart(
+        r#"{"type":"band","domain":["a","b","c","d"]}"#,
+        LINEAR,
+        r#"{"s":"a","v":"1"},{"s":"c","v":"2"},{"s":"b","v":"3"},{"s":"b","v":"4"},{"s":"d","v":"9","k":"total"}"#,
+        r#"{"type":"waterfall","x":"s","y":"v","measure":"k"}"#,
+    );
+    let errors: Vec<_> = check_chart(&src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| (d.code, d.message))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            ("E022", String::from("`/data/2/s`: \"b\" comes before \"c\" on the `x` axis, but the waterfall `/marks/0` draws its rows in order")),
+            ("E022", String::from("`/data/3/s`: \"b\" already has a bar in the waterfall `/marks/0`, which draws one bar per category")),
+            ("E022", String::from("`/data/4/v`: a total bar's value must equal the running sum 10, found \"9\"; leave it out to draw the sum")),
+        ]
+    );
+    assert!(render_chart(&src, &opts(480.0)).svg.is_none());
+}
