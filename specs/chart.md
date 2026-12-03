@@ -370,7 +370,7 @@ The chart's top-level `fill` object sets the scale:
 ### Panels
 
 - A row draws in the panel of its `field` value. A row whose value is missing or `null` draws in no panel and counts toward each mark's `I041`. A mark whose position members are all constants, such as a rule at a target, draws once in every panel.
-- A value is a panel when any row has it, even a row no mark draws. A value outside an authored `domain` fails with `E022` at `/data/{row}/{field}`, once per value, at its first row; a value listed twice in `domain` fails with `E021` at `/facet/domain/{i}`. A `field` no row has fails with `E021` at `/facet/field`.
+- Every value of an authored `domain` is a panel, and draws an empty plot when no row has it. Without `domain`, a value is a panel when any row has it, even a row no mark draws. A value outside an authored `domain` fails with `E022` at `/data/{row}/{field}`, once per value, at its first row; a value listed twice in `domain` fails with `E021` at `/facet/domain/{i}`. A `field` no row has fails with `E021` at `/facet/field`.
 - A chart draws at most 24 panels. A 25th value fails with `E022` at its first row, once; fold the smallest values together or split the chart.
 - An arc chart or a heatmap takes no `facet` (`E021` at `/facet`): a ring has no axes to repeat, and a heatmap already lays out a matrix of categories. A waterfall in a faceted chart fails with `E021` at `/marks/{i}`, since its running sum runs through every row in order. `height` fails with `E021` at `/height`: each panel's height follows its width.
 
