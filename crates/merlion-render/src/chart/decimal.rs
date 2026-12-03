@@ -209,6 +209,11 @@ impl Dec {
         }
     }
 
+    /// The exact difference `self - other`.
+    pub fn sub(&self, other: &Dec) -> Dec {
+        self.add(&other.negated())
+    }
+
     /// The order of the exact values, without aligning their exponents.
     pub fn compare(&self, other: &Dec) -> core::cmp::Ordering {
         use core::cmp::Ordering;

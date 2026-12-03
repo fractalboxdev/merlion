@@ -22,8 +22,9 @@
 | `data` | array of 1–10,000 row objects | yes | Each row maps at most 64 field names to a string, a number or `null` |
 | `marks` | array of 1–16 mark objects | yes | Drawn in array order, except that `span` marks draw first ([Marks](#marks)) |
 | `series` | `{ "domain": [...] }` | no | Series names in colour order, 1–8 of them |
-| `legend` | boolean | no | Default: drawn when two or more series are drawn, and always in an arc chart |
+| `legend` | boolean | no | Default: drawn when two or more series are drawn, and always in an arc chart and a heatmap |
 | `height` | number, 120–2,000 | no | Total SVG height in px for a chart whose `y` axis is not `band`; a band `y` axis sets the height from its categories, and an arc chart from its ring |
+| `fill` | fill scale object | no | Only in a heatmap: how cell values map to shades ([Heatmaps](#heatmaps)) |
 
 ## Axes
 
@@ -36,7 +37,7 @@
 | `format` | linear, log | `{ "decimals": 0–6, "prefix": ≤ 8 chars, "suffix": ≤ 8 chars, "group": boolean }` for tick labels; `group` (default `true`) separates thousands with `,` |
 | `format` | time | A D3 time format string the Gantt axis accepts ([gantt.md](gantt.md#directives-and-configuration)), such as `"%b %Y"` |
 
-- `x` and `y` must not both be `band`, and must not both be `time` (`E021`).
+- `x` and `y` must not both be `band`, except in a heatmap ([Heatmaps](#heatmaps)), and must not both be `time` (`E021`).
 - Without `domain`, a linear axis spans the values drawn on it, widened to whole tick steps; a log axis spans whole decades ([Log axes](#log-axes)); a time axis spans the values drawn on it exactly. A single value widens to ±1, or ±10% of a nonzero value; a single instant widens to ±1 day.
 - A time axis that a candlestick draws on extends half the candle spacing, rounded up to a whole second, beyond its domain, computed or authored, at each end ([Candlesticks](#candlesticks)). With an authored domain, the drawn axis then runs past the authored ends; values are still checked against the authored domain, so the padding never rejects a value. A host that renders again with the drawn domain (`data-merlion-x-domain`) as an authored one sees it padded again.
 - With `domain`, every value drawn on the axis must lie inside it, or the chart fails with `E022`. A chart never clips a mark.
@@ -70,6 +71,7 @@
 | `span` | `x` and `x2`, or `y` and `y2`; `text` | That axis linear, log or time | A shaded band across the whole plot between the values |
 | `candlestick` | `x`, `open`, `high`, `low`, `close`; `label` | `x` band or time, `y` linear | A wick from `low` to `high` and a body from `open` to `close` ([Candlesticks](#candlesticks)) |
 | `arc` | `theta`, `series`; `label`, `tone`, `inner`, `centre` | None | One ring of slices, one per row, each sized by its share of the total ([Arcs](#arcs)) |
+| `cell` | `x`, `y`, `fill`; `label` | Both `band` | One cell per row, at its column and row, shaded by its `fill` value ([Heatmaps](#heatmaps)) |
 
 - A position member (`x`, `y`, `x2`, `y2`, and a candlestick's `open`, `high`, `low`, `close`) is a field name, or `{ "value": … }` for a constant. A mark whose position members are all constants draws once; any field draws once per row.
 - `series` is a field whose value names the item's series, or `{ "value": "<name>" }` naming one series for the whole mark. A mark with `series` must keep the default `tone`.
@@ -169,6 +171,76 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 - `centre` is drawn at the chart's `font_size`. It sits in the middle of the hole, wrapped to the widest width, in 4 px steps down from the hole's diameter less 4 px, at which no word breaks and its box, grown 2 px on each side, lies inside the hole. When no width fits, it sits below the ring and its labels, centred and wrapped to the chart's width less the margins.
 - The chart's height holds the legend, the ring, its labels and the centre text, with an 8 px margin above and below.
 
+## Heatmaps
+
+A `cell` mark draws a matrix: one cell per pair of categories on two band axes, each shaded by its value. Cohort retention, a correlation matrix and returns by month and year are heatmaps. [ADR-0023](adr/0023-heatmap.md) records why the shade is an opacity of one theme role and why the scale's domain is computed exactly from the values as written.
+
+```json
+{
+  "chart": 1,
+  "title": "Only the dollar moved against equities",
+  "x": { "type": "band" },
+  "y": { "type": "band" },
+  "fill": { "type": "diverging", "domain": [-1, 1], "label": "Correlation of monthly returns" },
+  "data": [
+    { "asset": "Equities", "versus": "Equities", "r": "1.00" },
+    { "asset": "Equities", "versus": "US dollar", "r": "-0.38" },
+    { "asset": "US dollar", "versus": "Equities", "r": "-0.38" },
+    { "asset": "US dollar", "versus": "US dollar", "r": "1.00" }
+  ],
+  "marks": [{ "type": "cell", "x": "versus", "y": "asset", "fill": "r", "label": "r" }]
+}
+```
+
+| Member | Required | Meaning |
+|---|---|---|
+| `x` | yes | The field naming each cell's column |
+| `y` | yes | The field naming each cell's row |
+| `fill` | yes | The field holding each cell's value, which sets its shade |
+| `label` | no | A field whose value is drawn centred in its cell, exactly as written |
+
+The chart's top-level `fill` object sets the scale:
+
+| Member | Meaning |
+|---|---|
+| `type` | `"sequential"` (default): one role, from the lightest shade to the full colour. `"diverging"`: two roles, out from a midpoint in each direction |
+| `domain` | `[min, max]`, two linear values ([Values](#values)) with `min` below `max`. Without it the domain is computed ([Shades](#shades)) |
+| `mid` | Only with `"diverging"`: the midpoint, a linear value; default `0` |
+| `label` | The scale's title, at most 80 characters, drawn above its strip |
+
+### The chart
+
+- A chart with a `cell` mark holds that one mark and no other. Any other mark, or a second cell mark, fails with `E021` at `/marks/{i}`.
+- A heatmap is the one chart whose `x` and `y` are both `band`. Any other axis type fails with `E021` at `/marks/0`. Each axis takes `label` and `domain` as on other charts.
+- `series` and `height` fail with `E021` at their path: the fill scale colours the cells, and the rows set the height. `fill` on a chart without a cell mark fails with `E021` at `/fill`, and `mid` on a sequential scale at `/fill/mid`.
+- `x`, `y`, `fill` and `label` are field names; `{ "value": … }` fails with `E021`. A field no row has fails with `E021`, as on every mark.
+
+### Cells
+
+- Each row with a value in `x`, `y`, `fill` and, when given, `label` is one cell. A row missing one, or holding `null`, draws no cell, registers no category and counts toward `I041`.
+- Columns and rows follow the axis `domain` when given, else the order of first appearance in the rows. A category outside an authored domain fails with `E022` at `/data/{row}`. Rows run from the top, columns from the left.
+- Two rows with the same `x` and `y` fail with `E022` at the second: one cell holds one value.
+- The `fill` value must be a linear value, else `E022` at `/data/{row}/{field}`. A pair of categories with no row has no cell, and the background shows in its place.
+
+### Shades
+
+- A shade counts in hundredths of its role's colour, from 10, the lightest, to 100, the full colour. A cell draws its role's colour at its shade as `fill-opacity` over the background, so its colour follows the theme's background and an empty cell stays distinct from the lightest one.
+- Sequential: every cell takes the `accent` role. A value `v` takes the shade `10 + 90 × (v − min) / (max − min)`, rounded half up from the exact ratio of the values as written, so `min` takes 10 and `max` takes 100. When `min` equals `max`, every cell takes 100.
+- Diverging: a value above `mid` takes the `accent` role and the shade `10 + 90 × (v − mid) / (max − mid)`; a value below it takes the `danger` role and the shade `10 + 90 × (mid − v) / (mid − min)`, each rounded the same way. A value equal to `mid` takes the `line` role at 10. Each side spans its own distance, so with an authored domain one side can be longer than the other.
+- Without `domain`, a sequential scale runs from the least drawn value to the greatest, each printed as written. A diverging scale runs `mid − d` to `mid + d`, where `d` is the greatest distance of a drawn value from `mid`, printed in plain decimal notation with as many fractional digits as the most precise of `mid` and the values: values `-0.25` and `1.5` around `0.5` print `-0.50` to `1.50`.
+- With `domain`, a value outside it fails with `E022` at `/data/{row}/{field}`. A `domain` whose `min` is not below its `max` fails with `E022` at `/fill/domain`. On a diverging scale with `domain`, a `mid` not strictly between the ends fails with `E022` at `/fill/mid`.
+- Colour never carries a value alone: every cell's `<title>` and attributes carry its value as written, and `label` can draw it in the cell.
+
+### Geometry
+
+- Row labels sit left of the plot, 10 px from it, wrapped to 180 px or 32% of the width, whichever is less. The plot takes the width that remains after an 8 px margin on each side and a 12 px gutter on the right.
+- Each column takes an equal share of the plot's width. A row is as tall as a column is wide, at most 48 px and at least 28 px or the tallest row label or cell label plus 8 px. Each cell fills its column and row less 2 px, so neighbouring cells keep a 2 px gap.
+- Column labels sit 6 px below the plot, centred on their column and wrapped between words to the column's width less 4 px. When one word of any column label is wider than that, every column label turns 90° counter-clockwise, reads upward from below its column, wraps to 160 px, and ends 6 px below the plot.
+- A cell label is one line of small text, centred in its cell, in the foreground colour with a 3 px halo in the background colour, so it keeps the theme's foreground-on-background contrast on a cell of any shade. Labels draw only when every label, grown 2 px on each side, fits its cell; otherwise no label draws, so no cell shows a label its neighbour lacks.
+- The scale legend sits above the plot at the left margin: the scale's `label`, then a 10 px strip `clamp(round(0.3 × width), 120, 240)` px long, longer if its end labels need it, then the domain's ends as printed, `min` under the strip's left end and `max` under its right end. A diverging strip also prints `mid` at its place when it clears both ends by 8 px. `legend: false` hides the legend.
+- The strip shades as the cells do. Sequential: shade 10 at its left end to 100 at its right. Diverging: `danger` from 100 at its left end to 10 at the midpoint's place, then `accent` from 10 there to 100 at its right end. The midpoint's place is `(mid − min) / (max − min)` of the strip's length, rounded half up to thousandths.
+- The `y` title sits above the plot at the left edge and the `x` title below the column labels at the right edge, as on other charts. The chart's height holds the legend, the plot and the column labels, with an 8 px margin above and below.
+
 ## Log axes
 
 `"type": "log"` places each value at `log10` of the value, so equal ratios take equal lengths. [ADR-0018](adr/0018-log-axis-positions.md) records why positions come from fixed-point arithmetic on the written decimal.
@@ -256,13 +328,21 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 - A slice label is `merlion-chart-label`, with `merlion-chart-inside` when drawn in its slice, and carries its slice's `data-merlion-series`. A leader is a `<path class="merlion-chart-leader">` carrying the same attribute. The centre text is `merlion-chart-centre`. The stylesheet carries these rules only in an arc chart.
 - The outline is `Chart. {title}. {n} rows. Series: {series, in series order}. Total {total}.`, then a header line `{series field} | {theta field} | share`, with the label field before `share` when it is a third field, then one line per row in row order.
 
+A heatmap ([Heatmaps](#heatmaps)) differs in these points:
+
+- The root carries `data-merlion-plot`, the box of the cells, and `data-merlion-axes="band band"`, without `data-merlion-x-domain`. It also carries `data-merlion-fill-type` (`sequential` or `diverging`), `data-merlion-fill-domain` (`{min} {max}` as printed) and, on a diverging scale, `data-merlion-fill-mid`. The viewer reads `data-merlion-fill-type` as a heatmap: no crosshair or brush, and a readout per cell ([chart-interaction.md § Heatmaps](chart-interaction.md#heatmaps)). The generated `<desc>` is `Heatmap of {fill} by {y} and {x}, {n} cells in {r} rows and {c} columns, sequential scale from {min} to {max}.`, or `diverging scale from {min} through {mid} to {max}.`
+- The mark is `<g class="merlion-chart-mark merlion-chart-cell" data-merlion-mark="0">`. Each cell is a `merlion-chart-item` with `data-merlion-row`, `data-merlion-x`, `data-merlion-y` and `data-merlion-fill`, each as written, its role's class `merlion-chart-accent`, `merlion-chart-danger` or `merlion-chart-neutral`, and that role's literal `color`. It holds a `<rect class="merlion-chart-tile">` filled with `currentColor` at its shade's `fill-opacity`, from `0.1` to `1`, then its label. Its `<title>` is `{y} | {x} | {value}`. Cells draw row by row from the top, each row from the left.
+- A cell label is `merlion-chart-label merlion-chart-inside`, with its halo as presentation attributes.
+- The legend is `<g class="merlion-chart-legend merlion-chart-scale">`: the scale's title, a `<linearGradient id="{id}-fill">` whose `<stop>`s carry `merlion-chart-stop` and the role's class, a `<rect class="merlion-chart-strip">` filled with `url(#{id}-fill)`, then the end labels and the midpoint label, each carrying `data-merlion-value` with the value as printed. The stylesheet carries the tile, stop and halo rules only in a heatmap.
+- The outline is `Chart. {title}. {n} rows. Fill: {fill field}, {type}, {min} to {max}.`, with ` at {mid}` after a diverging type, then a header line `{y field} | {x field} | {fill field}`, with the label field last when it is a fourth field, then one line per row in row order, `-` for a missing value.
+
 ## Diagnostics
 
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"` |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie; a cell mark beside another mark or off two band axes, `series` or `height` in a heatmap, `fill` outside one, `mid` on a sequential scale |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"`; two cells with one `x` and `y`, a cell value outside `fill.domain`, a `fill.domain` whose minimum is not below its maximum, a midpoint not strictly inside `fill.domain` |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -278,18 +358,19 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point, each candle and each slice counts once), a second unit per item of a stacked mark for its sum and total and per slice for its sum and shares, plus one per mark, against `fuel` |
-| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once |
+| Fuel | One unit per drawn item (each line or area point, each candle, each slice and each cell counts once), a second unit per item of a stacked mark for its sum and total, per slice for its sum and shares and per cell for its shade, plus one per mark, against `fuel` |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once; a cell's `x`, `y` and `fill` values twice, its label once, and a heatmap's domain ends and midpoint once |
 
 The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total and an arc's total count toward the text limit once summed, before the text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
 ## Out of scope
 
-Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and a crosshair, brush or linked hover on a ring. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
+Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and a crosshair, brush or linked hover on a ring. For heatmaps: a ramp through more than one hue per side, a binned (quantized) scale, a fill scale on other marks, reordering or clustering rows and columns by value, and a crosshair, brush or linked hover on the matrix. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
 
 ## Validation
 
 - `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick, log-axis or arc error in `tests/fixtures/chart/invalid/`. For arcs it checks that slice angles sum to exactly 36,000 hundredths with the remainder on the largest slice, shares and totals from exact ratios, slice paths against their angles, and that labels clear each other, the ring and the chart's edges at widths from 240 to 960 px, 320 px among them. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_cell.rs` checks heatmaps: cell order and source values, shades against `10 + 90 × d / s` rounded half up in integer arithmetic, including values whose binary64 ratio rounds the other way, both sides of a diverging scale and computed domains, the scale legend and its gradient stops, `I041` for a `null` value, upright column labels, cells, labels and ticks kept apart on generated grids at widths from 240 to 960 px, label and halo colours with their contrast in the `light`, `dark`, `harbour` and `lantern` themes, fuel and the drawn-text limit, and one fixture per heatmap error in `tests/fixtures/chart/invalid/`.
 - `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

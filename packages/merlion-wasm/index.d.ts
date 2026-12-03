@@ -208,6 +208,34 @@ export interface ChartArcMark {
   centre?: string;
 }
 
+/**
+ * A heatmap's cell (specs/chart.md#heatmaps): one per row, at its `x` column and `y` row,
+ * shaded by its `fill` value. Every member names a field.
+ */
+export interface ChartCellMark {
+  type: "cell";
+  /** The field of each cell's column, a category of the band `x` axis. */
+  x: string;
+  /** The field of each cell's row, a category of the band `y` axis. */
+  y: string;
+  /** The field of each cell's value, a decimal that sets its shade. */
+  fill: string;
+  /** A field whose value is written in the middle of each cell, as written. */
+  label?: string;
+}
+
+/** A heatmap's scale: how cell values map to shades. */
+export interface ChartFillScale {
+  /** `"sequential"` (default): one colour, light to full. `"diverging"`: two colours out from `mid`. */
+  type?: "sequential" | "diverging";
+  /** `[min, max]`; every value must lie inside. Default: the values' extent, symmetric around `mid` when diverging. */
+  domain?: [ChartValue, ChartValue];
+  /** Diverging only: the midpoint, default `0`; strictly inside `domain` when both are given. */
+  mid?: ChartValue;
+  /** The scale's title above its strip, up to 80 characters. */
+  label?: string;
+}
+
 interface ChartSpecBase {
   chart: 1;
   /** The chart's accessible name, written into `<title>`; the host draws any visible title. */
@@ -232,9 +260,17 @@ export interface ChartArcSpec extends ChartSpecBase {
   marks: [ChartArcMark];
 }
 
+/** `merlion-chart/1` with one cell mark on two band axes and no series; its rows set its height. */
+export interface ChartCellSpec extends Omit<ChartSpecBase, "series"> {
+  x: ChartAxis & { type: "band" };
+  y: ChartAxis & { type: "band" };
+  fill?: ChartFillScale;
+  marks: [ChartCellMark];
+}
+
 /** Renders a chart spec; a string is passed through, an object serialised. */
-export function renderChart(spec: ChartSpec | ChartArcSpec | string, options?: RenderOptions): RenderResult;
-export function checkChart(spec: ChartSpec | ChartArcSpec | string, options?: { strict?: boolean }): Diagnostic[];
+export function renderChart(spec: ChartSpec | ChartArcSpec | ChartCellSpec | string, options?: RenderOptions): RenderResult;
+export function checkChart(spec: ChartSpec | ChartArcSpec | ChartCellSpec | string, options?: { strict?: boolean }): Diagnostic[];
 /** One item of a layer map: a node group in the SVG, keyed by `id`. */
 export interface LayerMapCard {
   /** 1 to 64 ASCII letters, digits, `-` and `_`; unique across the map. */

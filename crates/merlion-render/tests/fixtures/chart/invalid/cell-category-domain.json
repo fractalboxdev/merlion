@@ -1,0 +1,22 @@
+{
+  "chart": 1,
+  "title": "Support resolves most tickets within a day in every region",
+  "x": {"type": "band"},
+  "y": {"type": "band", "domain": ["Americas", "EMEA", "APAC"]},
+  "fill": {"label": "Resolved within 24 hours (%)"},
+  "data": [
+    {"region": "Americas", "quarter": "Q1", "resolved": "82.5"},
+    {"region": "Americas", "quarter": "Q2", "resolved": "84.0"},
+    {"region": "Americas", "quarter": "Q3", "resolved": "86.5"},
+    {"region": "EMEA", "quarter": "Q1", "resolved": "78.0"},
+    {"region": "EMEA", "quarter": "Q2", "resolved": "80.5"},
+    {"region": "EMEA", "quarter": "Q3", "resolved": "83.0"},
+    {"region": "APAC", "quarter": "Q1", "resolved": "74.5"},
+    {"region": "APAC", "quarter": "Q2", "resolved": "79.0"},
+    {"region": "APAC", "quarter": "Q3", "resolved": "81.5"},
+    {"region": "Africa", "quarter": "Q3", "resolved": "76.0"}
+  ],
+  "marks": [
+    {"type": "cell", "x": "quarter", "y": "region", "fill": "resolved", "label": "resolved"}
+  ]
+}

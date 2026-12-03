@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, rule, span, donut and pie charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, rule, span, donut, pie and heatmap charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -59,6 +59,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `rule` | A reference line across the plot, with an optional note |
 | `span` | A shaded window across the plot, with an optional note |
 | `arc` | A donut or pie of one slice per row, in a chart without axes |
+| `cell` | A heatmap: one shaded cell per row, on two band axes |
 
 ## Stacks
 
@@ -180,6 +181,43 @@ A part-to-whole split, one slice per row:
 
 A pie is the same mark with `"inner": 0`; its labels sit in the slices that hold them.
 
+## Heatmaps
+
+A matrix of cells on two band axes, each shaded by its value. Cohort retention reads down a column for each month since signup:
+
+```json
+{
+  "chart": 1,
+  "title": "June's cohort keeps 7 points more customers by month 3 than May's",
+  "x": { "type": "band", "label": "Months since signup", "domain": ["Month 1", "Month 2", "Month 3"] },
+  "y": { "type": "band", "label": "Signup cohort" },
+  "fill": { "label": "Customers still active (%)" },
+  "data": [
+    { "cohort": "May 2026", "month": "Month 1", "active": "67.2" },
+    { "cohort": "May 2026", "month": "Month 2", "active": "53.9" },
+    { "cohort": "May 2026", "month": "Month 3", "active": "45.5" },
+    { "cohort": "Jun 2026", "month": "Month 1", "active": "70.3" },
+    { "cohort": "Jun 2026", "month": "Month 2", "active": "59.7" },
+    { "cohort": "Jun 2026", "month": "Month 3", "active": "52.5" },
+    { "cohort": "Jul 2026", "month": "Month 1", "active": "70.9" },
+    { "cohort": "Jul 2026", "month": "Month 2", "active": "60.3" }
+  ],
+  "marks": [
+    { "type": "cell", "x": "month", "y": "cohort", "fill": "active", "label": "active" }
+  ]
+}
+```
+
+- A `cell` mark names three fields: `x` for the column, `y` for the row and `fill` for the value that sets the shade. Both axes are `band`, and the chart holds this one mark. Columns and rows follow each axis's `domain`, else first appearance.
+- Each pair of categories holds one cell; a second row for the same pair fails with `E022`. A pair with no row, such as July's third month, stays empty.
+- The top-level `fill` sets the scale. The default, `"sequential"`, shades one colour from light at the least value to full at the greatest. `"diverging"` shades out from a midpoint, `mid` (default `0`), in two colours: losses below it, gains above it. Without `domain`, a diverging scale reaches as far below the midpoint as above it, so zero sits in the middle of the scale.
+- Set `domain` when the scale has fixed ends, such as `[-1, 1]` for a correlation. Every value must then lie inside it.
+- Shades come from the exact ratio of the values as written, and each cell is its role's theme colour drawn at that shade over the background, so a heatmap follows the page's theme like every other chart.
+- `label` writes a field's value in the middle of each cell, with a halo that keeps it legible on the lightest and the darkest cell. Labels draw only when every label fits its cell.
+- The legend above the plot is a strip with the scale's ends as printed, and a diverging scale's midpoint. `legend: false` hides it.
+- When a column label does not fit its column, every column label turns upright.
+- Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
+
 ## A log axis
 
 When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
@@ -225,6 +263,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
 - A slice of zero, a negative value, or no value (`E022`): leave the row out, or fold it into another slice.
 - Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
+- Two rows for the same cell of a heatmap, or a cell value outside `fill.domain` (`E022`); a `cell` mark beside another mark or on an axis that is not `band` (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 
@@ -264,3 +303,5 @@ host.addEventListener("merlion-brush", (e) => {
 `from` and `to` are numbers on a `linear` or `log` axis and UTC instants on a `time` axis, the forms `x.domain` accepts. On a `log` axis the range follows the axis: a drag across its middle third spans the middle third of its decades. An authored domain must hold every value the chart draws, so the handler keeps only the rows inside the range; a `rule` or `span` at a constant position outside it still fails, and the handler then keeps the chart as drawn. It replaces only the `<svg>`, so the host keeps its controls and state. Zoomed in, a drag pans instead of brushing. With JavaScript off, the chart is the static SVG with its tooltips. The exact rules are in [chart-interaction.md](/reference/specs/chart-interaction/).
 
 A donut or pie has no axes, so it has no crosshair or brush. Point at a slice, its label or its legend entry and the readout shows its value and share while the other slices dim; with the chart focused, arrow keys walk the slices clockwise. The legend hides a slice as it hides a series, and the ring keeps a gap where it was. The donut and the pie [above](#donuts-and-pies) work this way.
+
+A heatmap has no crosshair or brush either. Point at a cell or its label and the readout shows its row, its column and its value, the cell takes an outline, and a line on the legend's strip marks where the value sits on the scale. With the chart focused, the left and right arrow keys walk the cell's row and the up and down keys its column. The [heatmap above](#heatmaps) works this way.

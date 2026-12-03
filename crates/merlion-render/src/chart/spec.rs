@@ -193,13 +193,70 @@ pub struct ArcSpec {
     pub legend: Option<bool>,
 }
 
-/// The two kinds of chart a spec can hold.
+/// How a cell chart maps a value to a shade (specs/chart.md#heatmaps).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillType {
+    /// From a light shade at the low end to the full `accent` role at the high end.
+    Sequential,
+    /// Away from a midpoint: the `danger` role below it, the `accent` role above it.
+    Diverging,
+}
+
+impl FillType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FillType::Sequential => "sequential",
+            FillType::Diverging => "diverging",
+        }
+    }
+}
+
+/// The fill scale of a cell chart: the top-level `fill` object.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillScale {
+    pub kind: FillType,
+    /// `[min, max]` as written.
+    pub domain: Option<Vec<Lit>>,
+    /// The midpoint of a diverging scale as written; `None` means 0.
+    pub mid: Option<Lit>,
+    /// The legend's title.
+    pub label: Option<String>,
+}
+
+/// The one mark of a cell chart (specs/chart.md#heatmaps). Every channel is a field name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellMark {
+    pub x: String,
+    pub y: String,
+    /// The field whose value sets the cell's shade.
+    pub fill: String,
+    pub label: Option<String>,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A grid of cells on two band axes (specs/chart.md#heatmaps).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellSpec {
+    pub title: String,
+    pub description: Option<String>,
+    pub x: Axis,
+    pub y: Axis,
+    pub fill: FillScale,
+    pub data: Vec<Row>,
+    pub mark: CellMark,
+    pub legend: Option<bool>,
+}
+
+/// The kinds of chart a spec can hold.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chart {
     /// Marks on an `x` and a `y` axis.
     Axes(Spec),
     /// One `arc` mark and no axes.
     Arc(ArcSpec),
+    /// One `cell` mark on two band axes.
+    Cell(CellSpec),
 }
 
 /// The default hole of an arc: a donut.
@@ -595,7 +652,7 @@ impl Reader<'_> {
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\" or \"arc\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"arc\" or \"cell\"",
                     );
                     return None;
                 }
@@ -929,6 +986,7 @@ impl Reader<'_> {
                 );
             }
         }
+        self.no_fill(m);
         let (title, description) = self.head(root, m);
         let data = self.rows(root, get("data"));
         let mark = get("marks").and_then(|v| self.arc_marks(v));
@@ -943,6 +1001,212 @@ impl Reader<'_> {
             data,
             mark: mark?,
             series_domain,
+            legend,
+        })
+    }
+
+    /// `fill` outside a cell chart, which has the only fill scale.
+    fn no_fill(&mut self, m: &[(String, Value)]) {
+        if let Some((_, v)) = m.iter().find(|(n, _)| n == "fill") {
+            self.error(
+                v.start,
+                v.end,
+                "/fill",
+                "applies only to a chart with a cell mark",
+            );
+        }
+    }
+
+    /// The cell mark (specs/chart.md#heatmaps): `x`, `y` and `fill` name fields, and so
+    /// does `label`.
+    fn cell_mark(&mut self, v: &Value, path: &str) -> Option<CellMark> {
+        let m = self.members(v, path)?;
+        self.known(m, &["type", "x", "y", "fill", "label"], path);
+        let mut mark = CellMark {
+            x: String::new(),
+            y: String::new(),
+            fill: String::new(),
+            label: None,
+            start: v.start,
+            end: v.end,
+        };
+        for (k, v) in m {
+            let p = child(path, k);
+            match k.as_str() {
+                "x" => mark.x = self.field(v, &p).unwrap_or_default(),
+                "y" => mark.y = self.field(v, &p).unwrap_or_default(),
+                "fill" => mark.fill = self.field(v, &p).unwrap_or_default(),
+                "label" => mark.label = self.field(v, &p),
+                _ => {}
+            }
+        }
+        for k in ["x", "y", "fill"] {
+            if !m.iter().any(|(n, _)| n == k) {
+                self.error(
+                    mark.start,
+                    mark.end,
+                    path,
+                    &alloc::format!("a cell mark needs `{}`", k),
+                );
+            }
+        }
+        Some(mark)
+    }
+
+    /// The marks of a cell chart: exactly one, the cell mark.
+    fn cell_marks(&mut self, v: &Value) -> Option<CellMark> {
+        let Kind::Arr(items) = &v.kind else {
+            return None;
+        };
+        if items.len() > MAX_MARKS {
+            self.error(
+                v.start,
+                v.end,
+                "/marks",
+                &alloc::format!("expected 1 to {} marks, found {}", MAX_MARKS, items.len()),
+            );
+            return None;
+        }
+        let mut cell = None;
+        let mut seen = false;
+        for (i, it) in items.iter().enumerate() {
+            let path = index("/marks", i);
+            let kind = match &it.kind {
+                Kind::Obj(m) => m
+                    .iter()
+                    .find(|(k, _)| k == "type")
+                    .and_then(|(_, t)| t.as_str()),
+                _ => None,
+            };
+            match kind {
+                Some("cell") if !seen => {
+                    seen = true;
+                    cell = self.cell_mark(it, &path);
+                }
+                Some("cell") => self.error(it.start, it.end, &path, "a chart holds one cell mark"),
+                Some(other) => {
+                    let msg = alloc::format!(
+                        "a cell chart holds one cell mark, so it cannot also hold a {} mark",
+                        crate::diag::excerpt(other)
+                    );
+                    self.error(it.start, it.end, &path, &msg);
+                }
+                None => self.error(
+                    it.start,
+                    it.end,
+                    &path,
+                    "a cell chart holds one cell mark and no other mark",
+                ),
+            }
+        }
+        cell
+    }
+
+    /// The top-level `fill` object of a cell chart.
+    fn fill_scale(&mut self, v: &Value) -> Option<FillScale> {
+        let m = self.members(v, "/fill")?;
+        self.known(m, &["type", "domain", "mid", "label"], "/fill");
+        let mut fill = FillScale {
+            kind: FillType::Sequential,
+            domain: None,
+            mid: None,
+            label: None,
+        };
+        for (k, v) in m {
+            if k == "type" {
+                match v.as_str() {
+                    Some("sequential") => fill.kind = FillType::Sequential,
+                    Some("diverging") => fill.kind = FillType::Diverging,
+                    _ => self.error(
+                        v.start,
+                        v.end,
+                        "/fill/type",
+                        "expected \"sequential\" or \"diverging\"",
+                    ),
+                }
+            }
+        }
+        for (k, v) in m {
+            let p = child("/fill", k);
+            match k.as_str() {
+                "domain" => fill.domain = self.lits(v, &p, 2, 2),
+                "mid" if fill.kind == FillType::Diverging => fill.mid = self.lit(v, &p),
+                "mid" => self.error(
+                    v.start,
+                    v.end,
+                    &p,
+                    "applies only to a diverging scale (`\"type\": \"diverging\"`)",
+                ),
+                "label" => fill.label = self.string(v, &p, MAX_LABEL),
+                _ => {}
+            }
+        }
+        Some(fill)
+    }
+
+    /// A cell chart's members (specs/chart.md#heatmaps): two band axes, a fill scale and
+    /// no series or `height`.
+    fn cell_chart(&mut self, root: &Value, m: &[(String, Value)]) -> Option<CellSpec> {
+        let get = |k: &str| m.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+        if let Some(v) = get("series") {
+            self.error(
+                v.start,
+                v.end,
+                "/series",
+                "does not apply to a cell chart: the fill scale colours its cells",
+            );
+        }
+        if let Some(v) = get("height") {
+            self.error(
+                v.start,
+                v.end,
+                "/height",
+                "does not apply to a cell chart: its rows set its height",
+            );
+        }
+        let (title, description) = self.head(root, m);
+        let axis = |r: &mut Self, k: &str| match get(k) {
+            Some(v) => r.axis(v, &child("", k)),
+            None => {
+                r.missing(root, k);
+                None
+            }
+        };
+        let x = axis(self, "x");
+        let y = axis(self, "y");
+        let data = self.rows(root, get("data"));
+        let mark = get("marks").and_then(|v| self.cell_marks(v));
+        if let (Some(x), Some(y), Some(mark)) = (&x, &y, &mark) {
+            if x.scale != ScaleType::Band || y.scale != ScaleType::Band {
+                self.error(
+                    mark.start,
+                    mark.end,
+                    "/marks/0",
+                    "a cell mark needs a band x axis and a band y axis",
+                );
+            }
+        }
+        let fill = match get("fill") {
+            Some(v) => self.fill_scale(v),
+            None => Some(FillScale {
+                kind: FillType::Sequential,
+                domain: None,
+                mid: None,
+                label: None,
+            }),
+        };
+        let legend = get("legend").and_then(|v| self.boolean(v, "/legend"));
+        if self.diags.has_errors() {
+            return None;
+        }
+        Some(CellSpec {
+            title: title?,
+            description,
+            x: x?,
+            y: y?,
+            fill: fill?,
+            data,
+            mark: mark?,
             legend,
         })
     }
@@ -1081,21 +1345,23 @@ fn index(path: &str, i: usize) -> String {
     alloc::format!("{}/{}", path, i)
 }
 
-/// Whether `marks` holds an `arc`, which makes the spec an arc chart.
-fn holds_arc(marks: Option<&Value>) -> bool {
+/// Whether `marks` holds a mark of type `kind`: an `arc` makes the spec an arc chart, and
+/// a `cell` a cell chart.
+fn holds(marks: Option<&Value>, kind: &str) -> bool {
     let Some(Kind::Arr(items)) = marks.map(|v| &v.kind) else {
         return false;
     };
     items.iter().any(|it| match &it.kind {
         Kind::Obj(m) => m
             .iter()
-            .any(|(k, t)| k == "type" && t.as_str() == Some("arc")),
+            .any(|(k, t)| k == "type" && t.as_str() == Some(kind)),
         _ => false,
     })
 }
 
 /// Reads a chart with axes. Errors go to `diags`; `None` means the spec cannot be drawn
-/// as a chart with axes. An arc chart, which [`read_chart`] returns, fails with `E021`.
+/// as a chart with axes. An arc or cell chart, which [`read_chart`] returns, fails with
+/// `E021`.
 pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec> {
     match read_chart(src, max_depth, diags)? {
         Chart::Axes(spec) => Some(spec),
@@ -1105,6 +1371,15 @@ pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec
                 E_SPEC,
                 json::span(src, 0, 0),
                 String::from("an arc chart has no axes: read it with `read_chart`"),
+            );
+            None
+        }
+        Chart::Cell(_) => {
+            diags.emit(
+                Severity::Error,
+                E_SPEC,
+                json::span(src, 0, 0),
+                String::from("a cell chart has its own marks and scale: read it with `read_chart`"),
             );
             None
         }
@@ -1144,13 +1419,18 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             "series",
             "legend",
             "height",
+            "fill",
         ],
         "",
     );
     let get = |k: &str| m.iter().find(|(n, _)| n == k).map(|(_, v)| v);
-    if holds_arc(get("marks")) {
+    if holds(get("marks"), "arc") {
         return r.arc_chart(&root, m).map(Chart::Arc);
     }
+    if holds(get("marks"), "cell") {
+        return r.cell_chart(&root, m).map(Chart::Cell);
+    }
+    r.no_fill(m);
     let (title, description) = r.head(&root, m);
     let x = match get("x") {
         Some(v) => r.axis(v, "/x"),

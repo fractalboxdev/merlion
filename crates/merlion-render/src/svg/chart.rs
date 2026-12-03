@@ -10,9 +10,10 @@ use super::style::{self, SourceRule};
 use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
 use crate::chart::arc::{ArcData, ArcGeometry};
+use crate::chart::cell::{CellData, CellGeometry, Side, SHADE_FLOOR, SHADE_FULL};
 use crate::chart::layout::{ChartGeometry, End, ItemGeom, LegendItem, Shape};
 use crate::chart::resolve::Resolved;
-use crate::chart::spec::{ArcSpec, MarkType, ScaleType, Spec, Tone};
+use crate::chart::spec::{ArcSpec, CellSpec, MarkType, ScaleType, Spec, Tone};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::math::min;
@@ -1156,6 +1157,394 @@ pub fn draw_arc(
         text(&mut out, c, "merlion-chart-centre", &fg);
     }
     out.push_str("</g>\n");
+    out.push_str("</g>\n</svg>\n");
+    DrawOutput { svg: out, outline }
+}
+
+/// The colour class and literal of a cell: the `accent` role above a diverging scale's
+/// midpoint and on a sequential scale, `danger` below it, and `line` at it
+/// (specs/chart.md#heatmaps).
+fn cell_paint(t: &Table, side: Side) -> (&'static str, String) {
+    match side {
+        Side::Above => ("merlion-chart-accent", t.lit(Role::Accent)),
+        Side::Below => ("merlion-chart-danger", t.lit(Role::Danger)),
+        Side::At => ("merlion-chart-neutral", t.lit(Role::Line)),
+    }
+}
+
+/// The source rules of a cell chart: text, the cell and strip colours, and the label halo.
+fn cell_rules(t: &Table, small: f64) -> Vec<SourceRule> {
+    let mut px = String::new();
+    push_num(&mut px, small);
+    let rule = |selector: &str, body: String| SourceRule {
+        selector: String::from(selector),
+        body,
+    };
+    alloc::vec![
+        rule(
+            ".merlion-chart-small",
+            alloc::format!("font-size:{}px;", px)
+        ),
+        rule(
+            ".merlion-chart-tick",
+            alloc::format!("fill:{};", t.var(Role::Muted, false))
+        ),
+        rule(
+            ".merlion-chart-title",
+            alloc::format!("fill:{};", t.var(Role::Muted, false))
+        ),
+        rule(
+            ".merlion-chart-key-text",
+            alloc::format!("fill:{};", t.var(Role::Fg, false))
+        ),
+        rule(
+            ".merlion-chart-label",
+            alloc::format!("fill:{};", t.var(Role::Fg, false))
+        ),
+        rule(
+            ".merlion-chart-inside",
+            alloc::format!(
+                "paint-order:stroke;stroke:{};stroke-width:{}px;stroke-linejoin:round;",
+                t.var(Role::Bg, false),
+                crate::chart::cell::HALO
+            ),
+        ),
+        rule(
+            ".merlion-chart-accent",
+            alloc::format!("color:{};", t.var(Role::Accent, false))
+        ),
+        rule(
+            ".merlion-chart-danger",
+            alloc::format!("color:{};", t.var(Role::Danger, false))
+        ),
+        rule(
+            ".merlion-chart-neutral",
+            alloc::format!("color:{};", t.var(Role::Line, false))
+        ),
+        rule(".merlion-chart-tile", String::from("fill:currentColor;")),
+        rule(
+            ".merlion-chart-stop",
+            String::from("stop-color:currentColor;")
+        ),
+    ]
+}
+
+/// `n` hundredths (or thousandths, with `scale` 1000) as a short decimal: `0.1`, `0.75`, `1`.
+fn push_fraction(out: &mut String, n: u32, scale: u32) {
+    let _ = write!(out, "{}", n / scale);
+    let mut frac = n % scale;
+    if frac == 0 {
+        return;
+    }
+    let mut digits = if scale == 1_000 { 3 } else { 2 };
+    while frac % 10 == 0 {
+        frac /= 10;
+        digits -= 1;
+    }
+    let _ = write!(out, ".{:0width$}", frac, width = digits);
+}
+
+/// A cell chart's generated `<desc>` (specs/chart.md#svg).
+fn cell_summary(spec: &CellSpec, data: &CellData) -> String {
+    let m = &spec.mark;
+    let mut s = alloc::format!(
+        "Heatmap of {} by {} and {}, {} cells in {} rows and {} columns",
+        plain_label(&m.fill),
+        plain_label(&m.y),
+        plain_label(&m.x),
+        data.cells.len(),
+        data.y.len(),
+        data.x.len()
+    );
+    if let Some(d) = &data.domain {
+        match &d.mid {
+            Some(mid) => {
+                let _ = write!(
+                    s,
+                    ", diverging scale from {} through {} to {}",
+                    d.lo, mid, d.hi
+                );
+            }
+            None => {
+                let _ = write!(s, ", sequential scale from {} to {}", d.lo, d.hi);
+            }
+        }
+    }
+    s.push('.');
+    s
+}
+
+/// A cell chart's outline: a summary line with the scale, a header, then one line per row.
+pub fn outline_cell(spec: &CellSpec, data: &CellData) -> String {
+    let m = &spec.mark;
+    let mut out = alloc::format!("Chart. {}.", plain_label(&spec.title));
+    let _ = write!(
+        out,
+        " {} rows. Fill: {}, {}",
+        spec.data.len(),
+        plain_label(&m.fill),
+        data.kind.as_str()
+    );
+    if let Some(d) = &data.domain {
+        if let Some(mid) = &d.mid {
+            let _ = write!(out, " at {}", mid);
+        }
+        let _ = write!(out, ", {} to {}", d.lo, d.hi);
+    }
+    out.push('.');
+    // A table: the row field, the column field, the value, then the label when it is a
+    // field of its own.
+    let mut fields: Vec<&str> = Vec::new();
+    for f in [Some(&m.y), Some(&m.x), Some(&m.fill), m.label.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if !fields.contains(&f.as_str()) {
+            fields.push(f);
+        }
+    }
+    out.push('\n');
+    for (i, f) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" | ");
+        }
+        out.push_str(&plain_label(f));
+    }
+    for row in &spec.data {
+        out.push('\n');
+        for (i, f) in fields.iter().enumerate() {
+            if i > 0 {
+                out.push_str(" | ");
+            }
+            match row.get(f).map(|c| c.0) {
+                Some(crate::chart::spec::Cell::Str(s)) => out.push_str(&plain_label(s)),
+                Some(crate::chart::spec::Cell::Num(n)) => out.push_str(n),
+                _ => out.push('-'),
+            }
+        }
+    }
+    out
+}
+
+/// Draws a cell chart (specs/chart.md#heatmaps).
+pub fn draw_cell(
+    spec: &CellSpec,
+    data: &CellData,
+    geom: &CellGeometry,
+    opts: &RenderOptions,
+    id: &str,
+) -> DrawOutput {
+    let id = safe_root_id(id);
+    let outline = outline_cell(spec, data);
+    let p = &geom.plot;
+    let mut root = String::from(" data-merlion-plot=\"");
+    for (i, v) in [p.x, p.y, p.w, p.h].into_iter().enumerate() {
+        if i > 0 {
+            root.push(' ');
+        }
+        push_num(&mut root, v);
+    }
+    root.push_str("\" data-merlion-axes=\"band band\"");
+    attr(&mut root, "data-merlion-fill-type", data.kind.as_str());
+    if let Some(d) = &data.domain {
+        attr(
+            &mut root,
+            "data-merlion-fill-domain",
+            &alloc::format!("{} {}", d.lo, d.hi),
+        );
+        if let Some(mid) = &d.mid {
+            attr(&mut root, "data-merlion-fill-mid", mid);
+        }
+    }
+    let desc = match &spec.description {
+        Some(d) => d.clone(),
+        None => cell_summary(spec, data),
+    };
+    let mut out = String::new();
+    let t = open(
+        &mut out,
+        &Head {
+            id: &id,
+            width: geom.width,
+            height: geom.height,
+            root: &root,
+            title: &spec.title,
+            desc: &desc,
+            font_size: geom.font_size,
+        },
+        opts,
+        &|t| cell_rules(t, geom.small),
+    );
+    let muted = t.lit(Role::Muted);
+    let bg = t.lit(Role::Bg);
+    let fg = t.lit(Role::Fg);
+    let small = |c: &str| alloc::format!("{} merlion-chart-small", c);
+
+    if let (Some(l), Some(d)) = (&geom.legend, &data.domain) {
+        out.push_str("<g class=\"merlion-chart-legend merlion-chart-scale\">");
+        if let Some(g) = &l.title {
+            text(&mut out, g, &small("merlion-chart-key-text"), &fg);
+        }
+        // The strip shades as the cells do: from the lightest shade at the low end to the
+        // full role at the high end, or out from the midpoint in each direction.
+        let gradient = alloc::format!("{}-fill", id);
+        out.push_str("<defs><linearGradient");
+        attr(&mut out, "id", &gradient);
+        out.push_str(" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">");
+        let stops: Vec<(u32, Side, u32)> = match l.mid_at {
+            Some(at) => alloc::vec![
+                (0, Side::Below, SHADE_FULL),
+                (at, Side::Below, SHADE_FLOOR),
+                (at, Side::Above, SHADE_FLOOR),
+                (1_000, Side::Above, SHADE_FULL),
+            ],
+            None => alloc::vec![
+                (0, Side::Above, SHADE_FLOOR),
+                (1_000, Side::Above, SHADE_FULL)
+            ],
+        };
+        for (offset, side, shade) in stops {
+            let (class, colour) = cell_paint(&t, side);
+            out.push_str("<stop");
+            attr(
+                &mut out,
+                "class",
+                &alloc::format!("merlion-chart-stop {}", class),
+            );
+            out.push_str(" offset=\"");
+            push_fraction(&mut out, offset, 1_000);
+            out.push('"');
+            attr(&mut out, "stop-color", &colour);
+            out.push_str(" stop-opacity=\"");
+            push_fraction(&mut out, shade, SHADE_FULL);
+            out.push_str("\"/>");
+        }
+        out.push_str("</linearGradient></defs><rect class=\"merlion-chart-strip\"");
+        attr_num(&mut out, "x", l.strip.x);
+        attr_num(&mut out, "y", l.strip.y);
+        attr_num(&mut out, "width", l.strip.w);
+        attr_num(&mut out, "height", l.strip.h);
+        attr(&mut out, "fill", &alloc::format!("url(#{})", gradient));
+        out.push_str("/>");
+        // Each end and the midpoint carry their value as printed.
+        for (g, value) in [(Some(&l.lo), &d.lo), (Some(&l.hi), &d.hi)]
+            .into_iter()
+            .chain(
+                l.mid
+                    .as_ref()
+                    .zip(d.mid.as_ref())
+                    .map(|(g, v)| (Some(g), v)),
+            )
+        {
+            let Some(g) = g else { continue };
+            let mut attrs = String::new();
+            attr(&mut attrs, "data-merlion-value", value);
+            label::push_label_with(
+                &mut out,
+                &g.label,
+                g.x,
+                g.y,
+                &small("merlion-chart-key-text"),
+                &fg,
+                &fg,
+                &attrs,
+            );
+        }
+        out.push_str("</g>\n");
+    }
+    if let Some(g) = &geom.y_title {
+        text(
+            &mut out,
+            g,
+            &small("merlion-chart-title merlion-chart-y-title"),
+            &muted,
+        );
+    }
+
+    out.push_str("<g class=\"merlion-chart-axes\">");
+    for tk in &geom.x_ticks {
+        let mut attrs = String::new();
+        if geom.upright {
+            attrs.push_str(" transform=\"rotate(-90 ");
+            push_num(&mut attrs, tk.text.x);
+            attrs.push(' ');
+            push_num(&mut attrs, tk.text.y);
+            attrs.push_str(")\"");
+        }
+        label::push_label_with(
+            &mut out,
+            &tk.text.label,
+            tk.text.x,
+            tk.text.y,
+            &small("merlion-chart-tick"),
+            &muted,
+            &muted,
+            &attrs,
+        );
+    }
+    for tk in &geom.y_ticks {
+        text(&mut out, &tk.text, &small("merlion-chart-tick"), &muted);
+    }
+    out.push_str("</g>\n");
+
+    out.push_str("<g class=\"merlion-chart-mark merlion-chart-cell\" data-merlion-mark=\"0\">");
+    let name = |cats: &[alloc::rc::Rc<str>], i: usize| -> alloc::rc::Rc<str> {
+        cats.get(i)
+            .cloned()
+            .unwrap_or_else(|| alloc::rc::Rc::from(""))
+    };
+    for (c, g) in data.cells.iter().zip(&geom.cells) {
+        let (class, colour) = cell_paint(&t, c.side);
+        let (x, y) = (name(&data.x, c.x), name(&data.y, c.y));
+        out.push_str("<g");
+        attr(
+            &mut out,
+            "class",
+            &alloc::format!("merlion-chart-item {}", class),
+        );
+        let _ = write!(out, " data-merlion-row=\"{}\"", c.row);
+        attr(&mut out, "data-merlion-x", &x);
+        attr(&mut out, "data-merlion-y", &y);
+        attr(&mut out, "data-merlion-fill", &c.value);
+        attr(&mut out, "color", &colour);
+        out.push_str("><title>");
+        push_escaped(&mut out, &y);
+        out.push_str(" | ");
+        push_escaped(&mut out, &x);
+        out.push_str(" | ");
+        push_escaped(&mut out, &c.value);
+        out.push_str("</title><rect class=\"merlion-chart-tile\"");
+        attr_num(&mut out, "x", g.rect.x);
+        attr_num(&mut out, "y", g.rect.y);
+        attr_num(&mut out, "width", g.rect.w);
+        attr_num(&mut out, "height", g.rect.h);
+        attr(&mut out, "fill", &colour);
+        out.push_str(" fill-opacity=\"");
+        push_fraction(&mut out, c.shade, SHADE_FULL);
+        out.push_str("\"/>");
+        if let Some(l) = &g.label {
+            // The halo keeps the foreground-on-background contrast on a cell of any shade.
+            let mut attrs = String::new();
+            attr(&mut attrs, "stroke", &bg);
+            let _ = write!(
+                attrs,
+                " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
+                crate::chart::cell::HALO
+            );
+            let class = "merlion-chart-label merlion-chart-inside merlion-chart-small";
+            label::push_label_with(&mut out, &l.label, l.x, l.y, class, &fg, &fg, &attrs);
+        }
+        out.push_str("</g>");
+    }
+    out.push_str("</g>\n");
+    if let Some(g) = &geom.x_title {
+        text(
+            &mut out,
+            g,
+            &small("merlion-chart-title merlion-chart-x-title"),
+            &muted,
+        );
+    }
     out.push_str("</g>\n</svg>\n");
     DrawOutput { svg: out, outline }
 }
