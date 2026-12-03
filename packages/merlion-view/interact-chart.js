@@ -87,8 +87,13 @@ export const chart = (host, svg) => {
       const e = {
         el,
         series: v.merlionSeries,
-        // A normalised segment's share follows its value: `12.5 (41.3%)`.
-        v: (onY ? v.merlionX : v.merlionY) + (v.merlionY2 ? ` – ${v.merlionY2}` : "") + (v.merlionShare ? ` (${v.merlionShare})` : ""),
+        // A normalised segment's share follows its value, `12.5 (41.3%)`, and a box's
+        // quartiles its median, `22.6 (17.7 – 28.35)`.
+        v:
+          (onY ? v.merlionX : v.merlionY) +
+          (v.merlionY2 ? ` – ${v.merlionY2}` : "") +
+          (v.merlionShare ? ` (${v.merlionShare})` : "") +
+          (v.merlionQ1 ? ` (${v.merlionQ1} – ${v.merlionQ3})` : ""),
         lo: onY ? b.y : b.x,
         hi: onY ? b.y + b.height : b.x + b.width,
       };

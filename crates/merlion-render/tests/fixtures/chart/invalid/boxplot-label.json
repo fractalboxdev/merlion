@@ -1,0 +1,17 @@
+{
+  "chart": 1,
+  "title": "A box plot takes no label",
+  "x": { "type": "band" },
+  "y": { "type": "linear" },
+  "data": [
+    { "sector": "Software", "ev_ebitda": "22.4" },
+    { "sector": "Software", "ev_ebitda": "31.0" },
+    { "sector": "Software", "ev_ebitda": "17.9" },
+    { "sector": "Energy", "ev_ebitda": "5.2" },
+    { "sector": "Energy", "ev_ebitda": "6.1" },
+    { "sector": "Energy", "ev_ebitda": "4.4" }
+  ],
+  "marks": [
+    { "type": "boxplot", "x": "sector", "y": "ev_ebitda", "label": "ev_ebitda" }
+  ]
+}
