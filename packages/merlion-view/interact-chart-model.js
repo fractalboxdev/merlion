@@ -91,12 +91,13 @@ export const toData = (a, b, s) => {
 /**
  * Where a follower's crosshair goes for the source key `text` (specs/chart-interaction.md#linked-hover):
  * the key with the same text on a band index axis, else the key nearest the value it reads as (log10 of
- * it on a log axis), provided the value lies inside the `x` domain. `keys` are ordered by position,
- * `{ k, n }` each. -1 for none.
+ * it on a log axis), provided the value lies inside the `x` domain and the keys read as values; a
+ * histogram's keys are bin ranges, which do not. `keys` are ordered by position, `{ k, n }` each. -1
+ * for none.
  */
 export const follow = (keys, s, text) => {
   const t = indexType(s);
   if (t === "band") return keys.findIndex((k) => k.k === text);
   const v = valueOf(text, t);
-  return Number.isFinite(v) && !(s.d && (v < s.d[0] || v > s.d[1])) ? nearest(keys.map((k) => k.n), v) : -1;
+  return Number.isFinite(v + keys[0]?.n) && !(s.d && (v < s.d[0] || v > s.d[1])) ? nearest(keys.map((k) => k.n), v) : -1;
 };

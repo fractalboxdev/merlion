@@ -127,7 +127,7 @@ This site is built that way. `docs/astro.config.mjs` registers the integration a
 - [State diagrams](/guides/state-diagrams/): the `stateDiagram-v2` syntax, its diagnostics, theming and interaction.
 - [Gantt diagrams](/guides/gantt-diagrams/): schedules, dependencies, milestones and deterministic dates.
 - [Quadrant charts](/guides/quadrant-charts/): points on four labelled quadrants, styles and theme colours.
-- [Charts](/guides/charts/): data charts from a `merlion-chart/1` JSON spec: bars, lines, areas, dots, ranges, candlesticks, waterfalls and stacks on band, linear, time and log axes, with values kept exactly as written.
+- [Charts](/guides/charts/): data charts from a `merlion-chart/1` JSON spec: bars, lines, areas, dots, ranges, candlesticks, waterfalls, histograms and stacks on band, linear, time and log axes, with values kept exactly as written.
 - [Rings](/guides/rings/): a flowchart cycle drawn as a ring, for flywheels and loops.
 - [Layer maps](/guides/layer-maps/): zones of ordered rows of cards in aligned columns, from a `merlion-layer-map/1` JSON spec.
 - [Architecture maps](/guides/architecture-maps/): reference architectures with stage columns, nested zones, icons, routed flows and highlighted-path views, from a `merlion-architecture/1` JSON spec.

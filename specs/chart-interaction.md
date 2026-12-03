@@ -35,6 +35,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 
 - Items of `interval`, `rule` and `span` marks are not entries. They stay drawn under the guide, and the readout never names them.
 - A `waterfall` mark's group also carries `merlion-chart-bar` ([chart.md § SVG](chart.md#svg)), so each waterfall bar is an entry, keyed by its category and valued by its change as written. Its running sum is in `data-merlion-sum`, which the readout does not show, and its connectors are not entries.
+- A `histogram` mark's group also carries `merlion-chart-bar`, so each bin is an entry, keyed by its range as printed, `[a, b)` or `[a, b]`, and valued by its count. A bin with no value is an entry too, at its bin's centre. The readout is the range and `■ {count}`.
 - Every attribute value is used as text, exactly as written. The readout shows `-2.40` for a value written `"-2.40"`.
 
 ## Crosshair
@@ -116,7 +117,7 @@ A heatmap's two axes are both `band` and it has no series, so it has no crosshai
 - Charts whose hosts have the same non-empty `link` attribute form a group. Values are compared as exact strings. A host without `link` belongs to no group.
 - When the crosshair of a chart in a group moves by pointer, tap or keyboard, every other chart in the group moves its crosshair to the source key, as follows:
   - **`band` index axis:** to the key with the same text, or hides when it has none.
-  - **Continuous index axis:** reads the source key's text as a number (`linear`), `log₁₀` of a number above zero (`log`), or a UTC instant (`time`), and moves to its own key nearest that reading, so on a `log` axis the nearest in decades. It hides when the text does not read on its axis, or the reading lies outside its `x` domain on an `x` index axis.
+  - **Continuous index axis:** reads the source key's text as a number (`linear`), `log₁₀` of a number above zero (`log`), or a UTC instant (`time`), and moves to its own key nearest that reading, so on a `log` axis the nearest in decades. It hides when the text does not read on its axis, or the reading lies outside its `x` domain on an `x` index axis. A histogram's keys are ranges, which read as no number: a histogram follows no source, and its own keys move no follower.
 - When the source's crosshair hides, every follower's crosshair hides. So does removing the source chart while its crosshair shows.
 - A chart propagates only a crosshair placed on it. A legend toggle on a chart propagates only when it hides the key that chart's own crosshair was on; a chart with no crosshair, or one placed by a linked move, moves nothing.
 - A follower draws its guide, lit entries and readout. It announces nothing and does not propagate the move.
@@ -202,6 +203,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - reading values on a `log` axis as `log₁₀`, and rejecting zero, negative values and a domain end at or below zero;
 - reading each `time` value form (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS]Z`) as a UTC instant;
 - linked matching: exact text on `band`, the nearest key on a continuous axis, in decades on a `log` axis, and a value outside the domain or not a number;
+- a histogram's bin ranges, which neither find a key nor are found;
 - parsing the root attributes, where a missing or malformed value leaves the module inactive.
 
 **Acceptance (Playwright, headless Chromium, chart fixtures rendered by `merlion render --chart` and inlined in `<merlion-view>`):**
@@ -217,6 +219,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - After every interaction is cleared, `svg.outerHTML` equals its value before the first one.
 - On `arc-ownership`, an axis chart page fetches no arc module and the donut page does. Pointing inside a slice reads out its series and `■ {value} ({share})`, lights it alone and dims the other slices to 0.35; its legend key and its outside label light it too; leaving the host clears it. A tap keeps it lit after the pointer leaves, and a tap in the hole clears it. The arrow keys walk the slices clockwise with wrapping and announce each, and `Esc` clears without panning.
 - On `arc-budget`, a legend key hides exactly the elements carrying its series and clears the lit slice; the walk skips the hidden slice; digit `2` toggles the second series; **Show all** restores `svg.outerHTML` byte for byte.
+- On `histogram-deal-sizes` and `histogram-returns`, pointing at a bin reads out its range and count. On `histogram-latency`, the arrow keys walk every bin in edge order, empty bins included, each readout is the range and `■ {count}`; linked with dots on a linear `x` axis whose keys lie inside its domain, neither chart's crosshair moves the other's.
 - On `waterfall-revenue` and the horizontal `waterfall-budget`, pointing at each category reads out its bar's change as written. On `waterfall-ebitda` and `waterfall-budget`, the arrow keys walk the bars in row order with wrapping, each readout is the category and `■ {change}`, one bar is lit at a time, and no connector is lit; `Esc` restores `svg.outerHTML` byte for byte.
 - On `cell-returns`, an axis chart page fetches no heatmap module and the heatmap page does. Pointing at a cell reads out `{y} · {x}` and its value, outlines that cell alone, and marks the strip at the value's place; its label lights it too; leaving the host clears it and restores `svg.outerHTML`. A tap keeps it lit after the pointer leaves, and a tap off every cell clears it.
 - On `cell-retention`, the arrow keys walk a row and a column with wrapping, stay on a column of one cell and announce it again there, and announce each cell; `Esc` clears without panning and restores `svg.outerHTML`.

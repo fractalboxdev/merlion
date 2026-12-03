@@ -40,6 +40,17 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
         }
         out.push('.');
     }
+    let bins = r.marks.iter().find_map(|m| m.bins.as_deref());
+    if let Some(b) = bins {
+        let _ = write!(
+            out,
+            " Histogram of {}: {} values in {} bins of {}.",
+            plain_label(&b.field),
+            b.values,
+            b.counts.len(),
+            b.step
+        );
+    }
     if !r.fields.is_empty() {
         out.push('\n');
         out.push_str(&r.fields.join(" | "));
@@ -87,6 +98,15 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
                 out.push_str(" | ");
                 out.push_str(col.get(ri).copied().flatten().unwrap_or("-"));
             }
+        }
+    }
+    // A histogram adds its bins and their counts as a table of its own.
+    if let Some(b) = bins {
+        out.push('\n');
+        out.push_str(&plain_label(&b.field));
+        out.push_str(" | count");
+        for (k, n) in b.counts.iter().enumerate() {
+            let _ = write!(out, "\n{} | {}", b.range(k), n);
         }
     }
     // Each stacked bar with `total` adds its totals as a table of its own, and each
@@ -871,8 +891,9 @@ pub fn draw_chart(
 
     let mark_open = |out: &mut String, m: &crate::chart::layout::MarkGeom| {
         out.push_str("<g");
-        // A waterfall's bars are bars to the viewer's crosshair (specs/chart-interaction.md).
-        let also = if m.kind == MarkType::Waterfall {
+        // A waterfall's and a histogram's bars are bars to the viewer's crosshair
+        // (specs/chart-interaction.md).
+        let also = if matches!(m.kind, MarkType::Waterfall | MarkType::Histogram) {
             " merlion-chart-bar"
         } else {
             ""

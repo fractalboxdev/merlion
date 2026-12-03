@@ -8,6 +8,7 @@
 pub mod arc;
 pub mod cell;
 pub mod decimal;
+pub mod histogram;
 pub mod json;
 pub mod layout;
 pub mod resolve;

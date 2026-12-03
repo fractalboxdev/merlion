@@ -405,6 +405,145 @@ impl Dec {
         out
     }
 
+    /// The number of fractional digits the value has, without trailing zeros.
+    pub fn places(&self) -> u32 {
+        u32::try_from((-self.exp).max(0)).unwrap_or(u32::MAX)
+    }
+
+    /// The number of significant digits: the coefficient's, without zeros at either end.
+    pub fn digit_count(&self) -> usize {
+        self.digits.len()
+    }
+
+    /// The coefficient and exponent, `self = ±coefficient × 10^exponent`, when the
+    /// coefficient has at most [`LEAD_DIGITS`] digits; `(0, 0)` for zero.
+    pub fn small_parts(&self) -> Option<(u64, i64)> {
+        if self.digits.len() > LEAD_DIGITS {
+            return None;
+        }
+        let c = self
+            .digits
+            .iter()
+            .rev()
+            .fold(0u64, |c, &d| c * 10 + u64::from(d));
+        Some((c, self.exp))
+    }
+
+    /// The exact product `self × 10^k`.
+    pub fn scaled(&self, k: i64) -> Dec {
+        if self.is_zero() {
+            return Dec::zero();
+        }
+        Dec {
+            neg: self.neg,
+            digits: self.digits.clone(),
+            exp: self.exp.saturating_add(k),
+        }
+    }
+
+    /// `floor(self / (c × 10^s))`, an exact integer, for `c ≥ 1`; zero for `c = 0`.
+    ///
+    /// One pass of long division by `c` over the digits of `self` and the zeros between its
+    /// exponent and `s`, whatever the quotient's size (specs/chart.md#bins).
+    pub fn div_floor(&self, c: u64, s: i64) -> Dec {
+        if self.is_zero() || c == 0 {
+            return Dec::zero();
+        }
+        // |self| / (c × 10^s) = coefficient × 10^(exp − s) / c. With a negative shift the
+        // digits below 10^0 drop first: floor(floor(x / 10^d) / c) = floor(x / (c × 10^d)).
+        let shift = self.exp - s;
+        let len = self.digits.len();
+        let mut dividend: Vec<u8>;
+        let mut cut = false;
+        if shift >= 0 {
+            let zeros = usize::try_from(shift).unwrap_or(usize::MAX);
+            dividend = Vec::with_capacity(len.saturating_add(zeros));
+            dividend.extend(self.digits.iter().rev());
+            dividend.resize(len.saturating_add(zeros), 0);
+        } else {
+            let drop = usize::try_from(-shift).unwrap_or(usize::MAX);
+            // The lowest stored digit is never zero, so dropping any digit leaves a remainder.
+            cut = true;
+            dividend = self.digits.iter().skip(drop).rev().copied().collect();
+        }
+        let c = u128::from(c);
+        let mut rem = 0u128;
+        let mut quotient: Vec<u8> = Vec::with_capacity(dividend.len());
+        for d in dividend {
+            rem = rem * 10 + u128::from(d);
+            quotient.push((rem / c) as u8);
+            rem %= c;
+        }
+        quotient.reverse();
+        let q = normalise(false, quotient, 0);
+        if !self.neg {
+            return q;
+        }
+        // floor(−x) = −ceil(x).
+        let exact = rem == 0 && !cut;
+        let up = if exact {
+            q
+        } else {
+            q.add(&Dec {
+                neg: false,
+                digits: alloc::vec![1],
+                exp: 0,
+            })
+        };
+        up.negated_nonzero()
+    }
+
+    /// `ceil(self / (c × 10^s))`, an exact integer, for `c ≥ 1`.
+    pub fn div_ceil(&self, c: u64, s: i64) -> Dec {
+        self.negated_nonzero().div_floor(c, s).negated_nonzero()
+    }
+
+    /// `-self`, with zero kept unsigned so that equal values compare and print alike.
+    fn negated_nonzero(&self) -> Dec {
+        if self.is_zero() {
+            Dec::zero()
+        } else {
+            self.negated()
+        }
+    }
+
+    /// The value as a `u64`, when it is an integer from 0 to `u64::MAX`.
+    pub fn to_u64(&self) -> Option<u64> {
+        if self.is_zero() {
+            return Some(0);
+        }
+        if self.neg || self.exp < 0 {
+            return None;
+        }
+        let mut v = 0u64;
+        for &d in self.digits.iter().rev() {
+            v = v.checked_mul(10)?.checked_add(u64::from(d))?;
+        }
+        for _ in 0..self.exp {
+            v = v.checked_mul(10)?;
+        }
+        Some(v)
+    }
+
+    /// `self mod m`, from 0 to `m − 1`, for an integer `self` and `m ≥ 1`.
+    pub fn rem_small(&self, m: u64) -> u64 {
+        if m <= 1 || self.is_zero() {
+            return 0;
+        }
+        let m = u128::from(m);
+        let mut r = self
+            .digits
+            .iter()
+            .rev()
+            .fold(0u128, |r, &d| (r * 10 + u128::from(d)) % m);
+        // An integer's exponent is at least zero; each step is one more factor of ten.
+        for _ in 0..self.exp.max(0) {
+            r = r * 10 % m;
+        }
+        let r = if self.neg && r != 0 { m - r } else { r };
+        r as u64
+    }
+
     /// `log10` of a positive value in units of 2^-64 decade ([`log10_q64`]), from its
     /// first 19 significant digits; `None` for zero or a negative value.
     pub fn log10_q64(&self) -> Option<i128> {
@@ -840,6 +979,77 @@ mod tests {
                 assert!(a.ratio_estimate(&total, n).is_err(), "{n} {j}");
             }
         }
+    }
+
+    /// Floor and ceiling quotients by `c × 10^s` against an exact search, and the integer
+    /// helpers a histogram's lattice needs.
+    #[test]
+    fn quotients_round_toward_the_floor_and_the_ceiling_exactly() {
+        let q = |v: &str, c: u64, s: i64| {
+            let d = dec(v);
+            (d.div_floor(c, s).to_plain(0), d.div_ceil(c, s).to_plain(0))
+        };
+        assert_eq!(q("100", 25, 0), (String::from("4"), String::from("4")));
+        assert_eq!(q("99.99", 25, 0), (String::from("3"), String::from("4")));
+        assert_eq!(q("-0.01", 25, 0), (String::from("-1"), String::from("0")));
+        assert_eq!(q("-50", 25, 0), (String::from("-2"), String::from("-2")));
+        assert_eq!(q("0", 7, 0), (String::from("0"), String::from("0")));
+        assert_eq!(q("0.75", 25, -2), (String::from("3"), String::from("3")));
+        assert_eq!(
+            q("0.7500000000000000000001", 25, -2),
+            (String::from("3"), String::from("4"))
+        );
+        assert_eq!(q("1e300", 1, -300).0.len(), 601);
+        assert_eq!(q("1e-300", 1, 300), (String::from("0"), String::from("1")));
+        assert_eq!(
+            q("-1e-300", 1, 300),
+            (String::from("-1"), String::from("0"))
+        );
+        assert_eq!(
+            q("12345", u64::MAX, 0),
+            (String::from("0"), String::from("1"))
+        );
+        // On random values: q × step ≤ v < (q + 1) × step for the floor, and
+        // (q − 1) × step < v ≤ q × step for the ceiling.
+        let times = |q: &Dec, step: &Dec| {
+            let n = q.negated_nonzero();
+            match q.is_negative() {
+                true => step.mul_small(n.to_u64().unwrap()).negated_nonzero(),
+                false => step.mul_small(q.to_u64().unwrap()),
+            }
+        };
+        let mut seed = 0x517c_c1b7_2722_0a95u64;
+        for round in 0..2_000 {
+            let v = random(&mut seed, 1 + round % 10, (round as i64 % 13) - 8);
+            let v = if round % 3 == 0 { v.negated() } else { v };
+            let c = 1 + (seed % 1_000_000);
+            let s = (round as i64 % 9) - 4;
+            let step = Dec::parse(&alloc::format!("{c}e{s}")).unwrap().value;
+            let lo = times(&v.div_floor(c, s), &step);
+            assert!(lo.compare(&v).is_le(), "{v:?} {c} {s}");
+            assert!(v.compare(&lo.add(&step)).is_lt(), "{v:?} {c} {s}");
+            let hi = times(&v.div_ceil(c, s), &step);
+            assert!(hi.compare(&v).is_ge(), "{v:?} {c} {s}");
+            assert!(hi.sub(&step).compare(&v).is_lt(), "{v:?} {c} {s}");
+        }
+        assert_eq!(dec("120").to_u64(), Some(120));
+        assert_eq!(dec("18446744073709551615").to_u64(), Some(u64::MAX));
+        assert_eq!(dec("18446744073709551616").to_u64(), None);
+        assert_eq!(dec("1.5").to_u64(), None);
+        assert_eq!(dec("-3").to_u64(), None);
+        assert_eq!(dec("1e40").rem_small(1000), 0);
+        assert_eq!(dec("12345").rem_small(1000), 345);
+        assert_eq!(dec("-7").rem_small(1000), 993);
+        assert_eq!(
+            dec("0.25").scaled(2).compare(&dec("25")),
+            core::cmp::Ordering::Equal
+        );
+        assert_eq!(dec("2.50").small_parts(), Some((25, -1)));
+        assert_eq!(dec("12345678901234567891").small_parts(), None);
+        assert_eq!(
+            dec("1234567890123456789").small_parts(),
+            Some((1234567890123456789, 0))
+        );
     }
 
     /// Values of at most 19 significant digits are read whole, so their leading digits

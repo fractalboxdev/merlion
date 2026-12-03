@@ -159,7 +159,7 @@ export interface ChartAxis {
 
 /** A mark on a chart with axes. */
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "histogram";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;
@@ -199,6 +199,12 @@ export interface ChartMark {
    * place of its label.
    */
   total?: boolean;
+  /**
+   * Histogram: bins of width `step`, above zero with at most 19 significant digits, with
+   * edges at `anchor + k × step` (`anchor` defaults to 0). Without `step`, the width is a
+   * nice step for ⌈log2 n⌉ + 1 bins over the values.
+   */
+  bin?: { step?: ChartValue; anchor?: ChartValue };
 }
 
 /**

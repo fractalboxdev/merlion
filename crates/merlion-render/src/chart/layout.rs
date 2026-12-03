@@ -9,6 +9,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::histogram;
 use super::resolve::{Item, MarkData, Pos, Resolved, Val};
 use super::scale::{self, Step};
 use super::spec::{Axis, MarkType, ScaleType, Spec, Tone};
@@ -26,6 +27,11 @@ const TICK_GAP: f64 = 6.0;
 const LABEL_GAP: f64 = 5.0;
 const MAX_TICKS: usize = 64;
 const DOT_R: f64 = 4.5;
+/// Space a histogram bar leaves at each side of its bin, so neighbouring bars keep 1 px
+/// apart (specs/chart.md#histograms).
+const BIN_INSET: f64 = 0.5;
+/// Space between neighbouring tick labels at a histogram's bin edges.
+const EDGE_CLEAR: f64 = 8.0;
 /// Share of a band step a bar fills; the rest separates neighbouring categories.
 const BAR_SHARE: f64 = 0.72;
 /// Widest bar on a vertical chart, so two categories never draw as slabs.
@@ -275,6 +281,7 @@ fn needs_zero(r: &Resolved, on_x: bool) -> bool {
     r.marks.iter().any(|m| match m.kind {
         MarkType::Bar | MarkType::Waterfall => m.horizontal == on_x,
         MarkType::Area => !on_x && m.items.iter().any(|it| it.y2.is_none()),
+        MarkType::Histogram => !on_x,
         _ => false,
     })
 }
@@ -421,6 +428,22 @@ fn waterfall_label_heights(
     sides
 }
 
+/// `step`, or a step of 1 when it is finer: the ticks of an axis that counts rows are whole
+/// numbers.
+fn whole(step: Step, whole: bool) -> Step {
+    if whole && step.exponent < 0 {
+        Step {
+            mantissa: 1,
+            exponent: 0,
+        }
+    } else {
+        step
+    }
+}
+
+/// A continuous axis over `values`, or over the `authored` domain. With `counts`, a linear
+/// axis ticks at whole numbers only.
+#[allow(clippy::too_many_arguments)]
 fn continuous(
     spec_zero: Option<bool>,
     scale_type: ScaleType,
@@ -429,12 +452,13 @@ fn continuous(
     zero: bool,
     length: f64,
     per_tick: f64,
+    counts: bool,
 ) -> Continuous {
     let count = clamp(round(length / per_tick), 2.0, 10.0);
     let log = scale_type == ScaleType::Log;
     if let Some((d0, d1)) = authored {
         let step = match scale_type {
-            ScaleType::Linear => Some(scale::domain_step(d0, d1, count)),
+            ScaleType::Linear => Some(whole(scale::domain_step(d0, d1, count), counts)),
             ScaleType::Log => Some(scale::decade_stride(length / (d1 - d0), per_tick)),
             _ => None,
         };
@@ -475,13 +499,17 @@ fn continuous(
         lo = min(lo, 0.0);
         hi = max(hi, 0.0);
     }
+    // A count axis whose every bin is empty still runs up from zero.
+    if counts {
+        hi = max(hi, 1.0);
+    }
     let (lo, hi) = scale::widen(lo, hi);
-    let step = scale::domain_step(lo, hi, count);
+    let step = whole(scale::domain_step(lo, hi, count), counts);
     let (d0, d1) = scale::nice_domain(lo, hi, step);
     Continuous {
         d0,
         d1,
-        step: Some(scale::domain_step(d0, d1, count)),
+        step: Some(whole(scale::domain_step(d0, d1, count), counts)),
         log,
     }
 }
@@ -626,6 +654,8 @@ pub fn layout(
     };
 
     let horizontal = r.y.scale == ScaleType::Band;
+    // A histogram's bins set its x axis and its counts make the y axis whole.
+    let bins = r.marks.iter().find_map(|m| m.bins.as_deref());
     let x_zero = needs_zero(r, true);
     let y_zero = needs_zero(r, false);
     let xs = values_on(r, true, r.x.scale == ScaleType::Log);
@@ -805,6 +835,7 @@ pub fn layout(
             x_zero,
             plot.w,
             90.0,
+            false,
         );
         for (v, s) in continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain) {
             let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
@@ -831,7 +862,16 @@ pub fn layout(
         let candle_share = has_candles(r).then(|| match r.x.scale {
             ScaleType::Band => 1.0 / r.x.categories.len().max(1) as f64,
             _ => {
-                let c = continuous(spec.x.zero, r.x.scale, r.x_domain, &xs, x_zero, width, 90.0);
+                let c = continuous(
+                    spec.x.zero,
+                    r.x.scale,
+                    r.x_domain,
+                    &xs,
+                    x_zero,
+                    width,
+                    90.0,
+                    false,
+                );
                 let (c, gap) = pad_for_candles(c, candle_gap(r));
                 gap / (c.d1 - c.d0)
             }
@@ -859,6 +899,7 @@ pub fn layout(
                 y_zero,
                 plot_h,
                 56.0,
+                bins.is_some(),
             );
             y_labels = continuous_ticks(&c, &spec.y, plot_h, 56.0, r.y_domain)
                 .into_iter()
@@ -954,6 +995,16 @@ pub fn layout(
                 });
             }
             x_band = Some(band);
+        } else if let Some(bins) = bins {
+            // A histogram's axis runs from its first edge to its last, ticked at edges.
+            let c = Continuous {
+                d0: bins.at[0],
+                d1: bins.at[bins.at.len() - 1],
+                step: None,
+                log: false,
+            };
+            x_ticks = edge_ticks(&mut ms, bins, &spec.x, (plot, width), label_top);
+            x_cont = Some(c);
         } else {
             let c = continuous(
                 spec.x.zero,
@@ -963,6 +1014,7 @@ pub fn layout(
                 x_zero,
                 plot.w,
                 90.0,
+                false,
             );
             let c = match candle_share {
                 Some(_) => pad_for_candles(c, candle_gap(r)).0,
@@ -1140,6 +1192,13 @@ pub fn layout(
         };
         let tip_of = |it: &Item| {
             let mut t = Vec::new();
+            // `{bin} | count {n}`: the bin's range as printed and its count.
+            if m.kind == MarkType::Histogram {
+                if let (Some(x), Some(y)) = (&it.x, &it.y) {
+                    t.extend([x.raw.clone(), Rc::from(" | count "), y.raw.clone()]);
+                }
+                return t;
+            }
             // `{x} | open {o} | high {h} | low {l} | close {c}`, each value as written.
             if let Some(c) = &it.ohlc {
                 if let Some(x) = &it.x {
@@ -1395,6 +1454,37 @@ pub fn layout(
                     });
                 }
                 g.totals = totals(&mut ms, m);
+            }
+            MarkType::Histogram => {
+                // Each bar fills its bin less BIN_INSET at each side, from zero to its count;
+                // a bin narrower than 2 px keeps half its width.
+                let base = zero_y.unwrap_or(plot.y + plot.h);
+                for it in &m.items {
+                    let (Some(xv), Some(x2), Some(yv)) = (&it.x, &it.x2, &it.y) else {
+                        continue;
+                    };
+                    let (a, b) = (pxn(xv.pos.num()), pxn(x2.pos.num()));
+                    let inset = min(BIN_INSET, (b - a) / 4.0);
+                    let top = py(yv);
+                    let rect = Rect {
+                        x: a + inset,
+                        y: min(top, base),
+                        w: max(b - a - 2.0 * inset, 0.0),
+                        h: (base - top).abs(),
+                    };
+                    g.items.push(ItemGeom {
+                        row: None,
+                        series: None,
+                        shape: Shape::Bar {
+                            rect,
+                            end: End::Top,
+                            round: false,
+                        },
+                        label: None,
+                        tip: tip_of(it),
+                        data: data_of(it),
+                    });
+                }
             }
             MarkType::Line | MarkType::Area => {
                 let mut keys: Vec<Option<usize>> = Vec::new();
@@ -1779,6 +1869,70 @@ pub fn layout(
         legend,
         marks: marks_geom,
     })
+}
+
+/// Tick labels at a histogram's bin edges (specs/chart.md#histograms): the edges whose
+/// `k` in `anchor + k × step` is a multiple of the smallest stride of 1, 2, 5, 10, … bins
+/// at which neighbouring labels, each moved inside the chart, keep `EDGE_CLEAR` px apart.
+/// When no stride leaves a label, the first edge takes one.
+fn edge_ticks(
+    ms: &mut Measure,
+    bins: &histogram::Bins,
+    axis: &Axis,
+    (plot, width): (Rect, f64),
+    label_top: f64,
+) -> Vec<AxisTick> {
+    let last = bins.at.len() - 1;
+    let (d0, d1) = (bins.at[0], bins.at[last]);
+    let labels: Vec<(f64, String, LabelLayout)> = bins
+        .edges
+        .iter()
+        .zip(&bins.at)
+        .map(|(e, &v)| {
+            // One line, however long: a wider label takes a wider stride.
+            let s = scale::plain_label(e, &axis.format);
+            let label = ms.text(&s, 1e9);
+            (scale::map(v, d0, d1, plot.x, plot.x + plot.w), s, label)
+        })
+        .collect();
+    // A label's box once moved inside the chart.
+    let span = |k: usize| {
+        let (pos, _, label) = &labels[k];
+        let half = label.width / 2.0;
+        let c = clamp(*pos, half, width - half);
+        (c - half, c + half)
+    };
+    let picked = histogram::STRIDES
+        .iter()
+        .map(|&m| {
+            (0..=last)
+                .filter(|&k| (bins.phase + k as u64) % m == 0)
+                .collect::<Vec<usize>>()
+        })
+        .find(|ks| {
+            !ks.is_empty()
+                && ks.len() <= MAX_TICKS
+                && ks
+                    .windows(2)
+                    .all(|w| span(w[0]).1 + EDGE_CLEAR <= span(w[1]).0)
+        })
+        .unwrap_or_else(|| alloc::vec![0]);
+    picked
+        .into_iter()
+        .map(|k| {
+            let (pos, s, label) = labels[k].clone();
+            let half = label.width / 2.0;
+            AxisTick {
+                pos,
+                value: s,
+                text: TextGeom {
+                    x: clamp(pos, half, width - half),
+                    y: label_top + label.height / 2.0,
+                    label,
+                },
+            }
+        })
+        .collect()
 }
 
 /// Whether the item's value end is at or above zero (bars label outward from zero).

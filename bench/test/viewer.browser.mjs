@@ -218,7 +218,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   } finally { await page.close(); }
 });
 
-for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true]]) {
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true], ["histogram-deal-sizes", false], ["histogram-returns", false]]) {
   test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
     const t = await openCharts([[name]]);
     try {
@@ -306,6 +306,50 @@ test("a normalised stack reads out each segment's value as written and its share
     assert.equal(said, "Banking. Raise a lot: 98 (31.4%). Raise a little: 112 (35.9%). Keep flat: 71 (22.8%). Cut: 18 (5.8%). Not decided: 13 (4.2%)");
     // The brush on a horizontal normalised stack reports shares, on the 0–100 x domain.
     assert.equal(await t.host().locator(":scope > svg").evaluate((s) => s.dataset.merlionXDomain), "0 100");
+  } finally { await t.page.close(); }
+});
+
+// A histogram's mark group carries `merlion-chart-bar`, so each bin is an entry keyed by its
+// range and read out by its count, empty bins included; its ranges read as no number, so it
+// neither leads nor follows a linked crosshair.
+// Dots on a linear `x` axis whose keys lie inside the latency histogram's domain.
+const SIZES = JSON.stringify({
+  chart: 1,
+  title: "Larger responses take longer",
+  x: { type: "linear", label: "Latency (ms)" },
+  y: { type: "linear", label: "Response (kB)" },
+  data: [{ ms: 48, kb: 2 }, { ms: 120, kb: 8 }, { ms: 303, kb: 20 }],
+  marks: [{ type: "dot", x: "ms", y: "kb" }],
+});
+
+test("histogram-latency: each bin reads out its range and count, and linked hover passes it by", async () => {
+  const t = await openCharts([["histogram-latency", { link: "h" }], [SIZES, { link: "h" }]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const bins = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-histogram>.merlion-chart-item")].map((el) => [el.dataset.merlionX, el.dataset.merlionY]));
+    assert.ok(bins.length >= 20);
+    assert.ok(bins.some(([, n]) => n === "0"), "an empty bin");
+    assert.equal(bins.at(-1)[0].at(-1), "]", "the last bin is closed");
+    await t.host().focus();
+    const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    for (const [range, count] of bins) {
+      await t.page.keyboard.press("ArrowRight");
+      const [shown, follower] = await t.readout();
+      assert.deepEqual(shown, [range, `■ ${count}`], range);
+      assert.equal(await said(), `${range}. ${count}`);
+      assert.equal(follower, null, `${range}: the linked chart does not move`);
+      assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-lit").length), 1, range);
+    }
+    await t.page.keyboard.press("Escape");
+    assert.equal(await t.guide(), null);
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    // A dot's key reads as a number inside the histogram's domain, which finds no bin.
+    const [px, py, pw, ph] = await t.plot(1);
+    await t.move(1, px + pw / 2, py + ph / 2);
+    assert.ok(await t.guide(1), "the dots show their crosshair");
+    assert.equal((await t.readout())[1][0], "120");
+    assert.equal(await t.guide(0), null, "the histogram does not follow");
   } finally { await t.page.close(); }
 });
 
