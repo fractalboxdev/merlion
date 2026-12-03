@@ -13,9 +13,10 @@ export const BUDGETS = [
   ["merlion-view/interact-details", "../interact-details.js", 1.25 * 1024, []],
   ["merlion-view/interact-seq", "../interact-seq.js", 1.25 * 1024, []],
   ["merlion-view/interact-state", "../interact-state.js", 1.25 * 1024, ["./interact-model.js"]],
-  ["merlion-view/interact-chart", "../interact-chart.js", 3.5 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js"]],
+  ["merlion-view/interact-chart", "../interact-chart.js", 3.5 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js", "./interact-facet.js"]],
   ["merlion-view/interact-arc", "../interact-arc.js", 1.25 * 1024, ["./merlion-view.js"]],
   ["merlion-view/interact-cell", "../interact-cell.js", 1.25 * 1024, ["./merlion-view.js"]],
+  ["merlion-view/interact-facet", "../interact-facet.js", 1.25 * 1024, ["./merlion-view.js", "./interact-chart-model.js"]],
 ];
 
 let failed = false;

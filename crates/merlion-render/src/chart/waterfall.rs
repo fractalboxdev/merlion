@@ -439,6 +439,7 @@ pub(super) fn run(
             {
                 m.totals.push(StackTotal {
                     category: c,
+                    panel: None,
                     text: String::from(text.as_ref()),
                     end: s1,
                     negative: sum.is_negative(),

@@ -1,0 +1,18 @@
+{
+  "chart": 1,
+  "title": "Every region ended the quarter above where it started",
+  "x": { "type": "band" },
+  "y": { "type": "linear" },
+  "facet": { "field": "region" },
+  "data": [
+    { "region": "North", "step": "Q3", "change": "412.0", "kind": "absolute" },
+    { "region": "North", "step": "New customers", "change": "38.5" },
+    { "region": "North", "step": "Q4", "kind": "total" },
+    { "region": "South", "step": "Q3", "change": "208.0", "kind": "absolute" },
+    { "region": "South", "step": "New customers", "change": "12.5" },
+    { "region": "South", "step": "Q4", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "change", "measure": "kind" }
+  ]
+}

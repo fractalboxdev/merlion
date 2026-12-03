@@ -1,0 +1,16 @@
+{
+  "chart": 1,
+  "title": "Sales grew in every region",
+  "x": { "type": "band" },
+  "y": { "type": "linear" },
+  "facet": { "field": "area" },
+  "data": [
+    { "region": "North", "quarter": "Q1", "sales": "12.4" },
+    { "region": "North", "quarter": "Q2", "sales": "13.1" },
+    { "region": "South", "quarter": "Q1", "sales": "9.8" },
+    { "region": "South", "quarter": "Q2", "sales": "10.6" },
+    { "region": "East", "quarter": "Q1", "sales": "7.2" },
+    { "region": "East", "quarter": "Q2", "sales": "7.9" }
+  ],
+  "marks": [{ "type": "bar", "x": "quarter", "y": "sales" }]
+}

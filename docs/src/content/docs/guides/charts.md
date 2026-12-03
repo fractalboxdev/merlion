@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, waterfall, rule, span, donut, pie and heatmap charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, waterfall, rule, span, donut, pie and heatmap charts, and small multiples of them, from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -289,6 +289,47 @@ A matrix of cells on two band axes, each shaded by its value. Cohort retention r
 - When a column label does not fit its column, every column label turns upright. When the columns are narrower than an upright label, every second, third or later column keeps its label, starting from the first.
 - Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
 
+## Small multiples
+
+One chart per value of a field, in a grid of panels on one set of scales. Monthly active users with one panel per platform, and the release date marked in each:
+
+```json
+{
+  "chart": 1,
+  "title": "Mobile users grew faster after the June redesign while web kept declining",
+  "x": { "type": "time" },
+  "y": { "type": "linear", "label": "Monthly active users (m)" },
+  "facet": { "field": "platform", "domain": ["Android", "iOS", "Web", "Desktop"] },
+  "data": [
+    { "platform": "iOS", "month": "2026-05-01", "users": "3.96" },
+    { "platform": "iOS", "month": "2026-06-01", "users": "4.11" },
+    { "platform": "iOS", "month": "2026-07-01", "users": "4.25" },
+    { "platform": "Android", "month": "2026-05-01", "users": "6.57" },
+    { "platform": "Android", "month": "2026-06-01", "users": "6.75" },
+    { "platform": "Android", "month": "2026-07-01", "users": "6.92" },
+    { "platform": "Web", "month": "2026-05-01", "users": "3.47" },
+    { "platform": "Web", "month": "2026-06-01", "users": "3.44" },
+    { "platform": "Web", "month": "2026-07-01", "users": "3.40" },
+    { "platform": "Desktop", "month": "2026-05-01", "users": "1.15" },
+    { "platform": "Desktop", "month": "2026-06-01", "users": "1.15" },
+    { "platform": "Desktop", "month": "2026-07-01", "users": "1.14" }
+  ],
+  "marks": [
+    { "type": "line", "x": "month", "y": "users" },
+    { "type": "rule", "x": { "value": "2026-06-01" }, "text": "Redesign", "dash": true, "tone": "neutral" }
+  ]
+}
+```
+
+- `facet.field` names the field that picks each row's panel. Every mark draws in every panel with that panel's rows, and a mark of constants, such as the rule here, draws once in each.
+- Panels follow `facet.domain`, else the order values first appear in `data`. A chart holds up to 24 panels.
+- Every panel shares the `x` and `y` scales, so Desktop's line sits as low in its panel as its users are few. There is no scale per panel: panels on one scale compare at a glance.
+- `columns` sets the most columns; the default is the square root of the panel count, rounded up. On a narrow page the grid takes fewer columns, down to one, so no plot is narrower than 120 px.
+- Each panel is titled with its value. `y` tick labels sit beside the first column and `x` tick labels below the last panel of each column; the legend and the axis titles appear once.
+- Stacks and their totals belong to a panel, so stacked bars with `total` show each panel's own sums.
+- A waterfall, a donut or a heatmap cannot be faceted, and `height` does not apply: each panel's height follows its width.
+- The outline has one section per panel, headed `platform: iOS`, with that panel's rows.
+
 ## A log axis
 
 When values span orders of magnitude, `"type": "log"` gives equal ratios equal lengths. Two engines' throughput, each about ten times higher every two years:
@@ -337,6 +378,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
 - A waterfall total whose written value differs from its running sum, a waterfall row without a category or value, or a category out of row order (`E022`).
 - Two rows for the same cell of a heatmap, or a cell value outside `fill.domain` (`E022`); a `cell` mark beside another mark or on an axis that is not `band` (`E021`).
+- A 25th panel, or a panel value outside `facet.domain` (`E022`); `facet` on a donut or heatmap, or beside a waterfall or `height` (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 
@@ -357,6 +399,7 @@ Every item carries a `<title>` tooltip, but a tooltip shows one point at a time.
 
 - **Crosshair.** Point at the plot and a guide snaps to the nearest month. The readout lists every series at that month, with each value exactly as the spec wrote it: `118.0`, not `118`. On a normalised stack each row adds the segment's share: `412.6 (39.6%)`. On a chart with a band `y` axis, such as the dumbbell above, the guide is horizontal and snaps to a team. With the chart focused, arrow keys move it point by point, and a screen reader announces each readout.
 - **Linked charts.** The two charts share `link="costs"`, so pointing at March on the costs chart moves the headcount chart's crosshair to March too.
+- **Small multiples.** Point at a panel and the guide snaps within that panel; the readout is headed with the panel and the key, `iOS · 2026-06-01`. Arrow keys walk each panel's keys in turn, and a legend entry hides its series in every panel.
 - **Legend.** Click a legend entry, or press `1` to `8`, to hide that series with its labels. Axes and stacks keep their place, so a hidden stack segment leaves a gap. **Show all** brings every series back.
 - **Brush.** Drag across a `time`, `linear` or `log` x axis and the host receives a `merlion-brush` event with the range in data units. The viewer does not redraw the chart. Your page re-renders it with that range as the domain:
 

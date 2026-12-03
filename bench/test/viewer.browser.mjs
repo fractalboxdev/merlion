@@ -128,7 +128,7 @@ for (const fullscreen of [false, true]) {
 
 // Charts (specs/chart-interaction.md#testing): fixtures rendered by the CLI, inlined in
 // <merlion-view> hosts on a page that imports only the base element.
-const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-arc.js", "interact-cell.js"].map((name) => [
+const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-arc.js", "interact-cell.js", "interact-facet.js"].map((name) => [
   `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
 ]));
 /** Renders a chart fixture by name, or a spec given as JSON text. */
@@ -215,6 +215,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
     assert.ok(!fetched.includes("/interact.js"), fetched.join(" "));
     assert.ok(!fetched.includes("/interact-arc.js"), "an axis chart never fetches the arc module");
     assert.ok(!fetched.includes("/interact-cell.js"), "an axis chart never fetches the heatmap module");
+    assert.ok(!fetched.includes("/interact-facet.js"), "a single-plot chart never fetches the facet module");
   } finally { await page.close(); }
 });
 
@@ -772,6 +773,116 @@ test("a heatmap whose values are all equal marks the centre of its flat strip", 
       return g && { x: +g.getAttribute("x1"), want: +strip.getAttribute("x") + +strip.getAttribute("width") / 2 };
     });
     assert.ok(mark && Math.abs(mark.x - mark.want) < 1e-6, JSON.stringify(mark));
+  } finally { await t.page.close(); }
+});
+
+// Small multiples (specs/chart-interaction.md#facets): each panel group is a plot of its own.
+/** Each panel's value, plot box and keys along the index axis with their middles, from its geometry. */
+const panelsOf = (svg, onY = false) => svg.evaluate((s, onY) => [...s.querySelectorAll(".merlion-chart-panel")].map((g) => {
+  const m = new Map();
+  for (const el of g.querySelectorAll(".merlion-chart-bar>.merlion-chart-item,.merlion-chart-dot>.merlion-chart-item,.merlion-chart-point")) {
+    const k = onY ? el.dataset.merlionY : el.dataset.merlionX;
+    const b = el.getBBox();
+    const [lo, hi] = onY ? [b.y, b.y + b.height] : [b.x, b.x + b.width];
+    const e = m.get(k) ?? [Infinity, -Infinity];
+    m.set(k, [Math.min(e[0], lo), Math.max(e[1], hi)]);
+  }
+  return {
+    name: g.dataset.merlionPanel,
+    plot: g.dataset.merlionPlot.split(" ").map(Number),
+    keys: [...m].map(([k, [lo, hi]]) => [k, (lo + hi) / 2]).sort((a, b) => a[1] - b[1]),
+  };
+}), onY);
+/** The guides in host 0's SVG: the panel each sits in, and its ends. */
+const guidesOf = (svg) => svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-guide")].map((g) => [g.parentElement.dataset.merlionPanel ?? null, ...["x1", "y1", "x2", "y2"].map((k) => +g.getAttribute(k))]));
+
+test("small multiples load the facet module, and the crosshair snaps within the panel under the pointer", async () => {
+  const t = await openCharts([["facet-revenue-regions"]]);
+  try {
+    assert.ok(t.fetched.includes("/interact-facet.js"));
+    assert.ok(!t.fetched.includes("/interact-arc.js") && !t.fetched.includes("/interact-cell.js"));
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const panels = await panelsOf(svg);
+    assert.equal(panels.length, 6);
+    for (const p of [panels[0], panels[4], panels[5]]) {
+      const [px, py, pw, ph] = p.plot;
+      for (const [k, at] of [p.keys[0], p.keys.at(-1)]) {
+        await t.move(0, at + (at < px + pw / 2 ? 1 : -1), py + ph / 2);
+        // One guide, in this panel's group, across this panel's plot at the key.
+        const guides = (await guidesOf(svg)).map(([name, ...v]) => [name, ...v.map((n) => +n.toFixed(2))]);
+        assert.deepEqual(guides, [[p.name, ...[at, py, at, py + ph].map((n) => +n.toFixed(2))]], `${p.name} ${k}`);
+        const value = await svg.evaluate((s, [name, k]) => [...s.querySelectorAll(".merlion-chart-panel")].find((g) => g.dataset.merlionPanel === name).querySelector(`.merlion-chart-item[data-merlion-x="${k}"]`).dataset.merlionY, [p.name, k]);
+        assert.deepEqual(await t.readout(), [[`${p.name} · ${k}`, `■ ${value}`]]);
+        assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-lit").length), 1);
+      }
+    }
+    // Between panels and over a panel's title, no plot is under the pointer: the crosshair hides
+    // and the markup is back as it was.
+    const [ax, ay, aw] = panels[0].plot;
+    await t.move(0, ax + aw + 6, ay + 10);
+    assert.deepEqual(await guidesOf(svg), []);
+    assert.deepEqual(await t.readout(), [null]);
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-state")), false);
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    // A tap keeps the key lit after the pointer leaves; a tap off every plot clears it.
+    const [k, at] = panels[1].keys[2];
+    await t.page.mouse.click(...(await t.page.evaluate(([x, y]) => window.at(0, x, y), [at, panels[1].plot[1] + 20])));
+    await t.page.mouse.move(1050, 1300);
+    assert.deepEqual((await t.readout())[0][0], `${panels[1].name} · ${k}`);
+    await t.page.mouse.click(...(await t.page.evaluate(([x, y]) => window.at(0, x, y), [ax + aw + 6, ay + 10])));
+    assert.deepEqual(await t.readout(), [null]);
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+  } finally { await t.page.close(); }
+});
+
+test("the arrow keys walk every panel's keys in order and announce the panel; the legend hides a series in every panel", async () => {
+  const t = await openCharts([["facet-channel-years"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const panels = await panelsOf(svg, true);
+    assert.deepEqual(panels.map((p) => p.name), ["2025", "2026"]);
+    const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowDown");
+    assert.deepEqual(await t.readout(), [["2025 · Payments", "■ Direct: 48.2", "■ Partner: 31.5", "■ Online: 12.4"]]);
+    assert.equal(await said(), "2025 · Payments. Direct: 48.2. Partner: 31.5. Online: 12.4");
+    // Past the first panel's last key, the walk goes on in the next panel; it wraps at the end.
+    for (let i = 0; i < 5; i++) await t.page.keyboard.press("ArrowDown");
+    assert.deepEqual((await t.readout())[0][0], "2026 · Payments");
+    assert.deepEqual((await guidesOf(svg)).map((g) => g[0]), ["2026"]);
+    await t.page.keyboard.press("ArrowUp");
+    assert.deepEqual((await t.readout())[0][0], "2025 · Insurance");
+    for (let i = 0; i < 5; i++) await t.page.keyboard.press("ArrowUp");
+    assert.deepEqual((await t.readout())[0][0], "2026 · Insurance", "wraps to the last key");
+    // Digit 2 hides Partner in both panels; the readout keeps its key without it.
+    await t.page.keyboard.press("2");
+    assert.deepEqual(await t.readout(), [["2026 · Insurance", "■ Direct: 13.9", "■ Online: 11.5"]]);
+    const hiddenIn = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-hidden")].map((el) => [el.closest(".merlion-chart-panel")?.dataset.merlionPanel, el.dataset.merlionSeries]));
+    assert.equal(hiddenIn.length, 10);
+    assert.ok(hiddenIn.every(([, series]) => series === "Partner"));
+    assert.deepEqual([...new Set(hiddenIn.map(([p]) => p))], ["2025", "2026"]);
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-hidden")), true);
+    const view = await svg.evaluate((s) => s.style.transform);
+    await t.page.keyboard.press("Escape");
+    assert.deepEqual(await t.readout(), [null]);
+    assert.equal(await svg.evaluate((s) => s.style.transform), view, "consumed keys never pan");
+    await t.page.getByRole("button", { name: "Show all" }).click();
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+    // Fullscreen keeps the crosshair; zoom and pan move the drawing as on any chart.
+    await t.page.getByRole("button", { name: "Fullscreen", exact: true }).click();
+    await t.page.keyboard.press("ArrowRight");
+    assert.equal(await t.page.locator("dialog svg .merlion-chart-panel > .merlion-chart-guide").count(), 1);
+    await t.page.keyboard.press("Escape");
+    await t.page.keyboard.press("Escape");
+    assert.equal(await t.page.locator("dialog").evaluate((d) => d.open), false);
+    for (let i = 0; i < 3; i++) await t.page.keyboard.press("+");
+    await t.page.waitForFunction(() => document.querySelector("merlion-view").hasAttribute("pannable"));
+    const zoomed = await svg.evaluate((s) => s.style.transform);
+    assert.notEqual(zoomed, view);
+    await t.page.keyboard.press("Shift+ArrowRight");
+    assert.notEqual(await svg.evaluate((s) => s.style.transform), zoomed);
   } finally { await t.page.close(); }
 });
 
