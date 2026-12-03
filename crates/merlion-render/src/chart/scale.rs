@@ -286,6 +286,28 @@ pub fn log_coord(text: &str) -> Option<f64> {
     Dec::parse(text)?.value.log10_q64().map(decades)
 }
 
+/// `10^p` for a position `p` in decades, the inverse of [`log_coord`], from basic float
+/// operations only, so every target computes the same bits: a Taylor series of `e^z` at
+/// an eighth of the fraction's natural logarithm, squared three times, times the integer
+/// power of ten. Within 1e-14 of the exact value relative to it; an integer `p` gives its
+/// power of ten exactly. A padded log axis writes its drawn domain with it
+/// (specs/chart.md#bubbles).
+pub fn exp10(p: f64) -> f64 {
+    if !p.is_finite() {
+        return if p > 0.0 { f64::INFINITY } else { 0.0 };
+    }
+    let n = floor(p);
+    let z = (p - n) * core::f64::consts::LN_10 / 8.0;
+    let (mut term, mut sum) = (1.0, 1.0);
+    for k in 1..=18 {
+        term *= z / f64::from(k);
+        sum += term;
+    }
+    let (sum, power) = (sum * sum, n.clamp(-400.0, 400.0) as i32);
+    let sum = sum * sum;
+    scaled(1, power) * (sum * sum)
+}
+
 /// A position in units of 2^-64 decade as decades, correctly rounded: an exact power of
 /// ten stays an integer.
 fn decades(q: i128) -> f64 {
@@ -681,6 +703,27 @@ mod tests {
         for text in ["0", "-1", "n/a"] {
             assert_eq!(log_coord(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn exp10_inverts_log_coordinates() {
+        for k in -30..=30 {
+            assert_eq!(exp10(f64::from(k)), scaled(1, k), "10^{k}");
+        }
+        for (p, expected) in [
+            (0.5, 3.162_277_660_168_379),
+            (-0.25, 0.562_341_325_190_349),
+            (2.75, 562.341_325_190_349),
+            (core::f64::consts::LOG10_2, 2.0),
+            (5.999_999, 999_997.697_417_558),
+        ] {
+            let got = exp10(p);
+            assert!(abs(got - expected) <= 1e-14 * expected, "10^{p}: {got}");
+        }
+        assert_eq!(exp10(f64::INFINITY), f64::INFINITY);
+        assert_eq!(exp10(f64::NEG_INFINITY), 0.0);
+        assert!(exp10(400.0).is_infinite());
+        assert_eq!(exp10(-400.0), 0.0);
     }
 
     #[test]
