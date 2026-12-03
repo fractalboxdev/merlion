@@ -1,0 +1,15 @@
+{
+  "chart": 1,
+  "title": "Americas resolves the most tickets within a day",
+  "x": {"type": "band"},
+  "y": {"type": "linear", "domain": [0, 100]},
+  "fill": {"label": "Resolved within 24 hours (%)"},
+  "data": [
+    {"region": "Americas", "resolved": "86.5"},
+    {"region": "EMEA", "resolved": "83.0"},
+    {"region": "APAC", "resolved": "81.5"}
+  ],
+  "marks": [
+    {"type": "bar", "x": "region", "y": "resolved"}
+  ]
+}

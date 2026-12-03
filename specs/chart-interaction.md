@@ -6,7 +6,8 @@
 - a tap on a legend key hides or shows that series;
 - a drag across a `time`, `linear` or `log` x axis reports the range in data units;
 - charts that share a `link` attribute move their crosshairs together;
-- on a donut or pie, pointing at a slice reads out its value and share ([Arcs](#arcs)).
+- on a donut or pie, pointing at a slice reads out its value and share ([Arcs](#arcs));
+- on a heatmap, pointing at a cell reads out its row, column and value, and marks the value on the scale ([Heatmaps](#heatmaps)).
 
 Interaction is presentation only. The viewer never re-renders. Every class, element and attribute it adds to the SVG is removed when it clears, so `svg.outerHTML` after clearing equals its value before the first interaction. A host that wants the brushed range drawn re-renders the chart with that `domain` itself ([Brush](#brush)).
 
@@ -15,7 +16,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 ## Loading
 
 - `<merlion-view>` imports `./interact-chart.js` the first time it adopts an SVG with the classes `merlion` and `merlion-chart`. It imports `./interact.js` for any other Merlion SVG ([viewer.md](viewer.md#interaction)). `interactive="off"` runs neither module. `import "@fractalboxdev/merlion-view/interact-chart"` loads the chart module eagerly.
-- The chart module activates for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. For an arc chart, whose root carries `data-merlion-total` in their place ([chart.md § SVG](chart.md#svg)), it imports `./interact-arc.js` and activates that instead, so a page of axis charts never fetches the arc module. Any other chart SVG still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
+- The chart module activates for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. For an arc chart, whose root carries `data-merlion-total` in their place ([chart.md § SVG](chart.md#svg)), it imports `./interact-arc.js` and activates that instead, so a page of axis charts never fetches the arc module. For a heatmap, whose root carries `data-merlion-fill-type`, it imports `./interact-cell.js` and activates that instead, so a page of other charts never fetches the heatmap module. Any other chart SVG still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
 - The model is built the first time it is needed while the SVG is rendered: the first pointer move over the host, key press, tap or linked move. Building it reads each entry's bounding box once, so it costs O(E) for E entries. Adopting an SVG reads only the root's attributes. An SVG that is not rendered (inside an element with `display: none`, such as a closed tab, where every bounding box is empty) builds no model and shows no crosshair; it builds one on the first move after it is rendered.
 - A late extension registration does not restart the module on hosts already on the page, so the crosshair, the hidden series and the brush survive another module loading.
 
@@ -81,6 +82,17 @@ A donut or pie has no axes, so it has no plot box, crosshair or brush. Each slic
 - **Legend.** As for axis charts: a hidden series' slice, label and leader take `merlion-hidden`, its key `merlion-chart-off`, and **Show all** restores them. The other slices keep their angles and shares, so a hidden slice leaves a gap in the ring, as a hidden stack segment does. A lit slice that is hidden clears with its readout.
 - An arc chart joins no `link` group and dispatches no `merlion-brush`.
 
+## Heatmaps
+
+A heatmap's two axes are both `band` and it has no series, so it has no crosshair, brush or legend toggle. Each cell (`.merlion-chart-cell > .merlion-chart-item`) is an entry and a key of its own: one `x` and `y` name one cell only ([chart.md § Heatmaps](chart.md#heatmaps)).
+
+- **Pointer.** With a mouse or pen pointer on a cell or its label, that cell is lit: it has the class `merlion-lit`, under which its tile draws a 2 px outline in the foreground colour, and the host has `data-merlion-state`. The other cells keep their shades, so the lit cell can be compared with its neighbours. Moving the pointer off every cell, or out of the host, clears a cell the pointer lit.
+- **Tap.** A tap on a cell lights it and keeps it lit when the pointer leaves, so a touch pointer shows it with a tap. A tap anywhere else clears it.
+- **Readout.** The base popover anchors to the lit cell. Its heading, in bold, is `{data-merlion-y} · {data-merlion-x}`; one row follows with `data-merlion-fill` as written: `2020 · Mar` over `-12.4`.
+- **Scale.** While a cell is lit, a `<line class="merlion-chart-guide">` crosses the legend's strip 2 viewBox units beyond each edge, at `x + (v − min) / (max − min) × w` of the strip, with `v`, `min` and `max` from `data-merlion-fill` and `data-merlion-fill-domain` read as numbers and the position clamped to the strip. The strip shades linearly across the domain, so the line meets the strip where its shade matches the cell. A domain whose ends are equal shades the strip in one shade, the cells' own, and places the line at the strip's centre.
+- **Keyboard.** `ArrowRight` and `ArrowLeft` walk the lit cell's row, and `ArrowDown` and `ArrowUp` its column, in document order, wrapping at each end and skipping pairs with no cell. With no cell lit, `ArrowRight` or `ArrowDown` lights the first cell and `ArrowLeft` or `ArrowUp` the last. Every arrow key announces `{y} · {x}: {value}` through the live region, including one that stays on the lit cell, such as `ArrowDown` in a column of one cell. `Esc` clears the lit cell, or passes to the base viewer when none is lit.
+- A heatmap joins no `link` group and dispatches no `merlion-brush`. Its legend is a scale, not a list of series, so it hides nothing and the digit keys do nothing.
+
 ## Brush
 
 - A brush is available when `data-merlion-axes` names `x` as `linear`, `log` or `time` and the root carries a valid `data-merlion-x-domain`. A `log` domain is valid when both ends are above zero.
@@ -119,10 +131,11 @@ The module changes only class tokens on SVG elements and attributes on the host,
 | Host | `data-merlion-interactive` | The module is active |
 | Host | `data-merlion-state` | The crosshair shows |
 | Host | `data-merlion-hidden` | A series is hidden; the base shows **Show all** |
-| Entries of the crosshair's key, or the lit slice | class `merlion-lit` | Read out |
+| Entries of the crosshair's key, the lit slice or the lit cell | class `merlion-lit` | Read out |
 | Elements of a hidden series | class `merlion-hidden` | Not drawn |
 | Legend key of a hidden series | class `merlion-chart-off` | Dimmed |
 | SVG | `<line class="merlion-chart-guide">` | The crosshair |
+| Heatmap legend | `<line class="merlion-chart-guide">` | The lit cell's value on the scale |
 | SVG | `<rect class="merlion-chart-brush">` | The brushed range |
 
 The rules live in the base element's light-DOM sheet (`MerlionView.style`), which applies under a CSP without `'unsafe-inline'`:
@@ -141,6 +154,13 @@ The arc module adds one rule to the same sheet when it loads:
 
 ```css
 [data-merlion-state] .merlion-chart-arc>.merlion-chart-item:not(.merlion-lit){opacity:var(--merlion-dim-opacity,.35)}
+```
+
+The heatmap module adds two rules when it loads:
+
+```css
+.merlion-chart-cell>.merlion-lit>rect{stroke:var(--merlion-fg,#1f2328);stroke-width:2;vector-effect:non-scaling-stroke}
+.merlion-chart-scale>.merlion-chart-guide{stroke-opacity:1}
 ```
 
 - The guide and the brush rect take no pointer events, so the items' native `<title>` tooltips and the snap keep working under them.
@@ -163,6 +183,7 @@ The arc module adds one rule to the same sheet when it loads:
 |---|---|
 | `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
 | Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
+| Its heatmap module, loaded only for a heatmap | ≤ 1.25 KB, enforced by the same script |
 | Model | Built once per adopted SVG on first use, O(E) bounding-box reads for E entries |
 | Per pointer move | One screen-transform read, a binary search over the keys, class changes on the previous and the new key's entries, one popover placement |
 | Per linked move | The same, in each follower |
@@ -197,6 +218,9 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - On `arc-ownership`, an axis chart page fetches no arc module and the donut page does. Pointing inside a slice reads out its series and `■ {value} ({share})`, lights it alone and dims the other slices to 0.35; its legend key and its outside label light it too; leaving the host clears it. A tap keeps it lit after the pointer leaves, and a tap in the hole clears it. The arrow keys walk the slices clockwise with wrapping and announce each, and `Esc` clears without panning.
 - On `arc-budget`, a legend key hides exactly the elements carrying its series and clears the lit slice; the walk skips the hidden slice; digit `2` toggles the second series; **Show all** restores `svg.outerHTML` byte for byte.
 - On `waterfall-revenue` and the horizontal `waterfall-budget`, pointing at each category reads out its bar's change as written. On `waterfall-ebitda` and `waterfall-budget`, the arrow keys walk the bars in row order with wrapping, each readout is the category and `■ {change}`, one bar is lit at a time, and no connector is lit; `Esc` restores `svg.outerHTML` byte for byte.
+- On `cell-returns`, an axis chart page fetches no heatmap module and the heatmap page does. Pointing at a cell reads out `{y} · {x}` and its value, outlines that cell alone, and marks the strip at the value's place; its label lights it too; leaving the host clears it and restores `svg.outerHTML`. A tap keeps it lit after the pointer leaves, and a tap off every cell clears it.
+- On `cell-retention`, the arrow keys walk a row and a column with wrapping, stay on a column of one cell and announce it again there, and announce each cell; `Esc` clears without panning and restores `svg.outerHTML`.
+- On a heatmap whose every value equals its diverging midpoint, pointing at a cell places the strip's line at the strip's centre.
 
 TODO(owner): run axe-core over the acceptance pages once it is recorded in [licensing.md](licensing.md), as [interaction.md](interaction.md#testing) also requires.
 
@@ -205,4 +229,5 @@ TODO(owner): run axe-core over the acceptance pages once it is recorded in [lice
 - A brush on `y` or on a `band` axis, and zooming to the brushed range inside the viewer.
 - A crosshair on `interval`, `rule` and `span` marks.
 - Streaming data, canvas rendering and editing.
-- Focusing legend keys one by one with `Tab`. The digit keys toggle series instead, and the host stays the single tab stop.
+- Focusing legend keys one by one with `Tab`.
+- Selecting a heatmap row or column, or a range of cells. The digit keys toggle series instead, and the host stays the single tab stop.

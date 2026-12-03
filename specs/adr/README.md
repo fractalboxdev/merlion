@@ -24,6 +24,7 @@
 | [0020](0020-arc-mark.md) | Part-to-whole splits as an `arc` mark in a chart without axes | Proposed |
 | [0021](0021-normalised-stacks.md) | Normalised stacks as `"stack": "normalize"`, placed in exact billionths of each stack | Proposed |
 | [0022](0022-waterfall-mark.md) | Bridges as a `waterfall` mark with a per-row measure and exact running sums | Proposed |
+| [0023](0023-heatmap.md) | Heatmaps as a `cell` mark shaded by the opacity of one theme role | Proposed |
 
 Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 

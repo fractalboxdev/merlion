@@ -100,7 +100,7 @@ fn cell_text(c: &Cell) -> Option<&str> {
 
 /// A linear value ([`resolve`] reads axis values by the same rule): a finite binary64
 /// number lexeme or decimal string that does not underflow to zero.
-fn linear(text: &str, is_number: bool) -> Option<Dec> {
+pub(super) fn linear(text: &str, is_number: bool) -> Option<Dec> {
     let v = if is_number {
         text.parse::<f64>().ok().filter(|v| v.is_finite())
     } else {

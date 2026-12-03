@@ -23,6 +23,8 @@ const PROPERTY = {
   "marker-start": "markerStart",
   "paint-order": "paintOrder",
   "pointer-events": "pointerEvents",
+  "stop-color": "stopColor",
+  "stop-opacity": "stopOpacity",
   "stroke-dasharray": "strokeDashArray",
   "stroke-linecap": "strokeLineCap",
   "stroke-linejoin": "strokeLineJoin",

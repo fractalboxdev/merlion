@@ -28,12 +28,13 @@ const set = (el, a) => {
 export const chart = (host, svg) => {
   const d = svg.dataset;
   if (!svg.classList.contains("merlion-chart")) return;
-  // A donut or pie carries its total in place of a scale; its own module reads its slices
-  // (specs/chart-interaction.md#arcs), so a page of axis charts never fetches it.
-  if (d.merlionTotal != null) {
+  // A donut or pie carries its total, and a heatmap its fill scale; each has its own module
+  // (specs/chart-interaction.md#arcs, #heatmaps), so a page of axis charts fetches neither.
+  const lazy = d.merlionTotal != null ? import("./interact-arc.js") : d.merlionFillType && import("./interact-cell.js");
+  if (lazy) {
     let off;
     let gone;
-    import("./interact-arc.js").then((m) => gone || (off = m.arc(host, svg)));
+    lazy.then((m) => gone || (off = (m.arc ?? m.cell)(host, svg)));
     return () => ((gone = 1), off?.());
   }
   const s = scaleOf(d.merlionPlot, d.merlionAxes, d.merlionXDomain);

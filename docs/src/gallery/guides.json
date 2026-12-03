@@ -158,6 +158,18 @@
     },
     {
       "kind": "chart",
+      "title": "Monthly cohort retention, as a heatmap",
+      "file": "crates/merlion-render/tests/fixtures/chart/cell-retention.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "A correlation matrix on a diverging scale",
+      "file": "crates/merlion-render/tests/fixtures/chart/cell-correlation.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "A rate inside its forecast band",
       "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
       "width": 560

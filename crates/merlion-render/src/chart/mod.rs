@@ -6,6 +6,7 @@
 //! pipeline: read → resolve → layout → draw, each a pure function of its inputs.
 
 pub mod arc;
+pub mod cell;
 pub mod decimal;
 pub mod json;
 pub mod layout;
@@ -49,6 +50,7 @@ pub fn render(src: &str, opts: &RenderOptions) -> RenderResult {
     let spec = match spec::read_chart(src, opts.limits.nesting, &mut diags) {
         Some(spec::Chart::Axes(spec)) => spec,
         Some(spec::Chart::Arc(spec)) => return render_arc(src, &spec, opts, diags),
+        Some(spec::Chart::Cell(spec)) => return render_cell(src, &spec, opts, diags),
         None => return failed(RenderError::Parse, diags, 0),
     };
     let mut fuel = crate::fuel::Fuel::new(opts.fuel);
@@ -108,6 +110,34 @@ fn render_arc(
     }
 }
 
+/// Renders a cell chart (specs/chart.md#heatmaps).
+fn render_cell(
+    src: &str,
+    spec: &spec::CellSpec,
+    opts: &RenderOptions,
+    mut diags: Diagnostics,
+) -> RenderResult {
+    let mut fuel = crate::fuel::Fuel::new(opts.fuel);
+    let data = match cell::resolve(src, spec, &mut diags, &mut fuel) {
+        Ok(Some(data)) => data,
+        Ok(None) => return failed(RenderError::Parse, diags, fuel.used()),
+        Err(error) => return failed(error, diags, fuel.used()),
+    };
+    let geom = cell::layout(spec, &data, opts, &mut diags);
+    let id = crate::diagram_id(src, opts, "chart");
+    let out = crate::svg::chart::draw_cell(spec, &data, &geom, opts, &id);
+    if diags.has_errors() {
+        return failed(RenderError::Parse, diags, fuel.used());
+    }
+    RenderResult {
+        svg: Some(out.svg),
+        outline: Some(out.outline),
+        diagnostics: diags.items,
+        error: None,
+        fuel_used: fuel.used(),
+    }
+}
+
 /// Reads and resolves a spec without drawing it (`merlion check --chart`).
 pub fn check(src: &str, strict: bool) -> Vec<Diagnostic> {
     let opts = RenderOptions {
@@ -129,6 +159,9 @@ pub fn check(src: &str, strict: bool) -> Vec<Diagnostic> {
             resolve::resolve(src, &spec, &mut diags, &mut fuel).map(|_| ())
         }
         Some(spec::Chart::Arc(spec)) => arc::resolve(src, &spec, &mut diags, &mut fuel).map(|_| ()),
+        Some(spec::Chart::Cell(spec)) => {
+            cell::resolve(src, &spec, &mut diags, &mut fuel).map(|_| ())
+        }
         None => Ok(()),
     };
     if let Err(error) = resolved {
