@@ -251,7 +251,7 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 
 An arc chart ([Arcs](#arcs)) differs in these points:
 
-- The root carries `data-merlion-total`, the total as printed, in place of `data-merlion-plot`, `data-merlion-axes` and `data-merlion-x-domain`, so the viewer attaches no chart interaction to it ([chart-interaction.md](chart-interaction.md#loading)). The generated `<desc>` names the chart `Donut chart` or `Pie chart`, the `theta` and `series` fields, the slice count and the total.
+- The root carries `data-merlion-total`, the total as printed, in place of `data-merlion-plot`, `data-merlion-axes` and `data-merlion-x-domain`, so the viewer reads it as an arc chart: no crosshair or brush, and a readout per slice ([chart-interaction.md § Arcs](chart-interaction.md#arcs)). The generated `<desc>` names the chart `Donut chart` or `Pie chart`, the `theta` and `series` fields, the slice count and the total.
 - Each slice is a `merlion-chart-item` with `data-merlion-row`, `data-merlion-series`, `data-merlion-theta` (the value as written), `data-merlion-share` and `data-merlion-angles`. The angles are `{start} {end}` in degrees clockwise from 12 o'clock, printed from the hundredths: `0 280.08`. The item holds one `<path class="merlion-chart-slice">`, and its `<title>` is `{series} | {value} | {share}`.
 - A slice label is `merlion-chart-label`, with `merlion-chart-inside` when drawn in its slice, and carries its slice's `data-merlion-series`. A leader is a `<path class="merlion-chart-leader">` carrying the same attribute. The centre text is `merlion-chart-centre`. The stylesheet carries these rules only in an arc chart.
 - The outline is `Chart. {title}. {n} rows. Series: {series, in series order}. Total {total}.`, then a header line `{series field} | {theta field} | share`, with the label field before `share` when it is a third field, then one line per row in row order.
@@ -285,7 +285,7 @@ The fuel and drawn-text checks precede resolved-item allocation; exceeding eithe
 
 ## Out of scope
 
-Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and chart interaction. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
+Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and a crosshair, brush or linked hover on a ring. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
 
 ## Validation
 

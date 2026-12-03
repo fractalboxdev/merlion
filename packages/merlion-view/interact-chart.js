@@ -4,7 +4,7 @@
 // interact-chart-model.js; this layer reads the SVG, toggles classes and appends the guide and
 // the brush rect while they show. Clearing restores the SVG's markup exactly.
 import { MerlionView } from "./merlion-view.js";
-import { scaleOf, valueOf, indexType, nearest, toData, follow } from "./interact-chart-model.js";
+import { scaleOf, valueOf, indexType, nearest, toData, follow, walk } from "./interact-chart-model.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const HL = "var(--merlion-highlight,var(--merlion-accent,#0969da))";
@@ -27,7 +27,16 @@ const set = (el, a) => {
 /** The extension: attaches to one host and chart SVG and returns its cleanup (specs/chart-interaction.md#loading). */
 export const chart = (host, svg) => {
   const d = svg.dataset;
-  const s = svg.classList.contains("merlion-chart") && scaleOf(d.merlionPlot, d.merlionAxes, d.merlionXDomain);
+  if (!svg.classList.contains("merlion-chart")) return;
+  // A donut or pie carries its total in place of a scale; its own module reads its slices
+  // (specs/chart-interaction.md#arcs), so a page of axis charts never fetches it.
+  if (d.merlionTotal != null) {
+    let off;
+    let gone;
+    import("./interact-arc.js").then((m) => gone || (off = m.arc(host, svg)));
+    return () => ((gone = 1), off?.());
+  }
+  const s = scaleOf(d.merlionPlot, d.merlionAxes, d.merlionXDomain);
   if (!s) return;
   const [px, py, pw, ph] = s.p;
   const onY = s.y === "band";
@@ -255,7 +264,7 @@ export const chart = (host, svg) => {
       model();
       const n = keys.length;
       if (!n) return;
-      show(at < 0 ? (step > 0 ? 0 : n - 1) : (at + step + n) % n, "key");
+      show(walk(n, at, step), "key");
     } else if (/^[1-8]$/.test(k) && legend) toggle(legend.dataset.merlionSeries);
     else if (k === "Escape" && (at >= 0 || brush)) {
       show(-1, "key");

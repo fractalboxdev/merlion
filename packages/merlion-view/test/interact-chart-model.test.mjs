@@ -1,7 +1,7 @@
 // specs/chart-interaction.md#testing: the chart module's pure logic, without a DOM.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scaleOf, valueOf, indexType, nearest, toData, follow } from "../interact-chart-model.js";
+import { scaleOf, valueOf, indexType, nearest, toData, follow, walk } from "../interact-chart-model.js";
 
 const time = scaleOf("46.44 59.04 619.32 333.04", "time linear", "2026-11-09T00:00:00Z 2026-11-23T00:00:00Z");
 const linear = (d0, d1, w = 600) => scaleOf(`0 0 ${w} 100`, "linear linear", `${d0} ${d1}`);
@@ -45,6 +45,15 @@ test("the index axis is y on a band y axis, else x", () => {
   assert.equal(indexType(scaleOf("0 0 1 1", "band linear")), "band");
   assert.equal(indexType(time), "time");
   assert.equal(indexType(linear(0, 1)), "linear");
+});
+
+test("the keyboard walk starts at either end and wraps both ways", () => {
+  assert.equal(walk(4, -1, 1), 0);
+  assert.equal(walk(4, -1, -1), 3);
+  assert.equal(walk(4, 1, 1), 2);
+  assert.equal(walk(4, 3, 1), 0);
+  assert.equal(walk(4, 0, -1), 3);
+  assert.equal(walk(1, 0, 1), 0);
 });
 
 test("the nearest key wins, ties go to the earlier key, ends clamp", () => {
