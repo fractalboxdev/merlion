@@ -1,19 +1,6 @@
 ---
-title: Merlion
-description: Merlion renders Mermaid flowcharts, sequence, state and Gantt diagrams, quadrant charts, and data charts and layer maps from JSON specs to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.
-template: splash
-hero:
-  tagline: Mermaid flowcharts, sequence, state and Gantt diagrams, quadrant charts, and data charts and layer maps from JSON specs to static, themeable, accessible SVG. One no_std Rust core with zero dependencies, shipped as a CLI and as WebAssembly, byte-identical on both.
-  actions:
-    - text: Get started
-      link: /getting-started/
-      icon: right-arrow
-    - text: Open the playground
-      link: /playground/
-      variant: minimal
-    - text: How it works
-      link: /how-it-works/architecture/
-      variant: minimal
+title: Overview
+description: What Merlion renders, the guarantees its output keeps, and how it compares with mermaid-dagre and mermaid-elk on the mermaid corpus.
 ---
 
 ```mermaid
@@ -79,5 +66,5 @@ Render time is 0.19 ms at p50 and 0.76 ms at p95 per diagram, single run, native
 | [Guides](/guides/theming/) | Theming, roles and stylesheets, title + detail labels, stable layout, the viewer, diagnostics |
 | [How it works](/how-it-works/architecture/) | Packages, the render pipeline and each layout phase as flowcharts |
 | [Playground](/playground/) | A live editor over the WebAssembly build |
-| [Gallery](/gallery/) | Every test fixture, the showcase and twelve mermaid corpus diagrams |
+| [Gallery](/gallery/) | Every Mermaid test fixture by diagram type, the showcase and twelve mermaid corpus diagrams |
 | [Specs](/reference/specs/) | The design documents and decision records, read-only |

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CURATED, fence, galleryPage, gallerySections } from "../scripts/prepare.mjs";
+import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries } from "../scripts/prepare.mjs";
 import { check } from "../../scripts/check-docs-alignment.mjs";
 import { headingAndLead, specHref, specId, SPECS_BASE } from "../src/lib/specs.mjs";
 
@@ -12,15 +12,20 @@ const fixtures = mmd("../../crates/merlion-render/tests/fixtures/flowcharts/");
 const stateFixtures = mmd("../../crates/merlion-render/tests/fixtures/state/");
 const ganttFixtures = mmd("../../crates/merlion-render/tests/fixtures/gantt/");
 const quadrantFixtures = mmd("../../crates/merlion-render/tests/fixtures/quadrant/");
+const sequenceFixtures = mmd("../../crates/merlion-render/tests/fixtures/sequence/");
+const ringFixtures = mmd("../../crates/merlion-render/tests/fixtures/rings/");
 
 test("the gallery lists the showcase, roles, all diagram fixtures and twelve compat diagrams", () => {
   const sections = gallerySections();
   const by = (slug) => sections.find((s) => s.slug === slug).entries;
   assert.deepEqual(
     sections.map((s) => s.slug),
-    ["showcase", "roles", "fixtures", "state-diagrams", "gantt-diagrams", "quadrant-charts", "mermaid-corpus"],
+    ["showcase", "roles", "fixtures", "sequence-diagrams", "state-diagrams", "gantt-diagrams", "quadrant-charts", "rings", "mermaid-corpus"],
   );
   assert.equal(by("fixtures").length, fixtures.length);
+  assert.equal(by("sequence-diagrams").length, sequenceFixtures.length);
+  for (const e of by("sequence-diagrams")) assert.match(e.source, /^(---[\s\S]*?---\n)?(%%.*\n)*sequenceDiagram\b/m, e.title);
+  assert.equal(by("rings").length, ringFixtures.length);
   assert.equal(by("state-diagrams").length, stateFixtures.length);
   assert.equal(by("gantt-diagrams").length, ganttFixtures.length);
   for (const e of by("gantt-diagrams")) assert.match(e.source, /^(---[\s\S]*?---\n)?gantt\b/, e.title);
@@ -77,8 +82,8 @@ test("specs: relative links become site URLs, or GitHub URLs outside specs/", ()
 test("the alignment check passes on the repository and fails on a drifted README", () => {
   const root = new URL("../../", import.meta.url).pathname;
   const gs = join(root, "docs/src/content/docs/getting-started.md");
-  const index = join(root, "docs/src/content/docs/index.md");
-  assert.deepEqual(check(join(root, "README.md"), gs, index), []);
+  const overview = join(root, "docs/src/content/docs/overview.md");
+  assert.deepEqual(check(join(root, "README.md"), gs, overview), []);
 
   const dir = mkdtempSync(join(tmpdir(), "merlion-align-"));
   const readme = join(dir, "README.md");
@@ -87,9 +92,48 @@ test("the alignment check passes on the repository and fails on a drifted README
     .replace("(specs/roadmap.md)", "(specs/missing.md)")
     .replace("| Fit | Layout takes", "| Fit | The layout takes");
   writeFileSync(readme, drifted);
-  const problems = check(readme, gs, index);
+  const problems = check(readme, gs, overview);
   assert.ok(problems.some((p) => /Quick start block "cargo build -p merlion-cli"/.test(p)), problems.join("\n"));
   assert.ok(problems.some((p) => /missing file specs\/missing\.md/.test(p)), problems.join("\n"));
   assert.ok(problems.some((p) => /Guarantees table differs/.test(p)), problems.join("\n"));
   assert.ok(!existsSync(join(dir, "specs")));
+});
+
+/** Starlight's heading id for plain heading text. */
+const slugOf = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .trim()
+    .replace(/\s+/g, "-");
+
+test("the landing tiles cover every group and link to pages and headings that exist", () => {
+  const { hero, tiles } = landingEntries();
+  assert.equal(hero.length, 3);
+  for (const h of hero) assert.ok(h.source.length > 0 && !tiles.some((t) => t.file === h.file), h.file);
+  assert.ok(tiles.length >= 12, `${tiles.length} tiles`);
+  for (const group of ["diagrams", "charts", "maps"]) {
+    assert.ok(tiles.some((t) => t.group === group), group);
+  }
+  const sections = gallerySections();
+  const docs = new URL("../src/content/docs/", import.meta.url);
+  for (const t of tiles) {
+    assert.ok(KINDS[t.kind], t.title);
+    assert.ok(t.source.length > 0, t.file);
+    assert.match(t.href, /^\/[a-z0-9/-]*\/(#[a-z0-9-]+)?$/, t.href);
+    const [path, anchor] = t.href.split("#");
+    const gallery = /^\/gallery\/([a-z-]+)\/$/.exec(path);
+    if (gallery) {
+      const section = sections.find((s) => s.slug === gallery[1]);
+      assert.ok(section, t.href);
+      if (anchor) assert.ok(section.entries.some((e) => slugOf(e.title) === anchor), t.href);
+      continue;
+    }
+    const file = new URL(`${path.slice(1, -1)}.md`, docs);
+    assert.ok(existsSync(file), t.href);
+    if (anchor) {
+      const headings = readFileSync(file, "utf8").match(/^#{2,4} .+$/gm) ?? [];
+      assert.ok(headings.some((h) => slugOf(h.replace(/^#+ /, "")) === anchor), t.href);
+    }
+  }
 });

@@ -18,6 +18,9 @@
  *   style     node   stylesheets and theme inputs
  */
 
+/* --merlion-surface is color-mix(in oklab, ink 4%, paper), written as a literal: a Gantt
+   section band reads the token with no mix behind it, so an unset token would draw the
+   light default under the dark theme. */
 :root,
 [data-theme="light"] {
   --paper: #ffffff;
@@ -30,6 +33,7 @@
   --merlion-bg: var(--paper);
   --merlion-fg: var(--ink);
   --merlion-accent: var(--accent);
+  --merlion-surface: #f5f5f6;
 }
 
 [data-theme="dark"] {
@@ -43,6 +47,7 @@
   --merlion-bg: var(--paper);
   --merlion-fg: var(--ink);
   --merlion-accent: var(--accent);
+  --merlion-surface: #1e1f23;
 }
 
 .merlion-c-optional {

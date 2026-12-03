@@ -12,12 +12,18 @@
 //        - roles: bench/fixtures/roles/two-tier-roles.mmd, inline and as standalone
 //          light and dark renders with the site stylesheet baked in (public/gallery/)
 //        - fixtures: every crates/merlion-render/tests/fixtures/flowcharts/*.mmd
+//        - sequence: every crates/merlion-render/tests/fixtures/sequence/*.mmd
 //        - state: every crates/merlion-render/tests/fixtures/state/*.mmd
 //        - gantt: every crates/merlion-render/tests/fixtures/gantt/*.mmd
 //        - quadrant: every crates/merlion-render/tests/fixtures/quadrant/*.mmd
+//        - rings: every crates/merlion-render/tests/fixtures/rings/*.mmd
 //        - compat: twelve curated diagrams of bench/corpus/compat/
 //      Each diagram is a ```mermaid block, rendered at build time by the Merlion
 //      integration like any other page.
+//   3. src/generated/landing.json: the landing page's hero collage and gallery tiles,
+//      src/gallery/landing.json with each fixture rendered to SVG through the WASM
+//      build: Mermaid sources and the chart, layer map and architecture specs that no
+//      Markdown fence renders.
 //
 //   node scripts/prepare.mjs
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,12 +36,16 @@ const WASM_DIR = join(REPO, "packages", "merlion-wasm");
 const THEMES_CSS = join(REPO, "packages", "merlion-themes", "merlion-themes.css");
 const SITE_CSS = join(DOCS, "src", "styles", "diagrams.css");
 const FIXTURES = join(REPO, "crates", "merlion-render", "tests", "fixtures", "flowcharts");
+const SEQUENCE = join(REPO, "crates", "merlion-render", "tests", "fixtures", "sequence");
 const STATE = join(REPO, "crates", "merlion-render", "tests", "fixtures", "state");
 const GANTT = join(REPO, "crates", "merlion-render", "tests", "fixtures", "gantt");
 const QUADRANT = join(REPO, "crates", "merlion-render", "tests", "fixtures", "quadrant");
+const RINGS = join(REPO, "crates", "merlion-render", "tests", "fixtures", "rings");
 const COMPAT = join(REPO, "bench", "corpus", "compat");
 const ROLES = join(REPO, "bench", "fixtures", "roles");
 const SHOWCASE = join(DOCS, "src", "gallery", "showcase.json");
+const LANDING = join(DOCS, "src", "gallery", "landing.json");
+const GENERATED = join(DOCS, "src", "generated");
 const GALLERY = join(DOCS, "src", "content", "docs", "gallery");
 const PUBLIC = join(DOCS, "public");
 
@@ -123,6 +133,18 @@ export const gallerySections = () => {
       entries: mmd(FIXTURES).map((f) => ({ title: titleOf(f.stem), source: f.source })),
     },
     {
+      slug: "sequence-diagrams",
+      from: "crates/merlion-render/tests/fixtures/sequence/",
+      title: "Sequence diagrams",
+      description:
+        "Every sequence diagram fixture of the Merlion core's test suite: loops, alternatives, critical sections, notes, boxes, actors and LLM-style repairs.",
+      intro: [
+        "Every file in `crates/merlion-render/tests/fixtures/sequence/`. Participants keep their source order, and every message, note and fragment sits where the source puts it, so a sequence repeats byte for byte without a layout hint.",
+        "The five `llm-` sources carry the mistakes a language model makes, such as a message with no `:`, a fragment left open or a stray `end`, and render through the parser's repairs.",
+      ].join("\n\n"),
+      entries: mmd(SEQUENCE).map((f) => ({ title: titleOf(f.stem), source: f.source })),
+    },
+    {
       slug: "state-diagrams",
       from: "crates/merlion-render/tests/fixtures/state/",
       title: "State diagrams",
@@ -149,6 +171,14 @@ export const gallerySections = () => {
       description: "Points on four labelled quadrants, with roles, point styles and theme colours, from the quadrant chart fixtures.",
       intro: "Every file in `crates/merlion-render/tests/fixtures/quadrant/`, rendered through the same core used by the CLI and WASM. [Quadrant charts](/guides/quadrant-charts/) explains the syntax, styles and configuration.",
       entries: mmd(QUADRANT).map((f) => ({ title: titleOf(f.stem), source: f.source })),
+    },
+    {
+      slug: "rings",
+      from: "crates/merlion-render/tests/fixtures/rings/",
+      title: "Rings",
+      description: "Flowchart cycles drawn as rings: loops in subgraphs, linked loops, a twelve-month cycle and a cycle that opts out.",
+      intro: "Every file in `crates/merlion-render/tests/fixtures/rings/`. A subgraph or a connected group that is exactly one cycle of 3 to 16 nodes draws as a ring, from plain Mermaid; [Rings](/guides/rings/) gives the rules.",
+      entries: mmd(RINGS).map((f) => ({ title: titleOf(f.stem), source: f.source })),
     },
     {
       slug: "mermaid-corpus",
@@ -207,6 +237,42 @@ const galleryIndex = (sections) =>
     "",
   ].join("\n");
 
+/** Landing tile kinds: the label on the tile, the filter group and the WASM entry point. */
+export const KINDS = {
+  flowchart: { label: "Flowchart", group: "diagrams", render: "render" },
+  sequence: { label: "Sequence", group: "diagrams", render: "render" },
+  state: { label: "State", group: "diagrams", render: "render" },
+  gantt: { label: "Gantt", group: "diagrams", render: "render" },
+  quadrant: { label: "Quadrant", group: "diagrams", render: "render" },
+  ring: { label: "Ring", group: "diagrams", render: "render" },
+  chart: { label: "Chart", group: "charts", render: "renderChart" },
+  "layer-map": { label: "Layer map", group: "maps", render: "renderLayerMap" },
+  architecture: { label: "Architecture map", group: "maps", render: "renderArchitecture" },
+};
+
+/** The landing manifest, `{ hero, tiles }`, with each entry's source read and its kind checked. */
+export const landingEntries = () => {
+  const manifest = JSON.parse(readFileSync(LANDING, "utf8"));
+  const read = (list, part) =>
+    list.map((e, i) => {
+      const kind = KINDS[e.kind];
+      if (!kind) throw new Error(`src/gallery/landing.json/${part}/${i}: unknown kind ${JSON.stringify(e.kind)}`);
+      return { ...e, ...kind, kind: e.kind, source: readFileSync(join(REPO, e.file), "utf8") };
+    });
+  return { hero: read(manifest.hero, "hero"), tiles: read(manifest.tiles, "tiles") };
+};
+
+/** Renders the hero collage and every tile; `error` names each failure. */
+export const renderLanding = (wasm) => {
+  const draw = (e, id) => {
+    const res = wasm[e.render](e.source, { width: e.width ?? 560, idPrefix: id, ...(e.view ? { view: e.view } : {}) });
+    const error = res.svg === null ? `${e.file}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : null;
+    return { kind: e.kind, label: e.label, group: e.group, title: e.title, href: e.href ?? null, size: e.size ?? null, svg: res.svg, error };
+  };
+  const { hero, tiles } = landingEntries();
+  return { hero: hero.map((e, i) => draw(e, `hero-${i}`)), tiles: tiles.map((e, i) => draw(e, `landing-${i}`)) };
+};
+
 const loadWasm = async () => {
   const file = join(WASM_DIR, "merlion.wasm");
   if (!existsSync(file)) throw new Error("no packages/merlion-wasm/merlion.wasm; run sh packages/merlion-wasm/scripts/build-wasm.sh");
@@ -237,8 +303,18 @@ const main = async () => {
   writeFileSync(join(GALLERY, "index.md"), galleryIndex(sections));
   sections.forEach((s, i) => writeFileSync(join(GALLERY, `${s.slug}.md`), galleryPage(s, i + 1)));
 
-  // Standalone renders: the theme's literals baked in, Inter embedded.
+  // Landing tiles, read by src/pages/index.astro.
   let failed = 0;
+  const landing = renderLanding(wasm);
+  for (const t of [...landing.hero, ...landing.tiles].filter((t) => t.error)) {
+    failed++;
+    console.error(`prepare: landing: ${t.error}`);
+  }
+  const strip = (list) => list.map(({ error, ...t }) => t);
+  mkdirSync(GENERATED, { recursive: true });
+  writeFileSync(join(GENERATED, "landing.json"), `${JSON.stringify({ hero: strip(landing.hero), tiles: strip(landing.tiles) })}\n`);
+
+  // Standalone renders: the theme's literals baked in, Inter embedded.
   mkdirSync(join(PUBLIC, "gallery"), { recursive: true });
   for (const theme of BAKED_THEMES) {
     const c = wasm.compileStylesheet(bakeStylesheet(), { theme, strict: true });
@@ -259,7 +335,7 @@ const main = async () => {
     }
   }
   const total = sections.reduce((n, s) => n + s.entries.length, 0);
-  console.log(`prepare: public/merlion.wasm, public/merlion-wasm.js; gallery: ${sections.length} pages, ${total} diagrams`);
+  console.log(`prepare: public/merlion.wasm, public/merlion-wasm.js; gallery: ${sections.length} pages, ${total} diagrams; landing: ${landing.hero.length} hero, ${landing.tiles.length} tiles`);
   return failed ? 1 : 0;
 };
 

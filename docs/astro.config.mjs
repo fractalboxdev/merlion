@@ -18,7 +18,7 @@ export default defineConfig({
     starlight({
       title: "Merlion",
       description:
-        "Merlion renders Mermaid flowcharts, sequence, state and Gantt diagrams, and quadrant charts to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.",
+        "Merlion renders Mermaid diagrams, data charts, layer maps and architecture maps to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.",
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/fractalboxdev/merlion" }],
       editLink: { baseUrl: "https://github.com/fractalboxdev/merlion/edit/main/docs/" },
       lastUpdated: false,
@@ -31,7 +31,7 @@ export default defineConfig({
           errorOnLocalLinks: true,
           exclude: ({ link, slug }) =>
             // Pages outside the docs collection.
-            ["/playground/", "/llms.txt", "/llms-full.txt"].includes(link) ||
+            ["/", "/playground/", "/llms.txt", "/llms-full.txt"].includes(link) ||
             // The validator keys pages by file name; the two spec indexes are README.md
             // files served at their directory (src/lib/specs.mjs).
             /^\/reference\/specs\/(adr\/)?(#.*)?$/.test(link) ||
@@ -40,7 +40,7 @@ export default defineConfig({
         }),
       ],
       sidebar: [
-        { label: "Overview", link: "/" },
+        { label: "Overview", slug: "overview" },
         { label: "Getting started", slug: "getting-started" },
         {
           label: "Guides",
