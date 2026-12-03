@@ -202,7 +202,7 @@ export interface ChartMark {
   /**
    * Histogram: bins of width `step`, above zero with at most 19 significant digits, with
    * edges at `anchor + k × step` (`anchor` defaults to 0). Without `step`, the width is a
-   * nice step for ⌈log2 n⌉ + 1 bins over the values.
+   * nice step for ⌈log2 n⌉ + 1 bins over the values, no finer than their last written digit.
    */
   bin?: { step?: ChartValue; anchor?: ChartValue };
 }

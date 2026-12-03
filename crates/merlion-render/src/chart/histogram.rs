@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 
 use super::decimal::Dec;
 use super::resolve::{read_value, sum_text, Ctx, Item, MarkData, Pos, TextBudget, Val, E_VALUE};
+use super::scale::{domain_step, scaled, Step};
 use super::spec::{child, Channel, Lit, Spec};
 
 /// The most bins one histogram draws.
@@ -74,7 +75,8 @@ pub fn target_bins(n: usize) -> u32 {
     }
 }
 
-/// A linear value of `bin`, checked as a value of the `x` axis, with its written precision.
+/// A linear value of `bin`, checked as a value of the `x` axis, with the fractional digits
+/// its value has: trailing zeros as written add none, so `"0e-99999"` has none.
 fn bin_value(cx: &mut Ctx, spec: &Spec, lit: &Lit, path: &str) -> Option<(Dec, u32)> {
     read_value(
         cx,
@@ -84,8 +86,122 @@ fn bin_value(cx: &mut Ctx, spec: &Spec, lit: &Lit, path: &str) -> Option<(Dec, u
         (lit.start, lit.end),
         path,
     )?;
-    let w = Dec::parse(&lit.text)?;
-    Some((w.value, w.places))
+    let value = Dec::parse(&lit.text)?.value;
+    let places = value.places();
+    Some((value, places))
+}
+
+/// `Step` ordered by value: its mantissa is 1, 2 or 5.
+fn key(s: Step) -> (i32, i64) {
+    (s.exponent, s.mantissa)
+}
+
+/// The next nice step below `s`: 1 → 0.5, 2 → 1, 5 → 2.
+fn finer(s: Step) -> Step {
+    match s.mantissa {
+        1 => Step {
+            mantissa: 5,
+            exponent: s.exponent - 1,
+        },
+        2 => Step {
+            mantissa: 1,
+            exponent: s.exponent,
+        },
+        _ => Step {
+            mantissa: 2,
+            exponent: s.exponent,
+        },
+    }
+}
+
+/// The least nice step (1, 2 or 5 × 10^e) at or above `v`, for a normal `v` above zero.
+fn at_least(v: f64) -> Step {
+    let mut e: i32 = 0;
+    while e > -330 && scaled(1, e) > v {
+        e -= 1;
+    }
+    while e < 308 && scaled(1, e + 1) <= v {
+        e += 1;
+    }
+    [1, 2, 5]
+        .into_iter()
+        .map(|m| Step {
+            mantissa: m,
+            exponent: e,
+        })
+        .find(|s| scaled(s.mantissa, s.exponent) >= v)
+        .unwrap_or(Step {
+            mantissa: 1,
+            exponent: e + 1,
+        })
+}
+
+/// The smallest default step for edges around `lo` to `hi`: four units in the last place of
+/// the larger magnitude's binary64 value, so neighbouring edges round to distinct binary64
+/// values, and at least the smallest normal binary64 value.
+fn spacing(lo: &Dec, hi: &Dec) -> f64 {
+    let m = lo.to_f64().abs().max(hi.to_f64().abs());
+    let ulp = if m > 0.0 && m.is_finite() {
+        let up = f64::from_bits(m.to_bits() + 1);
+        if up.is_finite() {
+            up - m
+        } else {
+            m - f64::from_bits(m.to_bits() - 1)
+        }
+    } else {
+        0.0
+    };
+    (4.0 * ulp).max(f64::MIN_POSITIVE)
+}
+
+/// `k` of the first edge at or below `lo` and of the last at or above `hi`, at least one
+/// apart, on the lattice `anchor + k × c × 10^s`.
+fn lattice(lo: &Dec, hi: &Dec, anchor: &Dec, (c, s): (u64, i64)) -> (Dec, Dec) {
+    let q0 = lo.sub(anchor).div_floor(c, s);
+    let q1 = hi.sub(anchor).div_ceil(c, s);
+    if q1.compare(&q0).is_le() {
+        let next = q0.add(&one());
+        (q0, next)
+    } else {
+        (q0, q1)
+    }
+}
+
+/// The edge `anchor + k × c × 10^s`.
+fn edge_at(anchor: &Dec, k: &Dec, (c, s): (u64, i64)) -> Dec {
+    anchor.add(&k.mul_small(c).scaled(s))
+}
+
+/// The default step (specs/chart.md#bins): the largest of the nice step for Sturges' count
+/// of bins over the extent, one unit of the last written digit of the most precise value,
+/// and [`spacing`]. While an end edge lies past the binary64 range, the next finer nice step,
+/// down to [`spacing`] and up to [`MAX_BINS`] bins. `None` when no step fits.
+fn default_step(lo: &Dec, hi: &Dec, anchor: &Dec, n: usize, grain: u32) -> Option<Step> {
+    let floor = at_least(spacing(lo, hi));
+    let unit = Step {
+        mantissa: 1,
+        exponent: -i32::try_from(grain.min(400)).unwrap_or(400),
+    };
+    let (lo_f, hi_f) = (lo.to_f64(), hi.to_f64());
+    let mut step = [unit, floor]
+        .into_iter()
+        .chain((lo_f < hi_f).then(|| domain_step(lo_f, hi_f, f64::from(target_bins(n)))))
+        .max_by_key(|s| key(*s))?;
+    loop {
+        let cs = (step.mantissa as u64, i64::from(step.exponent));
+        let (q0, q1) = lattice(lo, hi, anchor, cs);
+        if q1.sub(&q0).to_u64().is_none_or(|b| b > MAX_BINS) {
+            return None;
+        }
+        let ends = [edge_at(anchor, &q0, cs), edge_at(anchor, &q1, cs)];
+        if ends.iter().all(|e| e.to_f64().is_finite()) {
+            return Some(step);
+        }
+        step = finer(step);
+        if key(step) < key(floor) {
+            return None;
+        }
+    }
 }
 
 /// Bins a histogram's values once every mark is resolved. `others` are the values rules
@@ -203,7 +319,6 @@ pub(super) fn run(
     ) else {
         return;
     };
-    let authored_step = !step.0.is_zero();
 
     // The bins cover the authored domain, else every value drawn on the axis.
     let extent = match authored {
@@ -227,47 +342,51 @@ pub(super) fn run(
         return;
     };
 
-    // The default step: one unit of the last written digit when every value is equal,
-    // else the nice step for Sturges' count of bins over the extent.
-    let (step, step_places) = if authored_step {
-        step
-    } else if lo.compare(&hi).is_eq() {
-        let places = values.iter().map(|v| v.2).max().unwrap_or(0);
-        (one().scaled(-i64::from(places)), places)
-    } else {
-        let target = f64::from(target_bins(values.len()));
-        let s = super::scale::domain_step(lo.to_f64(), hi.to_f64(), target);
-        let text = alloc::format!("{}e{}", s.mantissa, s.exponent);
-        let value = Dec::parse(&text).map_or_else(one, |w| w.value);
-        (value, u32::try_from(-s.exponent).unwrap_or(0))
+    let (anchor, anchor_places) = anchor;
+    let step_lit = bin.and_then(|b| b.step.as_ref());
+    let (step, step_places) = match step_lit {
+        Some(_) => step,
+        None => {
+            let grain = values.iter().map(|v| v.2).max().unwrap_or(0);
+            let Some(s) = default_step(&lo, &hi, &anchor, values.len(), grain) else {
+                cx.error(
+                    E_VALUE,
+                    mark_span.0,
+                    mark_span.1,
+                    alloc::format!(
+                        "`/marks/{}`: no bin width keeps the edges around {} to {} inside the binary64 range in at most {} bins; set `bin.step` and `bin.anchor`",
+                        mi,
+                        sum_text(&lo, lo.places()),
+                        sum_text(&hi, hi.places()),
+                        MAX_BINS
+                    ),
+                );
+                return;
+            };
+            let value = Dec::parse(&alloc::format!("{}e{}", s.mantissa, s.exponent))
+                .map_or_else(one, |w| w.value);
+            let places = value.places();
+            (value, places)
+        }
     };
     let Some((c, s)) = step.small_parts() else {
         return;
     };
-    let (anchor, anchor_places) = anchor;
     let places = step_places.max(anchor_places);
 
     // The first edge at or below the extent's low end, the last at or above its high end.
-    let q0 = lo.sub(&anchor).div_floor(c, s);
-    let mut q1 = hi.sub(&anchor).div_ceil(c, s);
-    if q1.compare(&q0).is_le() {
-        q1 = q0.add(&one());
-    }
+    let (q0, q1) = lattice(&lo, &hi, &anchor, (c, s));
     let span = q1.sub(&q0);
-    let bins = match span.to_u64() {
-        Some(b) if b <= MAX_BINS => b as usize,
-        _ => {
-            let (path, (s0, e0)) = match bin.and_then(|b| b.step.as_ref()) {
-                Some(lit) => (step_path.clone(), (lit.start, lit.end)),
-                None => (alloc::format!("/marks/{}", mi), mark_span),
-            };
+    let bins = match (span.to_u64(), step_lit) {
+        (Some(b), _) if b <= MAX_BINS => b as usize,
+        (_, Some(lit)) => {
             cx.error(
                 E_VALUE,
-                s0,
-                e0,
+                lit.start,
+                lit.end,
                 alloc::format!(
                     "`{}`: {} bins of {} cover {} to {}, more than {}; widen the step",
-                    path,
+                    step_path,
                     sum_text(&span, 0),
                     step.to_plain(step_places),
                     sum_text(&lo, lo.places()),
@@ -277,13 +396,15 @@ pub(super) fn run(
             );
             return;
         }
+        // A default step keeps to the limit.
+        (_, None) => return,
     };
 
     // Each edge one step past the last; each charged before its text is built.
     let mut edges: Vec<Dec> = Vec::with_capacity(bins + 1);
     let mut texts: Vec<Rc<str>> = Vec::with_capacity(bins + 1);
     let mut at: Vec<f64> = Vec::with_capacity(bins + 1);
-    let mut edge = anchor.add(&q0.mul_small(c).scaled(s));
+    let mut edge = edge_at(&anchor, &q0, (c, s));
     for k in 0..=bins {
         if k > 0 {
             edge = edge.add(&step);
@@ -304,15 +425,22 @@ pub(super) fn run(
                 mark_span.0,
                 mark_span.1,
                 alloc::format!(
-                    "`/marks/{}`: the bin edge {} lies past the binary64 range",
+                    "`/marks/{}`: the {} bin edge, {} {}, lies past the binary64 range; choose a step and an anchor whose edges stay inside it",
                     mi,
-                    sum_text(&edge, places)
+                    if k == 0 { "first" } else { "last" },
+                    if k == 0 { "at or below" } else { "at or above" },
+                    if k == 0 {
+                        sum_text(&lo, lo.places())
+                    } else {
+                        sum_text(&hi, hi.places())
+                    }
                 ),
             );
             return;
         }
+        // A default step is at least `spacing`, so only an authored one reaches this.
         if at.last().is_some_and(|&prev| f <= prev) {
-            let (path, (s0, e0)) = match bin.and_then(|b| b.step.as_ref()) {
+            let (path, (s0, e0)) = match step_lit {
                 Some(lit) => (step_path.clone(), (lit.start, lit.end)),
                 None => (alloc::format!("/marks/{}", mi), mark_span),
             };

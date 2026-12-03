@@ -302,7 +302,7 @@ Latency of 30 checkout requests, counted in 25 ms bins, with the response-time t
 }
 ```
 
-- `x` names the field; each row is one value. `bin.step` sets the width of every bin, and edges lie at multiples of it from `bin.anchor`, `0` unless you set it: `"anchor": 5` with a step of `10` gives edges at 5, 15, 25. Leave `bin` out and the step is a round number (1, 2 or 5 × 10^k) for about ⌈log₂ n⌉ + 1 bins over `n` values.
+- `x` names the field; each row is one value. `bin.step` sets the width of every bin, and edges lie at multiples of it from `bin.anchor`, `0` unless you set it: `"anchor": 5` with a step of `10` gives edges at 5, 15, 25. Leave `bin` out and the step is a round number (1, 2 or 5 × 10^k) for about ⌈log₂ n⌉ + 1 bins over `n` values, never finer than the values are written: whole numbers take whole bins.
 - Each bin holds the values from its lower edge up to, not including, its upper edge: `[75, 100)`. The last bin also holds its upper edge: `[325, 350]`. Values compare as exact decimals, so a request of exactly `100` ms counts in `[100, 125)`, and `"0.3"` sits on the edge `0.3` even though `0.1 + 0.2` is not `0.3` in floating point.
 - The bins cover every value, every rule and span on `x`, and the authored `x` domain when there is one; a value outside an authored domain fails with `E022` at its cell. A missing or `null` value is not counted, and `merlion check` says how many rows it skipped.
 - Bars stand 1 px apart, so two neighbouring bins of similar height still read as two counts. Tick labels sit on bin edges, on every edge when they fit and every 2nd, 5th or 10th edge when they do not; the count axis ticks at whole numbers.

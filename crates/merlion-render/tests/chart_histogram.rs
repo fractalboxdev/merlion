@@ -272,6 +272,22 @@ fn the_anchor_shifts_every_edge() {
         )),
         pairs(&[("[0.25, 1.25)", 1), ("[1.25, 2.25]", 1)])
     );
+    // Edges print with the digits the step's and anchor's values have, not the zeros
+    // written after them: a zero anchor written as `0e-99999` adds none.
+    for bin in [
+        r#"{"step":10,"anchor":0e-99999}"#,
+        r#"{"step":"10.000000","anchor":"-0.000"}"#,
+    ] {
+        assert_eq!(
+            counted(&chart(LINEAR, &["3", "14"], Some(bin))),
+            pairs(&[("[0, 10)", 1), ("[10, 20]", 1)]),
+            "{bin}"
+        );
+        assert_eq!(
+            render_chart(&chart(LINEAR, &["3", "14"], Some(bin)), &opts(240.0)).error,
+            None
+        );
+    }
     // The edges of a lattice with a long anchor stay exact.
     let anchor = format!("\"0.{}1\"", "0".repeat(40));
     let bin = format!(r#"{{"step":"0.5","anchor":{anchor}}}"#);
@@ -318,6 +334,65 @@ fn the_default_step_is_a_nice_step_for_sturges_count() {
             ("[0.001, 0.002)", 0),
             ("[0.002, 0.003]", 1)
         ])
+    );
+}
+
+/// Without `step`, edges stay distinct binary64 values and inside the finite range: the
+/// step is at least four units in the last place of the extent, and a step whose end edge
+/// passes the range gives way to the next finer nice step.
+#[test]
+fn the_default_step_keeps_every_edge_apart_and_inside_binary64() {
+    // Two values that round to one binary64 value, 1e17.
+    assert_eq!(
+        counted(&chart(
+            LINEAR,
+            &["\"100000000000000001\"", "\"100000000000000003\""],
+            None
+        )),
+        pairs(&[("[100000000000000000, 100000000000000100]", 2)])
+    );
+    // Equal values whose last written digit is finer than the binary64 spacing.
+    assert_eq!(
+        counted(&chart(LINEAR, &["100000000000000000"; 3], None)),
+        pairs(&[("[100000000000000000, 100000000000000100]", 3)])
+    );
+    // Sturges' step, 2e307, puts the last edge at 1.8e308; 1e306 keeps it at 1.79e308.
+    let (r, _) = stages(&chart(LINEAR, &["1.5e308", "1.79e308"], None), 560.0);
+    let b = bins(&r);
+    assert_eq!(&*b.step, format!("1{}", "0".repeat(306)));
+    assert_eq!(b.counts.len(), 29);
+    assert_eq!(&*b.edges[0], format!("15{}", "0".repeat(307)));
+    assert_eq!(&*b.edges[29], format!("179{}", "0".repeat(306)));
+    assert!(b.at.iter().all(|v| v.is_finite()));
+    // A step only an author sets fails with a path to the mark instead.
+    let src = include_str!("fixtures/chart/invalid/histogram-default-range.json");
+    let errors: Vec<_> = check_chart(src, false)
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(
+        errors,
+        ["`/marks/0`: no bin width keeps the edges around -1.7e308 to 1.79e308 inside the binary64 range in at most 200 bins; set `bin.step` and `bin.anchor`"]
+    );
+}
+
+/// Without `step`, no bin is narrower than one unit of the last written digit of the most
+/// precise value, so whole numbers take whole bins.
+#[test]
+fn whole_numbers_take_whole_bins() {
+    assert_eq!(
+        counted(&chart(LINEAR, &["1", "2", "3"], None)),
+        pairs(&[("[1, 2)", 1), ("[2, 3]", 2)])
+    );
+    let values: Vec<String> = (0..40).map(|i| (i % 4).to_string()).collect();
+    assert_eq!(
+        counted(&chart(LINEAR, &strings(&values), None)),
+        pairs(&[("[0, 1)", 10), ("[1, 2)", 10), ("[2, 3]", 20)])
+    );
+    // One value written to tenths keeps tenths available.
+    assert_eq!(
+        counted(&chart(LINEAR, &["1", "\"1.5\"", "2"], None)),
+        pairs(&[("[1.0, 1.5)", 1), ("[1.5, 2.0]", 2)])
     );
 }
 
@@ -594,6 +669,45 @@ fn tick_labels_sit_on_edges_and_never_overlap() {
     }
 }
 
+/// An edge label wider than 200 px wraps, as a linear axis's tick labels do, and the row
+/// below the plot grows to hold it, so no label leaves the chart or meets the axis title.
+#[test]
+fn long_edge_labels_wrap_inside_the_chart() {
+    let src = chart(
+        r#"{"type":"linear","label":"Reading"}"#,
+        &["\"10000000000\"", "\"10000000003\""],
+        Some(r#"{"step":1,"anchor":1e-30}"#),
+    );
+    for width in WIDTHS {
+        let (r, g) = stages(&src, width);
+        assert_eq!(
+            &*bins(&r).edges[0],
+            format!("9999999999.{}1", "0".repeat(29))
+        );
+        assert!(!g.x_ticks.is_empty(), "{width}");
+        let title = g.x_title.as_ref().unwrap();
+        for t in &g.x_ticks {
+            let l = &t.text.label;
+            assert!(l.width <= 200.0 + 1e-9, "{width}: {}", l.width);
+            assert!(t.text.x - l.width / 2.0 >= -1e-9, "{width}");
+            assert!(t.text.x + l.width / 2.0 <= g.width + 1e-9, "{width}");
+            assert!(
+                t.text.y + l.height / 2.0 <= title.y - title.label.height / 2.0 + 1e-9,
+                "{width}: the label meets the axis title"
+            );
+        }
+        for w in g.x_ticks.windows(2) {
+            let right = w[0].text.x + w[0].text.label.width / 2.0;
+            assert!(
+                w[1].text.x - w[1].text.label.width / 2.0 - right >= 8.0 - 1e-9,
+                "{width}"
+            );
+        }
+    }
+    let (_, g) = stages(&src, 240.0);
+    assert!(g.x_ticks[0].text.label.lines.len() > 1, "wrapped");
+}
+
 /// A count axis ticks at whole numbers, from zero.
 #[test]
 fn count_ticks_are_whole_numbers() {
@@ -789,6 +903,16 @@ fn histogram_errors_name_their_json_path() {
             include_str!("fixtures/chart/invalid/histogram-value.json"),
             "E022",
             "`/data/3/acv_k`: expected a finite binary64 number or decimal string without underflow such as \"-3.15\", found \"n/a\"",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/histogram-edge-range.json"),
+            "E022",
+            "`/marks/0`: the last bin edge, at or above 1.79e308, lies past the binary64 range; choose a step and an anchor whose edges stay inside it",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/histogram-default-range.json"),
+            "E022",
+            "`/marks/0`: no bin width keeps the edges around -1.7e308 to 1.79e308 inside the binary64 range in at most 200 bins; set `bin.step` and `bin.anchor`",
         ),
         (
             include_str!("fixtures/chart/invalid/histogram-edges-collapse.json"),

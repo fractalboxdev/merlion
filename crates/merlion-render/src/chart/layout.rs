@@ -32,6 +32,8 @@ const DOT_R: f64 = 4.5;
 const BIN_INSET: f64 = 0.5;
 /// Space between neighbouring tick labels at a histogram's bin edges.
 const EDGE_CLEAR: f64 = 8.0;
+/// Width a tick label wraps at, as on every linear axis.
+const EDGE_WRAP: f64 = 200.0;
 /// Share of a band step a bar fills; the rest separates neighbouring categories.
 const BAR_SHARE: f64 = 0.72;
 /// Widest bar on a vertical chart, so two categories never draw as slabs.
@@ -878,7 +880,17 @@ pub fn layout(
         });
         // y ticks depend on the plot height, which depends on the x labels below it, whose
         // wrap width depends on the left margin set by the y ticks: two passes settle it.
-        let mut bottom = TICK_GAP + line_h + x_title_h + PAD + bottom_gutter;
+        // A histogram's edge labels wrap at EDGE_WRAP; the tallest sets the row below the plot.
+        let tick_h = bins.map_or(line_h, |b| {
+            b.edges.iter().fold(line_h, |h, e| {
+                max(
+                    h,
+                    ms.text(&scale::plain_label(e, &spec.x.format), EDGE_WRAP)
+                        .height,
+                )
+            })
+        });
+        let mut bottom = TICK_GAP + tick_h + x_title_h + PAD + bottom_gutter;
         let mut y_labels: Vec<(f64, LabelLayout, String)> = Vec::new();
         let mut c_y = None;
         let mut plot_x = PAD;
@@ -1889,9 +1901,9 @@ fn edge_ticks(
         .iter()
         .zip(&bins.at)
         .map(|(e, &v)| {
-            // One line, however long: a wider label takes a wider stride.
+            // Wrapped as a linear axis's tick labels are, so no label is wider than 200 px.
             let s = scale::plain_label(e, &axis.format);
-            let label = ms.text(&s, 1e9);
+            let label = ms.text(&s, EDGE_WRAP);
             (scale::map(v, d0, d1, plot.x, plot.x + plot.w), s, label)
         })
         .collect();
