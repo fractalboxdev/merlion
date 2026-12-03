@@ -225,7 +225,7 @@ fn shade(dist: &Dec, span: &Dec) -> u32 {
     if span.is_zero() {
         return SHADE_FULL;
     }
-    SHADE_FLOOR + dist.ratio(span, u64::from(SHADE_FULL - SHADE_FLOOR)) as u32
+    SHADE_FLOOR + dist.ratio(span, SHADE_FULL - SHADE_FLOOR)
 }
 
 /// Resolves a cell chart's rows to cells. `Ok(None)` means errors went to `diags`.
@@ -556,7 +556,7 @@ pub fn resolve(
                 FillType::Sequential if span.is_zero() => Shading::Flat(Side::Above, SHADE_FULL),
                 FillType::Sequential => Shading::Rising,
                 FillType::Diverging if span.is_zero() => Shading::Flat(Side::At, SHADE_FLOOR),
-                FillType::Diverging => Shading::Split(mid.sub(&lo).ratio(&span, 1_000) as u32),
+                FillType::Diverging => Shading::Split(mid.sub(&lo).ratio(&span, 1_000)),
             },
         }
     });

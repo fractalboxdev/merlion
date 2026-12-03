@@ -414,7 +414,7 @@ pub fn resolve(
     }
     let spans: Vec<u32> = raws
         .iter()
-        .map(|r| (r.dec.ratio(&total, u64::from(TURN)) as u32).max(1))
+        .map(|r| r.dec.ratio(&total, TURN).max(1))
         .collect();
     let rest: u32 = spans
         .iter()
@@ -426,12 +426,7 @@ pub fn resolve(
     let mut at = 0u32;
     for (i, r) in raws.into_iter().enumerate() {
         let span = if i == largest { TURN - rest } else { spans[i] };
-        let tenths = r.dec.ratio(&total, 1_000);
-        let share = if tenths == 0 {
-            String::from("<0.1%")
-        } else {
-            alloc::format!("{}.{}%", tenths / 10, tenths % 10)
-        };
+        let share = r.dec.share(&total);
         slices.push(Slice {
             row: r.row,
             series: r.series,

@@ -43,10 +43,31 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
     if !r.fields.is_empty() {
         out.push('\n');
         out.push_str(&r.fields.join(" | "));
+        // Each normalised mark adds a `share` column: a row's share of its stack, or `-`
+        // for a row the mark does not draw.
+        let shares: Vec<Vec<Option<&str>>> = r
+            .marks
+            .iter()
+            .filter(|m| m.normalize)
+            .map(|m| {
+                let mut col = alloc::vec![None; spec.data.len()];
+                for it in &m.items {
+                    if let (Some(row), Some(s)) = (it.row, &it.share) {
+                        if let Some(cell) = col.get_mut(row) {
+                            *cell = Some(s.as_ref());
+                        }
+                    }
+                }
+                col
+            })
+            .collect();
+        for _ in &shares {
+            out.push_str(" | share");
+        }
         // A field a candlestick reads prints after its role, so a candle's row reads
         // `{x} | open {o} | high {h} | low {l} | close {c}`.
         let roles: Vec<Option<&str>> = r.fields.iter().map(|f| candle_role(spec, f)).collect();
-        for row in &spec.data {
+        for (ri, row) in spec.data.iter().enumerate() {
             out.push('\n');
             for (i, f) in r.fields.iter().enumerate() {
                 if i > 0 {
@@ -61,6 +82,10 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
                     Some(crate::chart::spec::Cell::Num(n)) => out.push_str(n),
                     _ => out.push('-'),
                 }
+            }
+            for col in &shares {
+                out.push_str(" | ");
+                out.push_str(col.get(ri).copied().flatten().unwrap_or("-"));
             }
         }
     }
@@ -131,10 +156,12 @@ fn candle_role(spec: &Spec, field: &str) -> Option<&'static str> {
 fn summary(spec: &Spec, r: &Resolved) -> String {
     let mut kinds: Vec<&str> = Vec::new();
     for m in &spec.marks {
-        let k = match (m.kind, m.stack) {
-            (MarkType::Bar, true) => "stacked bar",
-            (MarkType::Area, true) => "stacked area",
-            (kind, _) => kind.as_str(),
+        let k = match (m.kind, m.stack, m.normalize) {
+            (MarkType::Bar, true, true) => "100% stacked bar",
+            (MarkType::Area, true, true) => "100% stacked area",
+            (MarkType::Bar, true, false) => "stacked bar",
+            (MarkType::Area, true, false) => "stacked area",
+            (kind, ..) => kind.as_str(),
         };
         if !matches!(m.kind, MarkType::Rule | MarkType::Span) && !kinds.contains(&k) {
             kinds.push(k);
@@ -270,7 +297,12 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool, waterfall: bool) ->
         ),
         rule(
             ".merlion-chart-note",
-            alloc::format!("fill:{};", t.var(Role::Muted, false))
+            alloc::format!(
+                "fill:{};paint-order:stroke;stroke:{};stroke-width:{}px;stroke-linejoin:round;",
+                t.var(Role::Muted, false),
+                t.var(Role::Bg, false),
+                crate::chart::arc::HALO
+            ),
         ),
         rule(
             ".merlion-chart-title",
@@ -373,6 +405,17 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool, waterfall: bool) ->
 
 fn text(out: &mut String, g: &TextGeom, class: &str, fill: &str) {
     label::push_label(out, &g.label, g.x, g.y, class, fill, fill);
+}
+
+/// The background-coloured stroke drawn under a text's fill, which keeps a note or an
+/// inside label readable over any mark (specs/chart.md#svg).
+fn halo(out: &mut String, bg: &str) {
+    attr(out, "stroke", bg);
+    let _ = write!(
+        out,
+        " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
+        crate::chart::arc::HALO
+    );
 }
 
 fn line(out: &mut String, class: &str, x1: f64, y1: f64, x2: f64, y2: f64, stroke: &str) {
@@ -942,7 +985,10 @@ pub fn draw_chart(
     out.push_str("<g class=\"merlion-chart-labels\">");
     for m in &geom.marks {
         for n in &m.notes {
-            text(&mut out, n, &small("merlion-chart-note"), &muted);
+            let mut attrs = String::new();
+            halo(&mut attrs, &bg);
+            let class = small("merlion-chart-note");
+            label::push_label_with(&mut out, &n.label, n.x, n.y, &class, &muted, &muted, &attrs);
         }
         for it in &m.items {
             let Some(l) = &it.label else { continue };
@@ -1223,12 +1269,7 @@ pub fn draw_arc(
         let mut attrs = String::new();
         attr(&mut attrs, "data-merlion-series", name(s.series));
         let class = if g.inside {
-            attr(&mut attrs, "stroke", &bg);
-            let _ = write!(
-                attrs,
-                " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
-                crate::chart::arc::HALO
-            );
+            halo(&mut attrs, &bg);
             "merlion-chart-label merlion-chart-inside merlion-chart-small"
         } else {
             "merlion-chart-label merlion-chart-small"

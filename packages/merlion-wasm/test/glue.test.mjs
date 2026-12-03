@@ -260,6 +260,24 @@ test("checkChart reports spec errors with their JSON path", () => {
   assert.throws(() => renderChart(42), TypeError);
 });
 
+test("a normalised stack renders shares through WASM and checks its values with their JSON path", () => {
+  initSync(bytes);
+  const spec = (v) => ({
+    chart: 1,
+    title: "t",
+    x: { type: "band" },
+    y: { type: "linear" },
+    data: [{ k: "a", s: "p", v: "1.005" }, { k: "a", s: "q", v }],
+    marks: [{ type: "bar", x: "k", y: "v", series: "s", stack: "normalize" }],
+  });
+  const result = renderChart(spec("8.995"), { strict: true });
+  assert.equal(result.error, null, JSON.stringify(result.diagnostics));
+  assert.ok(result.svg.includes('data-merlion-share="10.1%"'), "the exact half rounds up");
+  assert.ok(result.outline.includes("k | v | s | share\na | 1.005 | p | 10.1%"), result.outline);
+  const e = checkChart(spec("-1")).find((d) => d.code === "E022");
+  assert.ok(e?.message.startsWith("`/data/1/v`: a normalised stack needs values at or above zero"), JSON.stringify(e));
+});
+
 test("quadrant chart render and check use the real WebAssembly core", () => {
   initSync(bytes);
   const result = render(QUADRANT, { width: 640, strict: true, font: "embed", idPrefix: "matrix" });

@@ -125,6 +125,41 @@ Hours per team, split by activity, with each team's total beyond its bar:
 - Segments sit 2 px apart, and only the outer end of each stack is rounded.
 - A stacked bar takes no `label`: hover a segment for its value, or read the outline.
 
+### Normalised stacks
+
+`"stack": "normalize"` draws each stack from 0 to 100% of its own total, so each segment shows its share of the stack: a revenue mix, market share over time, survey answers by group. You still write the values themselves, such as revenue in $m, and Merlion computes every share:
+
+```json
+{
+  "chart": 1,
+  "title": "Cloud grew from two fifths to more than half of revenue in a year",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Share of revenue; total, $m, above each bar" },
+  "data": [
+    { "quarter": "Q1 2025", "segment": "Cloud", "revenue": "412.6" },
+    { "quarter": "Q1 2025", "segment": "Licences", "revenue": "388.2" },
+    { "quarter": "Q1 2025", "segment": "Services", "revenue": "241.0" },
+    { "quarter": "Q3 2025", "segment": "Cloud", "revenue": "502.8" },
+    { "quarter": "Q3 2025", "segment": "Licences", "revenue": "352.0" },
+    { "quarter": "Q3 2025", "segment": "Services", "revenue": "250.3" },
+    { "quarter": "Q1 2026", "segment": "Cloud", "revenue": "618.0" },
+    { "quarter": "Q1 2026", "segment": "Licences", "revenue": "318.4" },
+    { "quarter": "Q1 2026", "segment": "Services", "revenue": "259.6" }
+  ],
+  "series": { "domain": ["Cloud", "Licences", "Services"] },
+  "marks": [
+    { "type": "bar", "x": "quarter", "y": "revenue", "series": "segment", "stack": "normalize", "total": true }
+  ]
+}
+```
+
+- Each segment's tooltip, outline line and `data-merlion-*` attributes keep the value you wrote, `412.6`, and add its share, `39.6%`, computed from the exact sum: one decimal, rounded half up, `<0.1%` for a sliver. The outline gains a `share` column.
+- Every stack starts at exactly 0% and ends at exactly 100%, whatever its values. The `y` ticks end in `%`; set `"format": { "suffix": "" }` to drop it.
+- `total` writes each stack's absolute total above it, `1041.8` here: the base of its shares, such as revenue or a respondent count.
+- Other marks on the axis read in percent: `{ "type": "rule", "y": { "value": 50 } }` marks half.
+- A negative value, or a stack whose values sum to zero, has no shares and fails with `E022` at that value's JSON path. An authored `domain` on the axis must be `[0, 100]`.
+- On a horizontal chart, a normalised bar fills the width: survey answers by group, with each group's `n` beyond its bar.
+
 ## Candlesticks
 
 Daily open, high, low and close, one candle per row:
@@ -295,6 +330,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - A ninth series (`E023`): fold the smallest into "Other" or split the chart.
 - A stack that reaches past an authored `domain` (`E022`): the message names the stack and the sum it reaches.
 - `stack` without `series`, or on an area with `y2` (`E021`).
+- A negative value or a stack that sums to zero under `"stack": "normalize"`, or a `domain` other than `[0, 100]` on its axis (`E022`).
 - A candle whose high is below its open or close, or whose low is above them (`E022`).
 - Zero or a negative value on a log axis (`E022`), or a bar on one (`E021`).
 - A slice of zero, a negative value, or no value (`E022`): leave the row out, or fold it into another slice.
@@ -319,7 +355,7 @@ Every item carries a `<title>` tooltip, but a tooltip shows one point at a time.
 </merlion-view>
 ```
 
-- **Crosshair.** Point at the plot and a guide snaps to the nearest month. The readout lists every series at that month, with each value exactly as the spec wrote it: `118.0`, not `118`. On a chart with a band `y` axis, such as the dumbbell above, the guide is horizontal and snaps to a team. With the chart focused, arrow keys move it point by point, and a screen reader announces each readout.
+- **Crosshair.** Point at the plot and a guide snaps to the nearest month. The readout lists every series at that month, with each value exactly as the spec wrote it: `118.0`, not `118`. On a normalised stack each row adds the segment's share: `412.6 (39.6%)`. On a chart with a band `y` axis, such as the dumbbell above, the guide is horizontal and snaps to a team. With the chart focused, arrow keys move it point by point, and a screen reader announces each readout.
 - **Linked charts.** The two charts share `link="costs"`, so pointing at March on the costs chart moves the headcount chart's crosshair to March too.
 - **Legend.** Click a legend entry, or press `1` to `8`, to hide that series with its labels. Axes and stacks keep their place, so a hidden stack segment leaves a gap. **Show all** brings every series back.
 - **Brush.** Drag across a `time`, `linear` or `log` x axis and the host receives a `merlion-brush` event with the range in data units. The viewer does not redraw the chart. Your page re-renders it with that range as the domain:

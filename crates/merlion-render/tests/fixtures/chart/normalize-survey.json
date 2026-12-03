@@ -1,0 +1,42 @@
+{
+  "chart": 1,
+  "title": "Two in three banks plan to raise AI spending next year, against one in three public bodies",
+  "x": {"type": "linear", "label": "Share of respondents; n beyond each bar"},
+  "y": {"type": "band"},
+  "data": [
+    {"industry": "Banking", "plan": "Raise a lot", "respondents": 98},
+    {"industry": "Banking", "plan": "Raise a little", "respondents": 112},
+    {"industry": "Banking", "plan": "Keep flat", "respondents": 71},
+    {"industry": "Banking", "plan": "Cut", "respondents": 18},
+    {"industry": "Banking", "plan": "Not decided", "respondents": 13},
+    {"industry": "Insurance", "plan": "Raise a lot", "respondents": 51},
+    {"industry": "Insurance", "plan": "Raise a little", "respondents": 77},
+    {"industry": "Insurance", "plan": "Keep flat", "respondents": 52},
+    {"industry": "Insurance", "plan": "Cut", "respondents": 11},
+    {"industry": "Insurance", "plan": "Not decided", "respondents": 13},
+    {"industry": "Retail", "plan": "Raise a lot", "respondents": 63},
+    {"industry": "Retail", "plan": "Raise a little", "respondents": 92},
+    {"industry": "Retail", "plan": "Keep flat", "respondents": 76},
+    {"industry": "Retail", "plan": "Cut", "respondents": 21},
+    {"industry": "Retail", "plan": "Not decided", "respondents": 16},
+    {"industry": "Healthcare", "plan": "Raise a lot", "respondents": 37},
+    {"industry": "Healthcare", "plan": "Raise a little", "respondents": 61},
+    {"industry": "Healthcare", "plan": "Keep flat", "respondents": 59},
+    {"industry": "Healthcare", "plan": "Cut", "respondents": 12},
+    {"industry": "Healthcare", "plan": "Not decided", "respondents": 18},
+    {"industry": "Manufacturing", "plan": "Raise a lot", "respondents": 44},
+    {"industry": "Manufacturing", "plan": "Raise a little", "respondents": 81},
+    {"industry": "Manufacturing", "plan": "Keep flat", "respondents": 79},
+    {"industry": "Manufacturing", "plan": "Cut", "respondents": 19},
+    {"industry": "Manufacturing", "plan": "Not decided", "respondents": 18},
+    {"industry": "Public sector", "plan": "Raise a lot", "respondents": 17},
+    {"industry": "Public sector", "plan": "Raise a little", "respondents": 39},
+    {"industry": "Public sector", "plan": "Keep flat", "respondents": 63},
+    {"industry": "Public sector", "plan": "Cut", "respondents": 22},
+    {"industry": "Public sector", "plan": "Not decided", "respondents": 15}
+  ],
+  "series": {"domain": ["Raise a lot", "Raise a little", "Keep flat", "Cut", "Not decided"]},
+  "marks": [
+    {"type": "bar", "y": "industry", "x": "respondents", "series": "plan", "stack": "normalize", "total": true}
+  ]
+}

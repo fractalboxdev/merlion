@@ -174,7 +174,11 @@ impl Dec {
 
     /// `n × self / total` rounded half up, from the exact ratio, for `0 ≤ self ≤ total`
     /// and `total > 0` (specs/chart.md#slices). Any other pair gives 0 or `n`.
-    pub fn ratio(&self, total: &Dec, n: u64) -> u64 {
+    ///
+    /// The work is a fixed number of passes over the digits, whatever `n`: an estimate from
+    /// the leading digits, and only when it cannot decide the rounding, one exact
+    /// remainder that corrects it.
+    pub fn ratio(&self, total: &Dec, n: u32) -> u32 {
         use core::cmp::Ordering;
         if self.is_negative() || self.is_zero() || total.is_negative() || total.is_zero() {
             return 0;
@@ -182,22 +186,97 @@ impl Dec {
         if self.compare(total) != Ordering::Less {
             return n;
         }
-        let scaled = self.mul_small(n);
-        // The largest q with q × total ≤ n × self, which lies in [0, n).
-        let (mut lo, mut hi) = (0u64, n);
-        while hi - lo > 1 {
-            let mid = lo + (hi - lo) / 2;
-            if total.mul_small(mid).compare(&scaled) == Ordering::Greater {
-                hi = mid;
-            } else {
-                lo = mid;
-            }
+        match self.ratio_estimate(total, n) {
+            Ok(q) => q,
+            Err(q) => self.ratio_exact(total, n, q),
         }
-        let rest = scaled.add(&total.mul_small(lo).negated());
-        if rest.mul_small(2).compare(total) == Ordering::Less {
-            lo
+    }
+
+    /// For `0 < self < total`: `Ok(q)` when the leading [`LEAD_DIGITS`] digits of both
+    /// values decide `q = floor(n × self / total + 1/2)`, else `Err` with an estimate
+    /// within one of `q`. Reads no digit beyond the leading ones.
+    fn ratio_estimate(&self, total: &Dec, n: u32) -> Result<u32, u32> {
+        // `self < total`, so the leading digit of `self` sits at or below that of `total`,
+        // and `v = n × self / total < n × 10^(1 − gap)`: below one half once
+        // `20n ≤ 10^gap`. For any u32 `n` that holds from `gap` 11 up, so `scale` stays
+        // below 10^11 and every product below lies under 10^31.
+        let gap = total.order() - self.order();
+        let Some(scale) = u32::try_from(gap)
+            .ok()
+            .and_then(|g| 10u128.checked_pow(g))
+            .filter(|&s| 20 * u128::from(n) > s)
+        else {
+            return Ok(0);
+        };
+        let n = u128::from(n);
+        // `self` lies in `[a, a + 1) × 10^k` and `total` in `[b, b + 1) × 10^(k + gap)`,
+        // at their lower ends when no digit is cut.
+        let (a, a_cut) = self.leading();
+        let (b, b_cut) = total.leading();
+        let den = b * scale;
+        let q = (2 * n * a + den) / (2 * den);
+        // `v ≥ q − 1/2` at the smallest `self` and largest `total`, and `v < q + 1/2` at
+        // the largest `self` and smallest `total`, decide `q`.
+        let above = q == 0 || 2 * n * a >= (2 * q - 1) * (b + u128::from(b_cut)) * scale;
+        let below = 2 * n * (a + u128::from(a_cut)) < (2 * q + 1) * den;
+        if above && below {
+            Ok(q as u32)
         } else {
-            lo + 1
+            Err(q.min(n) as u32)
+        }
+    }
+
+    /// `floor(n × self / total + 1/2)` from the exact remainder
+    /// `2n × self + total − 2q × total`, starting from an estimate `q` within one of it.
+    fn ratio_exact(&self, total: &Dec, n: u32, q: u32) -> u32 {
+        use core::cmp::Ordering;
+        let twice = total.mul_small(2);
+        let mut q = u64::from(q);
+        let mut rest = self
+            .mul_small(2 * u64::from(n))
+            .add(total)
+            .add(&total.mul_small(2 * q).negated());
+        while rest.is_negative() {
+            q -= 1;
+            rest = rest.add(&twice);
+        }
+        while rest.compare(&twice) != Ordering::Less {
+            q += 1;
+            rest = rest.add(&twice.negated());
+        }
+        q as u32
+    }
+
+    /// The position just above the leading digit: `10^(order − 1) ≤ |self| < 10^order`.
+    fn order(&self) -> i64 {
+        self.exp + self.digits.len() as i64
+    }
+
+    /// The coefficient's leading [`LEAD_DIGITS`] digits as an integer of exactly that many
+    /// digits, zero-padded, and whether any digit below them is cut. The lowest stored
+    /// digit is never zero, so a digit is cut exactly when the coefficient is longer.
+    fn leading(&self) -> (u128, bool) {
+        let len = self.digits.len();
+        let kept = len.min(LEAD_DIGITS);
+        let lead = self.digits[len - kept..]
+            .iter()
+            .rev()
+            .fold(0u128, |m, &d| m * 10 + u128::from(d));
+        (
+            lead * 10u128.pow((LEAD_DIGITS - kept) as u32),
+            len > LEAD_DIGITS,
+        )
+    }
+
+    /// `100 × self / total` with one fractional digit, rounded half up from the exact
+    /// ratio, then `%`: `77.8%`. A share above zero that rounds to zero prints `<0.1%`
+    /// (specs/chart.md#slices).
+    pub fn share(&self, total: &Dec) -> String {
+        let tenths = self.ratio(total, 1_000);
+        if tenths == 0 && !self.is_zero() && !self.is_negative() {
+            String::from("<0.1%")
+        } else {
+            alloc::format!("{}.{}%", tenths / 10, tenths % 10)
         }
     }
 
@@ -341,6 +420,9 @@ impl Dec {
         log10_q64(significand, self.exp.saturating_add((n - lead) as i64))
     }
 }
+
+/// The leading digits a ratio estimate reads: a coefficient below 10^19 fits a u64.
+const LEAD_DIGITS: usize = 19;
 
 /// One decade of a log axis position, which counts in units of 2^-64 decade.
 pub const DECADE: i128 = 1 << 64;
@@ -614,7 +696,7 @@ mod tests {
 
     #[test]
     fn ratios_round_half_up_from_the_exact_value() {
-        let r = |a: &str, t: &str, n: u64| {
+        let r = |a: &str, t: &str, n: u32| {
             Dec::parse(a)
                 .unwrap()
                 .value
@@ -636,5 +718,165 @@ mod tests {
         assert_eq!(r("-1", "5", 1000), 0);
         assert_eq!(r("5", "0", 1000), 0);
         assert_eq!(r("6", "5", 1000), 1000);
+    }
+
+    #[test]
+    fn shares_print_one_decimal_from_the_exact_ratio() {
+        let share = |a: &str, t: &str| {
+            Dec::parse(a)
+                .unwrap()
+                .value
+                .share(&Dec::parse(t).unwrap().value)
+        };
+        assert_eq!(share("1.005", "10"), "10.1%");
+        assert_eq!(share("777.8", "1000"), "77.8%");
+        assert_eq!(share("1", "3"), "33.3%");
+        assert_eq!(share("2", "3"), "66.7%");
+        assert_eq!(share("5", "5"), "100.0%");
+        assert_eq!(share("0.0004", "1"), "<0.1%");
+        assert_eq!(share("0.0005", "1"), "0.1%");
+        assert_eq!(share("0", "1"), "0.0%");
+        assert_eq!(share("0.00", "1"), "0.0%");
+    }
+
+    /// `floor(n × a / total + 1/2)` by binary search over exact products: one product per
+    /// bit of `n`, independent of the estimate.
+    fn searched(a: &Dec, total: &Dec, n: u32) -> u32 {
+        use core::cmp::Ordering;
+        if a.is_negative() || a.is_zero() || total.is_negative() || total.is_zero() {
+            return 0;
+        }
+        if a.compare(total) != Ordering::Less {
+            return n;
+        }
+        let scaled = a.mul_small(u64::from(n));
+        let (mut lo, mut hi) = (0u64, u64::from(n));
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if total.mul_small(mid).compare(&scaled) == Ordering::Greater {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let rest = scaled.add(&total.mul_small(lo).negated());
+        (if rest.mul_small(2).compare(total) == Ordering::Less {
+            lo
+        } else {
+            lo + 1
+        }) as u32
+    }
+
+    fn dec(t: &str) -> Dec {
+        Dec::parse(t).unwrap().value
+    }
+
+    /// A decimal of `len` pseudo-random digits, the first and last nonzero, times 10^exp.
+    fn random(seed: &mut u64, len: usize, exp: i64) -> Dec {
+        let mut digit = |nonzero: bool| {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            let d = (*seed % 10) as u8;
+            if nonzero && d == 0 {
+                1
+            } else {
+                d
+            }
+        };
+        let digits: Vec<u8> = (0..len).map(|i| digit(i == 0 || i + 1 == len)).collect();
+        Dec {
+            neg: false,
+            digits,
+            exp,
+        }
+    }
+
+    const UNITS: [u32; 6] = [1, 7, 1_000, 36_000, 1_000_000_000, u32::MAX];
+
+    #[test]
+    fn ratios_match_an_exact_search() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        for round in 0..4_000 {
+            let len_a = 1 + round % 45;
+            let len_b = 1 + (round * 7) % 45;
+            let a = random(&mut seed, len_a, (round as i64 % 13) - 6);
+            let b = random(&mut seed, len_b, (round as i64 % 11) - 5);
+            let (a, total) = if a.compare(&b).is_le() {
+                (a.clone(), b.add(&a))
+            } else {
+                (b.clone(), a.add(&b))
+            };
+            for n in UNITS {
+                assert_eq!(
+                    a.ratio(&total, n),
+                    searched(&a, &total, n),
+                    "{a:?} {total:?} {n}"
+                );
+            }
+        }
+    }
+
+    /// Ratios exactly at a half, and a digit beyond 19 above or below it, need the exact
+    /// remainder; they still round half up from the exact value.
+    #[test]
+    fn ratios_at_a_half_round_from_the_exact_remainder() {
+        // Unit and a long factor that cuts every value past 19 digits.
+        let long = dec("1234567890123456789012345678901.7");
+        let tiny = dec("1e-60");
+        for n in UNITS {
+            for j in [0u64, 1, 2, u64::from(n / 3), u64::from(n) - 1] {
+                if j >= u64::from(n) {
+                    continue;
+                }
+                // `n × a / total` is `j + 1/2` exactly.
+                let total = long.mul_small(2 * u64::from(n));
+                let a = long.mul_small(2 * j + 1);
+                for a in [a.add(&tiny.negated()), a.clone(), a.add(&tiny)] {
+                    let q = a.ratio(&total, n);
+                    assert_eq!(q, searched(&a, &total, n), "{n} {j}");
+                }
+                assert_eq!(a.ratio(&total, n), (j + 1) as u32);
+                assert!(a.ratio_estimate(&total, n).is_err(), "{n} {j}");
+            }
+        }
+    }
+
+    /// Values of at most 19 significant digits are read whole, so their leading digits
+    /// always decide the ratio; so do stacks whose sums span 630 digits, unless the ratio
+    /// lies within `2n × 10^-18` of a half.
+    #[test]
+    fn leading_digits_decide_ratios_without_reading_the_rest() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        for round in 0..4_000 {
+            let a = random(&mut seed, 1 + round % 19, (round as i64 % 9) - 4);
+            let b = random(&mut seed, 1 + (round * 5) % 19, (round as i64 % 7) - 3);
+            let total = a.add(&b);
+            if total.digits.len() > LEAD_DIGITS {
+                continue;
+            }
+            for n in UNITS {
+                if a.compare(&total).is_lt() {
+                    assert_eq!(a.ratio_estimate(&total, n), Ok(searched(&a, &total, n)));
+                }
+            }
+        }
+        let parts = ["1e307", "1e-323"].repeat(4);
+        let mut sums = Vec::new();
+        let mut sum = Dec::zero();
+        for p in &parts {
+            sum = sum.add(&dec(p));
+            sums.push(sum.clone());
+        }
+        assert_eq!(sum.digits.len(), 631);
+        for (p, end) in parts.iter().zip(&sums[..7]) {
+            for d in [dec(p), end.clone()] {
+                assert_eq!(
+                    d.ratio_estimate(&sum, 1_000_000_000),
+                    Ok(searched(&d, &sum, 1_000_000_000))
+                );
+                assert_eq!(d.ratio_estimate(&sum, 1_000), Ok(searched(&d, &sum, 1_000)));
+            }
+        }
     }
 }

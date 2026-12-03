@@ -187,12 +187,16 @@ export interface ChartMark {
   dash?: boolean;
   /**
    * Bar or area: stack series in series order, values at or above zero up from zero and
-   * negative values down. Needs `series`; an area with `y2` cannot stack.
+   * negative values down. Needs `series`; an area with `y2` cannot stack. `"normalize"`
+   * draws each stack from 0 to 100% of its own total: values at or above zero, a total
+   * above zero, a value axis read in percent, and each segment's share in
+   * `data-merlion-share`.
    */
-  stack?: boolean;
+  stack?: boolean | "normalize";
   /**
-   * Stacked bar: write each stack's exact total beyond its end. Waterfall: write the
-   * running sum of each total and absolute bar beyond its end, in place of its label.
+   * Stacked bar: write each stack's exact total beyond its end, absolute when normalised.
+   * Waterfall: write the running sum of each total and absolute bar beyond its end, in
+   * place of its label.
    */
   total?: boolean;
 }

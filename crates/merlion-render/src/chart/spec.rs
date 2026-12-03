@@ -127,7 +127,11 @@ pub struct Mark {
     pub thickness: Option<f64>,
     pub dash: bool,
     /// `stack: true`: segments of one category or x stack from zero in series order.
+    /// `stack: "normalize"` sets it too.
     pub stack: bool,
+    /// `stack: "normalize"`: each stack runs from 0 to 100% of its own total
+    /// (specs/chart.md#normalised-stacks).
+    pub normalize: bool,
     /// `total: true` on a stacked bar: each stack's sum is written beyond its end; on a
     /// waterfall, each total and absolute bar's sum is.
     pub total: bool,
@@ -688,6 +692,7 @@ impl Reader<'_> {
             thickness: None,
             dash: false,
             stack: false,
+            normalize: false,
             total: false,
             start: v.start,
             end: v.end,
@@ -720,7 +725,14 @@ impl Reader<'_> {
                 },
                 "thickness" => mark.thickness = self.number(v, &p, 1.0, 40.0),
                 "dash" => mark.dash = self.boolean(v, &p).unwrap_or(false),
-                "stack" => mark.stack = self.boolean(v, &p).unwrap_or(false),
+                "stack" => match &v.kind {
+                    Kind::Bool(b) => mark.stack = *b,
+                    Kind::Str(s) if s == "normalize" => {
+                        mark.stack = true;
+                        mark.normalize = true;
+                    }
+                    _ => self.error(v.start, v.end, &p, "expected true, false or \"normalize\""),
+                },
                 "total" => mark.total = self.boolean(v, &p).unwrap_or(false),
                 _ => {}
             }
@@ -1391,6 +1403,19 @@ fn holds(marks: Option<&Value>, kind: &str) -> bool {
     })
 }
 
+/// Whether an axis object sets `format.suffix`.
+fn authored_suffix(axis: Option<&Value>) -> bool {
+    fn member<'v>(v: &'v Value, k: &str) -> Option<&'v Value> {
+        match &v.kind {
+            Kind::Obj(m) => m.iter().find(|(n, _)| n == k).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    axis.and_then(|a| member(a, "format"))
+        .and_then(|f| member(f, "suffix"))
+        .is_some()
+}
+
 /// Reads a chart with axes. Errors go to `diags`; `None` means the spec cannot be drawn
 /// as a chart with axes. An arc or cell chart, which [`read_chart`] returns, fails with
 /// `E021`.
@@ -1464,14 +1489,14 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
     }
     r.no_fill(m);
     let (title, description) = r.head(&root, m);
-    let x = match get("x") {
+    let mut x = match get("x") {
         Some(v) => r.axis(v, "/x"),
         None => {
             r.missing(&root, "x");
             None
         }
     };
-    let y = match get("y") {
+    let mut y = match get("y") {
         Some(v) => r.axis(v, "/y"),
         None => {
             r.missing(&root, "y");
@@ -1503,6 +1528,21 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             ),
         },
         None => r.missing(&root, "marks"),
+    }
+    // A normalised stack's value axis reads in percent: its tick labels end in `%` unless
+    // the axis `format` sets `suffix` (specs/chart.md#normalised-stacks).
+    if let (Some(xa), Some(ya)) = (&mut x, &mut y) {
+        for mk in marks.iter().filter(|mk| mk.normalize) {
+            let on_x = mk.kind == MarkType::Bar && ya.scale == ScaleType::Band;
+            let (axis, raw) = if on_x {
+                (&mut *xa, get("x"))
+            } else {
+                (&mut *ya, get("y"))
+            };
+            if !authored_suffix(raw) {
+                axis.format.suffix = String::from("%");
+            }
+        }
     }
     let series_domain = get("series").and_then(|v| r.series_domain(v));
     let legend = get("legend").and_then(|v| r.boolean(v, "/legend"));

@@ -195,6 +195,7 @@ pub(super) fn items(cx: &mut Ctx, spec: &Spec, mi: usize, m: &Mark, horizontal: 
             series: None,
             label,
             segment: None,
+            share: None,
             ohlc: None,
             step: Some(Box::new(Step {
                 measure,
