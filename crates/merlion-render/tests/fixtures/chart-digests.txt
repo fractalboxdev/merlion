@@ -16,4 +16,4 @@ arc-budget.json 539f61f29d2a160e 9d5675446e17dc64
 arc-thin.json 5162c7d3c01e201b 4e4e8925eae6b083
 normalize-revenue-mix.json 51b335256707bfa3 acf17db5ed9fda73
 normalize-market-share.json a2122511cb8b959b 7f6809975e1ef015
-normalize-survey.json c600c698a2db88c9 e3084ccc00e336b6
+normalize-survey.json 495c07e1cc7d1b9b e3084ccc00e336b6

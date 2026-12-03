@@ -1030,22 +1030,22 @@ pub fn layout(
                 t.push(s);
                 t.push(Rc::from(": "));
             }
-            let parts: Vec<_> = [&it.x, &it.x2, &it.y, &it.y2]
-                .into_iter()
-                .flatten()
-                .map(|v| v.raw.clone())
-                .collect();
-            for (i, p) in parts.iter().enumerate() {
-                if i > 0 {
-                    t.push(Rc::from(if i == 1 { ", " } else { " to " }));
+            // A normalised segment's share follows its value, on whichever axis carries it:
+            // `Cloud: Q1, 12.5 (41.3%)`, or on a horizontal bar `Raise a lot: 98 (31.4%), Banking`.
+            let value = if m.horizontal { 0 } else { 2 };
+            let mut written = 0;
+            for (slot, v) in [&it.x, &it.x2, &it.y, &it.y2].into_iter().enumerate() {
+                let Some(v) = v else { continue };
+                if written > 0 {
+                    t.push(Rc::from(if written == 1 { ", " } else { " to " }));
                 }
-                t.push(p.clone());
-            }
-            // A normalised segment's share follows its value: `Cloud: Q1, 12.5 (41.3%)`.
-            if let Some(s) = &it.share {
-                t.push(Rc::from(" ("));
-                t.push(s.clone());
-                t.push(Rc::from(")"));
+                written += 1;
+                t.push(v.raw.clone());
+                if let Some(s) = it.share.as_ref().filter(|_| slot == value) {
+                    t.push(Rc::from(" ("));
+                    t.push(s.clone());
+                    t.push(Rc::from(")"));
+                }
             }
             t
         };

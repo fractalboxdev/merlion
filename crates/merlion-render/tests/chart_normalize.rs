@@ -181,10 +181,10 @@ fn segments_carry_their_value_and_share() {
                 Some(sh.as_str()),
                 "{name}"
             );
-            // `{series}: {x}, {y} ({share})`, each value as written.
+            // `{series}: {x}, {y}`, each as written, with the share right after the value.
             let series = attr(entry, "data-merlion-series").unwrap();
             let expected = if horizontal {
-                format!("{series}: {v}, {k} ({sh})")
+                format!("{series}: {v} ({sh}), {k}")
             } else {
                 format!("{series}: {k}, {v} ({sh})")
             };
@@ -557,6 +557,29 @@ fn normalised_stacks_follow_the_stacking_rules() {
             .any(|d| d.code == "E022" && d.message.contains("series \"q\" has none at \"2\"")),
         "{d:?}"
     );
+}
+
+/// A segment's title reads its share right after its value, on whichever axis the value
+/// lies, so the title holds the crosshair's `{value} ({share})` text as one run.
+#[test]
+fn the_share_follows_the_value_in_either_orientation() {
+    let first_title = |src: &str| {
+        let svg = render_chart(src, &strict()).svg.unwrap();
+        let entry = svg.split("<g class=\"merlion-chart-item ").nth(1).unwrap();
+        String::from(title(entry))
+    };
+    assert_eq!(first_title(REVENUE), "Cloud: Q1 2025, 412.6 (34.4%)");
+    assert_eq!(first_title(SURVEY), "Raise a lot: 98 (31.4%), Banking");
+    // The same bars on the other orientation move the value, and the share with it.
+    let vertical = SURVEY
+        .replacen(r#""x": {"type": "linear""#, r#""y": {"type": "linear""#, 1)
+        .replacen(r#""y": {"type": "band"}"#, r#""x": {"type": "band"}"#, 1)
+        .replacen(
+            r#""y": "industry", "x": "respondents""#,
+            r#""x": "industry", "y": "respondents""#,
+            1,
+        );
+    assert_eq!(first_title(&vertical), "Raise a lot: Banking, 98 (31.4%)");
 }
 
 /// A normalised item costs what a stacked item costs: one unit to draw and one for its
