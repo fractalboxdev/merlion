@@ -79,6 +79,8 @@ pub enum MarkType {
     Rule,
     Span,
     Candlestick,
+    /// A bridge: each bar starts where the previous one ended (specs/chart.md#waterfalls).
+    Waterfall,
 }
 
 impl MarkType {
@@ -92,6 +94,7 @@ impl MarkType {
             MarkType::Rule => "rule",
             MarkType::Span => "span",
             MarkType::Candlestick => "candlestick",
+            MarkType::Waterfall => "waterfall",
         }
     }
 }
@@ -116,6 +119,8 @@ pub struct Mark {
     pub low: Option<Channel>,
     pub close: Option<Channel>,
     pub series: Option<Channel>,
+    /// A waterfall's field naming each row's role: `relative`, `total` or `absolute`.
+    pub measure: Option<String>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub tone: Tone,
@@ -127,7 +132,8 @@ pub struct Mark {
     /// `stack: "normalize"`: each stack runs from 0 to 100% of its own total
     /// (specs/chart.md#normalised-stacks).
     pub normalize: bool,
-    /// `total: true` on a stacked bar: each stack's sum is written beyond its end.
+    /// `total: true` on a stacked bar: each stack's sum is written beyond its end; on a
+    /// waterfall, each total and absolute bar's sum is.
     pub total: bool,
     pub start: usize,
     pub end: usize,
@@ -219,7 +225,7 @@ pub const MAX_LABEL: usize = 80;
 pub const MAX_AFFIX: usize = 8;
 
 /// Every member a mark object can have; each mark type accepts a subset.
-const MARK_MEMBERS: [&str; 17] = [
+const MARK_MEMBERS: [&str; 18] = [
     "type",
     "x",
     "y",
@@ -237,6 +243,7 @@ const MARK_MEMBERS: [&str; 17] = [
     "high",
     "low",
     "close",
+    "measure",
 ];
 
 struct Reader<'a> {
@@ -594,12 +601,13 @@ impl Reader<'_> {
                 Some("rule") => MarkType::Rule,
                 Some("span") => MarkType::Span,
                 Some("candlestick") => MarkType::Candlestick,
+                Some("waterfall") => MarkType::Waterfall,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\" or \"arc\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\" or \"arc\"",
                     );
                     return None;
                 }
@@ -620,6 +628,7 @@ impl Reader<'_> {
             low: None,
             close: None,
             series: None,
+            measure: None,
             label: None,
             text: None,
             tone: Tone::Series,
@@ -643,6 +652,7 @@ impl Reader<'_> {
                 "low" => mark.low = self.channel(v, &p),
                 "close" => mark.close = self.channel(v, &p),
                 "series" => mark.series = self.channel(v, &p),
+                "measure" => mark.measure = self.field(v, &p),
                 "label" => mark.label = self.field(v, &p),
                 "text" => mark.text = self.string(v, &p, MAX_LABEL),
                 "tone" => match v.as_str() {
@@ -710,6 +720,8 @@ impl Reader<'_> {
             Span => &["type", "x", "y", "x2", "y2", "text"],
             // A candle's colour comes from its direction, so it takes no `series` or `tone`.
             Candlestick => &["type", "x", "open", "high", "low", "close", "label"],
+            // A bar's direction sets its colour, and every row is one bar of one running sum.
+            Waterfall => &["type", "x", "y", "measure", "label", "total"],
         };
         for (k, v) in m {
             if !allowed.contains(&k.as_str()) && MARK_MEMBERS.contains(&k.as_str()) {
@@ -752,6 +764,21 @@ impl Reader<'_> {
             Candlestick => {
                 for k in ["x", "open", "high", "low", "close"] {
                     require(self, k);
+                }
+            }
+            Waterfall => {
+                require(self, "x");
+                require(self, "y");
+                // Each row is one bar, so a constant category or change has no meaning.
+                for (k, v) in m.iter().filter(|(k, _)| k == "x" || k == "y") {
+                    if matches!(v.kind, Kind::Obj(_)) {
+                        self.error(
+                            v.start,
+                            v.end,
+                            &child(path, k),
+                            "a waterfall draws one bar per row, so it takes a field name, not a constant",
+                        );
+                    }
                 }
             }
             Span => {

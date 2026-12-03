@@ -33,6 +33,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 | Keys | The distinct keys with at least one visible entry, ordered by position |
 
 - Items of `interval`, `rule` and `span` marks are not entries. They stay drawn under the guide, and the readout never names them.
+- A `waterfall` mark's group also carries `merlion-chart-bar` ([chart.md § SVG](chart.md#svg)), so each waterfall bar is an entry, keyed by its category and valued by its change as written. Its running sum is in `data-merlion-sum`, which the readout does not show, and its connectors are not entries.
 - Every attribute value is used as text, exactly as written. The readout shows `-2.40` for a value written `"-2.40"`.
 
 ## Crosshair
@@ -195,6 +196,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - After every interaction is cleared, `svg.outerHTML` equals its value before the first one.
 - On `arc-ownership`, an axis chart page fetches no arc module and the donut page does. Pointing inside a slice reads out its series and `■ {value} ({share})`, lights it alone and dims the other slices to 0.35; its legend key and its outside label light it too; leaving the host clears it. A tap keeps it lit after the pointer leaves, and a tap in the hole clears it. The arrow keys walk the slices clockwise with wrapping and announce each, and `Esc` clears without panning.
 - On `arc-budget`, a legend key hides exactly the elements carrying its series and clears the lit slice; the walk skips the hidden slice; digit `2` toggles the second series; **Show all** restores `svg.outerHTML` byte for byte.
+- On `waterfall-revenue` and the horizontal `waterfall-budget`, pointing at each category reads out its bar's change as written. On `waterfall-ebitda` and `waterfall-budget`, the arrow keys walk the bars in row order with wrapping, each readout is the category and `■ {change}`, one bar is lit at a time, and no connector is lit; `Esc` restores `svg.outerHTML` byte for byte.
 
 TODO(owner): run axe-core over the acceptance pages once it is recorded in [licensing.md](licensing.md), as [interaction.md](interaction.md#testing) also requires.
 

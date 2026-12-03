@@ -159,7 +159,7 @@ export interface ChartAxis {
 
 /** A mark on a chart with axes. */
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;
@@ -169,6 +169,12 @@ export interface ChartMark {
   high?: ChartChannel;
   low?: ChartChannel;
   close?: ChartChannel;
+  /**
+   * Waterfall: a field whose value is `"relative"` (the default), `"total"` or `"absolute"`
+   * in each row. A total draws the running sum from zero; its value, when written, must
+   * equal that sum.
+   */
+  measure?: string;
   /** A field whose value names the series, or a constant series name. */
   series?: ChartChannel;
   /** A field whose value is drawn beside each mark, as written. */
@@ -187,7 +193,11 @@ export interface ChartMark {
    * `data-merlion-share`.
    */
   stack?: boolean | "normalize";
-  /** Stacked bar: write each stack's exact total beyond its end, absolute when normalised. */
+  /**
+   * Stacked bar: write each stack's exact total beyond its end, absolute when normalised.
+   * Waterfall: write the running sum of each total and absolute bar beyond its end, in
+   * place of its label.
+   */
   total?: boolean;
 }
 

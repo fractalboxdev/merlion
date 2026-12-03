@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use super::resolve::{Item, MarkData, Pos, Resolved, Val};
 use super::scale::{self, Step};
 use super::spec::{Axis, MarkType, ScaleType, Spec, Tone};
+use super::waterfall::{self, StepKind};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::layout::LayoutError;
@@ -85,6 +86,11 @@ pub enum Shape {
         body: Rect,
         rising: bool,
     },
+    /// A waterfall bar: hollow for an increase, solid for a decrease or a total.
+    Step {
+        rect: Rect,
+        kind: StepKind,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,8 +123,12 @@ pub struct MarkGeom {
     pub items: Vec<ItemGeom>,
     /// The mark's `text`, once per item for a rule or span.
     pub notes: Vec<TextGeom>,
-    /// Stack totals of a stacked bar with `total`, beyond each stack's end.
+    /// Stack totals of a stacked bar with `total`, beyond each stack's end, or the sums of
+    /// a waterfall's total and absolute bars.
     pub totals: Vec<TextGeom>,
+    /// A waterfall's connectors, `(x1, y1, x2, y2)`: each from a bar's end to the start of
+    /// the next bar, at the running sum between them.
+    pub connectors: Vec<(f64, f64, f64, f64)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,10 +269,11 @@ impl Continuous {
     }
 }
 
-/// Whether some bar or area uses axis `x` (true) or `y` (false) as its value axis.
+/// Whether some bar, waterfall or area uses axis `x` (true) or `y` (false) as its value
+/// axis.
 fn needs_zero(r: &Resolved, on_x: bool) -> bool {
     r.marks.iter().any(|m| match m.kind {
-        MarkType::Bar => m.horizontal == on_x,
+        MarkType::Bar | MarkType::Waterfall => m.horizontal == on_x,
         MarkType::Area => !on_x && m.items.iter().any(|it| it.y2.is_none()),
         _ => false,
     })
@@ -272,7 +283,16 @@ fn needs_zero(r: &Resolved, on_x: bool) -> bool {
 fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
     let mut out = Vec::new();
     for m in &r.marks {
+        // A waterfall bar spans its running sums; its value is a change, not a position.
+        let waterfall = m.kind == MarkType::Waterfall && m.horizontal == on_x;
         for it in &m.items {
+            if waterfall {
+                if let Some(s) = &it.step {
+                    out.push(s.start);
+                    out.push(s.end);
+                }
+                continue;
+            }
             let vals = if on_x {
                 [&it.x, &it.x2]
             } else {
@@ -352,9 +372,53 @@ fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
     (padded, gap)
 }
 
-/// The wrap width of a candle label: the candle spacing less 4 px, from 24 to 160 px.
-fn candle_wrap(spacing: f64) -> f64 {
+/// The wrap width of a label above a candle, or above or below a waterfall bar: the
+/// candle spacing or category step less 4 px, from 24 to 160 px.
+fn column_wrap(spacing: f64) -> f64 {
     clamp(spacing - 4.0, 24.0, 160.0)
+}
+
+/// The width of a waterfall bar across its category: 72% of the step, at most 48 px on a
+/// vertical chart and 22 px on a horizontal one, as a bar of one series.
+fn step_width(step: f64, horizontal: bool) -> f64 {
+    min(step * BAR_SHARE, if horizontal { 22.0 } else { MAX_BAR })
+}
+
+/// The extent of a waterfall bar along its value axis between two pixel positions, at
+/// least 1 px: a bar shorter than that draws 1 px centred between them.
+fn step_extent(a: f64, b: f64) -> (f64, f64) {
+    let (lo, hi) = (min(a, b), max(a, b));
+    if hi - lo < 1.0 {
+        let mid = (lo + hi) / 2.0;
+        (mid - 0.5, mid + 0.5)
+    } else {
+        (lo, hi)
+    }
+}
+
+/// The tallest label above and below the bars of every vertical waterfall, each with its
+/// gap, wrapped to `wrap`; `None` for a side without labels.
+fn waterfall_label_heights(
+    ms: &mut Measure,
+    r: &Resolved,
+    wrap: f64,
+) -> (Option<f64>, Option<f64>) {
+    let mut sides = (None, None);
+    for m in r
+        .marks
+        .iter()
+        .filter(|m| m.kind == MarkType::Waterfall && !m.horizontal)
+    {
+        for it in &m.items {
+            let (Some(l), Some(s)) = (&it.label, &it.step) else {
+                continue;
+            };
+            let h = ms.text(l, wrap).height + LABEL_GAP;
+            let side = if s.up { &mut sides.0 } else { &mut sides.1 };
+            *side = Some(max(side.unwrap_or(0.0), h));
+        }
+    }
+    sides
 }
 
 fn continuous(
@@ -645,6 +709,27 @@ pub fn layout(
             (MarkType::Interval | MarkType::Candlestick, false) => {
                 top_gutter = max(top_gutter, line_h + LABEL_GAP)
             }
+            // A waterfall labels beyond each bar's far end: right of a bar that runs right.
+            (MarkType::Waterfall, true) => {
+                let side = |ms: &mut Measure, up: bool| {
+                    m.items
+                        .iter()
+                        .filter(|it| it.step.as_ref().is_some_and(|s| s.up == up))
+                        .filter_map(|it| it.label.as_ref())
+                        .fold(None, |w: Option<f64>, l| {
+                            Some(max(w.unwrap_or(0.0), ms.text(l, 160.0).width))
+                        })
+                };
+                if let Some(w) = side(&mut ms, true) {
+                    right_gutter = max(right_gutter, w + LABEL_GAP);
+                }
+                if let Some(w) = side(&mut ms, false) {
+                    left_gutter = max(left_gutter, w + LABEL_GAP);
+                }
+            }
+            // Above and below a vertical waterfall, labels wrap to the category step, so
+            // the gutters follow the plot width ([`waterfall_label_heights`]).
+            (MarkType::Waterfall, false) => {}
             (MarkType::Dot, true) => {
                 let w = label_width(&mut ms, m, None) + DOT_R + LABEL_GAP;
                 right_gutter = max(right_gutter, w);
@@ -759,6 +844,11 @@ pub fn layout(
         let mut plot_x = PAD;
         let mut plot_w = width - 2.0 * PAD;
         let mut x_labels: Vec<LabelLayout> = Vec::new();
+        let waterfall_labels = r
+            .marks
+            .iter()
+            .any(|m| m.kind == MarkType::Waterfall && m.has_labels && !m.horizontal);
+        let bottom_base = bottom_gutter;
         for _pass in 0..2 {
             let plot_h = max(total - plot_y - bottom, 60.0);
             let c = continuous(
@@ -778,8 +868,9 @@ pub fn layout(
             plot_x = PAD + tick_w + 8.0;
             plot_w = max(width - plot_x - max(right_gutter, 12.0) - PAD, 40.0);
             // Candle labels wrap to the candle spacing; the tallest sets the top gutter.
+            let mut above = None;
             if let Some(share) = candle_share {
-                let wrap = candle_wrap(plot_w * share);
+                let wrap = column_wrap(plot_w * share);
                 let tallest = r
                     .marks
                     .iter()
@@ -787,7 +878,19 @@ pub fn layout(
                     .flat_map(|m| m.items.iter())
                     .filter_map(|it| it.label.as_ref())
                     .fold(0.0f64, |h, l| max(h, ms.text(l, wrap).height + LABEL_GAP));
-                plot_y = top + max(max(top_gutter, tallest), small / 2.0);
+                above = Some(max(top_gutter, tallest));
+            }
+            // Waterfall labels wrap to the category step; the tallest on each side sets
+            // that side's gutter.
+            if waterfall_labels && r.x.scale == ScaleType::Band {
+                let n = r.x.categories.len().max(1);
+                let (up, down) =
+                    waterfall_label_heights(&mut ms, r, column_wrap(plot_w / n as f64));
+                above = Some(max(above.unwrap_or(top_gutter), up.unwrap_or(0.0)));
+                bottom_gutter = max(bottom_base, down.unwrap_or(0.0));
+            }
+            if let Some(above) = above {
+                plot_y = top + max(above, small / 2.0);
             }
             if r.x.scale == ScaleType::Band {
                 let n = r.x.categories.len().max(1);
@@ -933,6 +1036,34 @@ pub fn layout(
             .or_else(|| zero_x.map(|x| (x, plot.y, x, plot.y + plot.h)))
     };
 
+    // Each sum of a stacked bar or waterfall with `total`, beyond the end it belongs to.
+    let totals = |ms: &mut Measure, m: &MarkData| -> Vec<TextGeom> {
+        let mut out = Vec::with_capacity(m.totals.len());
+        for t in &m.totals {
+            let label = ms.text(&t.text, 1e9);
+            let geom = if m.horizontal {
+                let Some(band) = &y_band else { continue };
+                let e = pxn(t.end);
+                let off = LABEL_GAP + label.width / 2.0;
+                TextGeom {
+                    x: if t.negative { e - off } else { e + off },
+                    y: band.centre(t.category),
+                    label,
+                }
+            } else {
+                let Some(band) = &x_band else { continue };
+                let e = pyn(t.end);
+                let off = LABEL_GAP + label.height / 2.0;
+                TextGeom {
+                    x: band.centre(t.category),
+                    y: if t.negative { e + off } else { e - off },
+                    label,
+                }
+            };
+            out.push(geom);
+        }
+        out
+    };
     let width_px = width;
     let mut note_boxes: Vec<(f64, f64)> = Vec::new();
     // On a chart with categories down the side, a labelled dot at the low end of its
@@ -972,6 +1103,7 @@ pub fn layout(
             items: Vec::new(),
             notes: Vec::new(),
             totals: Vec::new(),
+            connectors: Vec::new(),
         };
         let name = |k: Option<usize>| k.and_then(|k| r.series.get(k)).cloned();
         let data_of = |it: &Item| {
@@ -993,6 +1125,10 @@ pub fn layout(
             }
             if let Some(v) = &it.y2 {
                 d.push(("data-merlion-y2", v.raw.clone()));
+            }
+            if let Some(s) = &it.step {
+                d.push(("data-merlion-measure", Rc::from(s.measure.as_str())));
+                d.push(("data-merlion-sum", s.sum.clone()));
             }
             if let Some(s) = name(it.series) {
                 d.push(("data-merlion-series", s));
@@ -1017,6 +1153,31 @@ pub fn layout(
                 ] {
                     t.push(Rc::from(word));
                     t.push(v.raw.clone());
+                }
+                return t;
+            }
+            // `{category} | change {v} | sum {s}`, `{category} | total {v}` or
+            // `{category} | absolute {v}`, each value as written or summed.
+            if let Some(s) = &it.step {
+                let (cat, value) = if m.horizontal {
+                    (&it.y, &it.x)
+                } else {
+                    (&it.x, &it.y)
+                };
+                if let Some(c) = cat {
+                    t.push(c.raw.clone());
+                }
+                t.push(Rc::from(match s.measure {
+                    waterfall::Measure::Relative => " | change ",
+                    waterfall::Measure::Total => " | total ",
+                    waterfall::Measure::Absolute => " | absolute ",
+                }));
+                if let Some(v) = value {
+                    t.push(v.raw.clone());
+                }
+                if s.measure == waterfall::Measure::Relative {
+                    t.push(Rc::from(" | sum "));
+                    t.push(s.sum.clone());
                 }
                 return t;
             }
@@ -1151,29 +1312,89 @@ pub fn layout(
                         data: data_of(it),
                     });
                 }
-                for t in &m.totals {
-                    let label = ms.text(&t.text, 1e9);
-                    let geom = if m.horizontal {
+                g.totals = totals(&mut ms, m);
+            }
+            MarkType::Waterfall => {
+                // Each bar between its running sums, centred on its category.
+                let mut bars: Vec<(Rect, &waterfall::Step)> = Vec::with_capacity(m.items.len());
+                for it in &m.items {
+                    let Some(s) = it.step.as_deref() else {
+                        continue;
+                    };
+                    let cat = if m.horizontal { &it.y } else { &it.x };
+                    let Some(cat) = cat else { continue };
+                    let (rect, label) = if m.horizontal {
                         let Some(band) = &y_band else { continue };
-                        let e = pxn(t.end);
-                        let off = LABEL_GAP + label.width / 2.0;
-                        TextGeom {
-                            x: if t.negative { e - off } else { e + off },
-                            y: band.centre(t.category),
-                            label,
-                        }
+                        let thick = step_width(band.step, true);
+                        let c = py(cat);
+                        let (a, b) = step_extent(pxn(s.start), pxn(s.end));
+                        let rect = Rect {
+                            x: a,
+                            y: c - thick / 2.0,
+                            w: b - a,
+                            h: thick,
+                        };
+                        let label = it.label.as_ref().map(|l| {
+                            let label = ms.text(l, 160.0);
+                            let off = LABEL_GAP + label.width / 2.0;
+                            TextGeom {
+                                x: if s.up { b + off } else { a - off },
+                                y: c,
+                                label,
+                            }
+                        });
+                        (rect, label)
                     } else {
                         let Some(band) = &x_band else { continue };
-                        let e = pyn(t.end);
-                        let off = LABEL_GAP + label.height / 2.0;
-                        TextGeom {
-                            x: band.centre(t.category),
-                            y: if t.negative { e + off } else { e - off },
-                            label,
-                        }
+                        let thick = step_width(band.step, false);
+                        let c = px(cat);
+                        let (a, b) = step_extent(pyn(s.start), pyn(s.end));
+                        let rect = Rect {
+                            x: c - thick / 2.0,
+                            y: a,
+                            w: thick,
+                            h: b - a,
+                        };
+                        let label = it.label.as_ref().map(|l| {
+                            let label = ms.text(l, column_wrap(band.step));
+                            let off = LABEL_GAP + label.height / 2.0;
+                            TextGeom {
+                                x: c,
+                                y: if s.up { a - off } else { b + off },
+                                label,
+                            }
+                        });
+                        (rect, label)
                     };
-                    g.totals.push(geom);
+                    bars.push((rect, s));
+                    g.items.push(ItemGeom {
+                        row: it.row,
+                        series: None,
+                        shape: Shape::Step {
+                            rect,
+                            kind: s.kind(),
+                        },
+                        label,
+                        tip: tip_of(it),
+                        data: data_of(it),
+                    });
                 }
+                // A connector runs at the running sum from one bar's far side to the next
+                // bar's near side.
+                for w in bars.windows(2) {
+                    let [(r0, s0), (r1, s1)] = w else { continue };
+                    if !s1.joined {
+                        continue;
+                    }
+                    g.connectors.push(if m.horizontal {
+                        let x = pxn(s0.end);
+                        (x, r0.y + r0.h, x, r1.y)
+                    } else {
+                        let y = pyn(s0.end);
+                        (r0.x + r0.w, y, r1.x, y)
+                    });
+                }
+                g.totals = totals(&mut ms, m);
             }
             MarkType::Line | MarkType::Area => {
                 let mut keys: Vec<Option<usize>> = Vec::new();
@@ -1386,7 +1607,7 @@ pub fn layout(
                     let high = py(&c.high);
                     // Above the wick, moved inward where it would cross the plot's side.
                     let label = it.label.as_ref().map(|l| {
-                        let label = ms.text(l, candle_wrap(spacing));
+                        let label = ms.text(l, column_wrap(spacing));
                         let half = label.width / 2.0;
                         TextGeom {
                             x: clamp(x, plot.x + half, plot.x + plot.w - half),

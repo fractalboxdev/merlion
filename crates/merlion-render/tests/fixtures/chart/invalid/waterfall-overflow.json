@@ -1,0 +1,14 @@
+{
+  "chart": 1,
+  "title": "A running sum past the binary64 range is refused",
+  "x": { "type": "band" },
+  "y": { "type": "linear" },
+  "data": [
+    { "step": "A", "change": 1.7e308 },
+    { "step": "B", "change": 1.7e308 },
+    { "step": "C", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "change", "measure": "kind" }
+  ]
+}

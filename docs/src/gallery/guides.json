@@ -134,6 +134,12 @@
     },
     {
       "kind": "chart",
+      "title": "A quarterly revenue bridge, as a waterfall",
+      "file": "crates/merlion-render/tests/fixtures/chart/waterfall-revenue.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "Run time against input size",
       "file": "crates/merlion-render/tests/fixtures/chart/log-scatter.json",
       "width": 560

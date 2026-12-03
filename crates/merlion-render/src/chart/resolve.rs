@@ -72,6 +72,8 @@ pub struct Item {
     pub share: Option<Rc<str>>,
     /// A candlestick's values, for an item of a candlestick mark.
     pub ohlc: Option<Box<Ohlc>>,
+    /// A bar's extent and running sum, for an item of a waterfall mark.
+    pub step: Option<Box<super::waterfall::Step>>,
 }
 
 /// One candle (specs/chart.md#candlesticks): `low` at or below `open` and `close`, and
@@ -98,7 +100,8 @@ pub struct Segment {
     pub outer: bool,
 }
 
-/// The sum of one stacked bar, written beyond the end of its stack.
+/// The sum of one stacked bar, written beyond the end of its stack, or of one waterfall
+/// bar drawn from zero.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StackTotal {
     /// Index into the category axis.
@@ -126,7 +129,8 @@ pub struct MarkData {
     pub stack: bool,
     /// Each stack runs from 0 to 100% of its own total.
     pub normalize: bool,
-    /// Stack totals, in category order, for a stacked bar with `total`.
+    /// Stack totals, in category order, for a stacked bar with `total`; the sums of the
+    /// total and absolute bars, in row order, for a waterfall with `total`.
     pub totals: Vec<StackTotal>,
 }
 
@@ -234,14 +238,14 @@ pub fn iso_time(s: &str) -> Option<i64> {
     Some(ms)
 }
 
-struct Ctx<'a> {
+pub(super) struct Ctx<'a> {
     positions: json::Positions<'a>,
     diags: &'a mut Diagnostics,
-    errors: usize,
+    pub(super) errors: usize,
 }
 
 impl Ctx<'_> {
-    fn error(&mut self, code: &'static str, start: usize, end: usize, message: String) {
+    pub(super) fn error(&mut self, code: &'static str, start: usize, end: usize, message: String) {
         self.errors += 1;
         self.diags.emit_lazy(Severity::Error, code, || {
             (self.positions.span(start, end), message)
@@ -250,7 +254,7 @@ impl Ctx<'_> {
 }
 
 /// The text a cell is written as, or `None` for null.
-fn cell_text(c: &Cell) -> Option<(&str, bool)> {
+pub(super) fn cell_text(c: &Cell) -> Option<(&str, bool)> {
     match c {
         Cell::Null => None,
         Cell::Str(s) => Some((s, false)),
@@ -259,7 +263,7 @@ fn cell_text(c: &Cell) -> Option<(&str, bool)> {
 }
 
 /// Reads `text` as a value on `axis` (categories are resolved later).
-fn read_value(
+pub(super) fn read_value(
     cx: &mut Ctx,
     axis: &Axis,
     text: &str,
@@ -484,6 +488,35 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 );
             }
         }
+        Waterfall => {
+            if (xs == ScaleType::Band && ys == ScaleType::Log)
+                || (ys == ScaleType::Band && xs == ScaleType::Log)
+            {
+                return fail(
+                    cx,
+                    "a waterfall draws totals from zero, which a log axis does not have",
+                );
+            }
+            let ok = (xs == ScaleType::Band && ys == ScaleType::Linear)
+                || (ys == ScaleType::Band && xs == ScaleType::Linear);
+            if !ok {
+                return fail(
+                    cx,
+                    "a waterfall mark needs one band axis and one linear axis",
+                );
+            }
+            let value = if xs == ScaleType::Band {
+                &spec.y
+            } else {
+                &spec.x
+            };
+            if value.zero == Some(false) {
+                return fail(
+                    cx,
+                    "a waterfall draws totals from zero, so its value axis cannot set `zero: false`",
+                );
+            }
+        }
     }
     if m.series.is_some() && m.tone != Tone::Series {
         return fail(
@@ -538,9 +571,16 @@ fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
     } else {
         0
     };
+    // A waterfall bar writes its measure in its attribute and its tooltip.
+    let measure = if mark.kind == MarkType::Waterfall {
+        2 * super::waterfall::MEASURE_BYTES
+    } else {
+        0
+    };
     positions_and_series
         .saturating_add(label)
         .saturating_add(share)
+        .saturating_add(measure)
         .saturating_add(mark.text.as_ref().map_or(0, |t| t.len().saturating_mul(2)))
 }
 
@@ -556,8 +596,10 @@ pub fn resolve(
     for mark in &spec.marks {
         fuel.burn(1)
             .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
-        // A stacked item's second unit covers its running sum and its share of the total.
-        let per_item = if mark.stack { 2 } else { 1 };
+        // A stacked item's second unit covers its running sum and its share of the total; a
+        // waterfall bar's covers its running sum.
+        let waterfall = mark.kind == MarkType::Waterfall;
+        let per_item = if mark.stack || waterfall { 2 } else { 1 };
         let mut charge_item = |row: Option<&Row>| {
             fuel.burn(per_item)
                 .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
@@ -568,8 +610,9 @@ pub fn resolve(
             Ok(())
         };
         if row_based(mark) {
+            // A waterfall draws every row, or fails.
             for row in &spec.data {
-                if complete_row(mark, row) {
+                if waterfall || complete_row(mark, row) {
                     charge_item(Some(row))?;
                 }
             }
@@ -590,10 +633,10 @@ pub fn resolve(
     Ok(resolved)
 }
 
-/// Drawn item text left for stack totals.
-struct TextBudget {
-    left: u64,
-    exceeded: bool,
+/// Drawn item text left for stack totals and waterfall sums.
+pub(super) struct TextBudget {
+    pub(super) left: u64,
+    pub(super) exceeded: bool,
 }
 
 fn resolve_values(
@@ -639,6 +682,9 @@ fn resolve_values(
         }
         if let Some(Channel::Field(f)) = &m.series {
             names.push(("series", f));
+        }
+        if let Some(f) = &m.measure {
+            names.push(("measure", f));
         }
         if let Some(f) = &m.label {
             names.push(("label", f));
@@ -741,7 +787,7 @@ fn resolve_values(
         (&spec.y, "y", y_domain, false),
     ] {
         let baseline = spec.marks.iter().any(|m| match m.kind {
-            MarkType::Bar => (spec.y.scale == ScaleType::Band) == on_x,
+            MarkType::Bar | MarkType::Waterfall => (spec.y.scale == ScaleType::Band) == on_x,
             MarkType::Area => !on_x && m.y2.is_none(),
             _ => false,
         });
@@ -751,7 +797,7 @@ fn resolve_values(
                 axis.start,
                 axis.end,
                 alloc::format!(
-                    "`/{}/domain`: must include zero for a bar or an area without `y2`",
+                    "`/{}/domain`: must include zero for a bar, a waterfall or an area without `y2`",
                     name
                 ),
             );
@@ -764,10 +810,28 @@ fn resolve_values(
     let mut marks = Vec::with_capacity(spec.marks.len());
     for (mi, m) in spec.marks.iter().enumerate() {
         let horizontal = match m.kind {
-            MarkType::Bar => spec.y.scale == ScaleType::Band,
+            MarkType::Bar | MarkType::Waterfall => spec.y.scale == ScaleType::Band,
             MarkType::Interval => m.x2.is_some(),
             _ => false,
         };
+        if m.kind == MarkType::Waterfall {
+            let items = super::waterfall::items(&mut cx, spec, mi, m, horizontal);
+            marks.push(MarkData {
+                kind: m.kind,
+                tone: m.tone,
+                items,
+                series: Vec::new(),
+                horizontal,
+                text: None,
+                thickness: None,
+                dash: false,
+                has_labels: m.label.is_some(),
+                stack: false,
+                normalize: false,
+                totals: Vec::new(),
+            });
+            continue;
+        }
         let row_based = row_based(m);
         let count = if row_based { spec.data.len() } else { 1 };
         let mut constants: [Option<Option<Val>>; CHANNELS.len()] = core::array::from_fn(|_| None);
@@ -790,6 +854,7 @@ fn resolve_values(
                 segment: None,
                 share: None,
                 ohlc: None,
+                step: None,
             };
             let mut candle: [Option<Val>; 4] = core::array::from_fn(|_| None);
             let mut missing = false;
@@ -1021,13 +1086,17 @@ fn resolve_values(
         return None;
     }
     for (mi, m) in marks.iter_mut().enumerate() {
+        let dom = if m.horizontal { x_domain } else { y_domain };
         if m.stack {
-            let (dom, bound) = if m.horizontal {
-                (x_domain, bound(0, "x"))
+            let bound = if m.horizontal {
+                bound(0, "x")
             } else {
-                (y_domain, bound(1, "y"))
+                bound(1, "y")
             };
             stack(&mut cx, spec, mi, m, &series, (dom, &bound), budget);
+        }
+        if m.kind == MarkType::Waterfall {
+            super::waterfall::run(&mut cx, spec, mi, m, dom, budget);
         }
     }
     // An authored domain is a promise about every value: a value outside it would draw
@@ -1038,8 +1107,9 @@ fn resolve_values(
         // A log axis places values by their written decimal, so it compares positions.
         let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
-            // A stack's extents were checked against the value axis as it was built.
-            if m.stack && m.horizontal == on_x {
+            // A stack's or waterfall's extents were checked against the value axis as they
+            // were built; a waterfall bar's value is a change, not a position.
+            if (m.stack || m.kind == MarkType::Waterfall) && m.horizontal == on_x {
                 continue;
             }
             for it in &m.items {

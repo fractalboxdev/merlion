@@ -13,6 +13,7 @@ use crate::chart::arc::{ArcData, ArcGeometry};
 use crate::chart::layout::{ChartGeometry, End, ItemGeom, LegendItem, Shape};
 use crate::chart::resolve::Resolved;
 use crate::chart::spec::{ArcSpec, MarkType, ScaleType, Spec, Tone};
+use crate::chart::waterfall::StepKind;
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::math::min;
@@ -87,9 +88,11 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             }
         }
     }
-    // Each stacked bar with `total` adds its totals as a table of its own.
+    // Each stacked bar with `total` adds its totals as a table of its own, and each
+    // waterfall its running sums.
     for (m, sm) in r.marks.iter().zip(&spec.marks) {
-        if m.totals.is_empty() {
+        let waterfall = m.kind == MarkType::Waterfall;
+        if m.totals.is_empty() && !waterfall {
             continue;
         }
         let (axis, channel) = if m.horizontal {
@@ -101,6 +104,20 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
         match channel {
             Some(crate::chart::spec::Channel::Field(f)) => out.push_str(&plain_label(f)),
             _ => out.push_str("category"),
+        }
+        if waterfall {
+            out.push_str(" | sum");
+            for it in &m.items {
+                let (Some(s), Some(c)) = (&it.step, if m.horizontal { &it.y } else { &it.x })
+                else {
+                    continue;
+                };
+                out.push('\n');
+                out.push_str(&plain_label(&c.raw));
+                out.push_str(" | ");
+                out.push_str(&s.sum);
+            }
+            continue;
         }
         out.push_str(" | total");
         for t in &m.totals {
@@ -247,7 +264,7 @@ fn direction(table: &Table, rising: bool) -> (String, String) {
     }
 }
 
-fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> {
+fn rules(t: &Table, small: f64, layers: bool, candles: bool, waterfall: bool) -> Vec<SourceRule> {
     let mut px = String::new();
     push_num(&mut px, small);
     let rule = |selector: &str, body: String| SourceRule {
@@ -347,8 +364,8 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> 
             ),
         ));
     }
-    // Candle rules appear only in a chart with a candlestick.
-    if candles {
+    // Direction rules appear only in a chart with a candlestick or a waterfall.
+    if candles || waterfall {
         out.push(rule(
             ".merlion-chart-up",
             alloc::format!("color:{};", t.var(Role::Ok, false)),
@@ -364,6 +381,16 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> 
         out.push(rule(
             ".merlion-chart-solid",
             String::from("fill:currentColor;stroke:currentColor;"),
+        ));
+    }
+    // The connector rule appears only in a chart with a waterfall.
+    if waterfall {
+        out.push(rule(
+            ".merlion-chart-connector",
+            alloc::format!(
+                "stroke:{};stroke-width:1;fill:none;",
+                t.var(Role::Muted, false)
+            ),
         ));
     }
     for k in 1..=crate::chart::MAX_SERIES as u8 {
@@ -614,6 +641,26 @@ fn item(
             attr(out, "stroke", colour);
             out.push_str(" stroke-width=\"1.25\"/>");
         }
+        Shape::Step { rect, kind } => {
+            let hollow = *kind == StepKind::Increase;
+            out.push_str("<rect");
+            attr(
+                out,
+                "class",
+                if hollow {
+                    "merlion-chart-hollow"
+                } else {
+                    "merlion-chart-solid"
+                },
+            );
+            attr_num(out, "x", rect.x);
+            attr_num(out, "y", rect.y);
+            attr_num(out, "width", rect.w);
+            attr_num(out, "height", rect.h);
+            attr(out, "fill", if hollow { bg } else { colour });
+            attr(out, "stroke", colour);
+            out.push_str(" stroke-width=\"1.25\"/>");
+        }
     }
     out.push_str("</g>");
 }
@@ -777,6 +824,10 @@ pub fn draw_chart(
         .marks
         .iter()
         .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
+    let waterfall = geom
+        .marks
+        .iter()
+        .any(|m| m.kind == MarkType::Waterfall && !m.items.is_empty());
     let mut scale = String::new();
     push_scale(&mut scale, spec, geom);
     let desc = match &spec.description {
@@ -796,7 +847,7 @@ pub fn draw_chart(
             font_size: geom.font_size,
         },
         opts,
-        &|t| rules(t, geom.small, layers, candles),
+        &|t| rules(t, geom.small, layers, candles, waterfall),
     );
     let t = &light;
 
@@ -819,10 +870,20 @@ pub fn draw_chart(
 
     let mark_open = |out: &mut String, m: &crate::chart::layout::MarkGeom| {
         out.push_str("<g");
+        // A waterfall's bars are bars to the viewer's crosshair (specs/chart-interaction.md).
+        let also = if m.kind == MarkType::Waterfall {
+            " merlion-chart-bar"
+        } else {
+            ""
+        };
         attr(
             out,
             "class",
-            &alloc::format!("merlion-chart-mark merlion-chart-{}", m.kind.as_str()),
+            &alloc::format!(
+                "merlion-chart-mark merlion-chart-{}{}",
+                m.kind.as_str(),
+                also
+            ),
         );
         let _ = write!(out, " data-merlion-mark=\"{}\">", m.index);
     };
@@ -889,9 +950,30 @@ pub fn draw_chart(
 
     for m in geom.marks.iter().filter(|m| m.kind != MarkType::Span) {
         mark_open(&mut out, m);
+        if !m.connectors.is_empty() {
+            let mut d = String::new();
+            for &(x1, y1, x2, y2) in &m.connectors {
+                pt(&mut d, 'M', x1, y1);
+                pt(&mut d, 'L', x2, y2);
+            }
+            out.push_str("<path class=\"merlion-chart-connector\"");
+            attr(&mut out, "d", &d);
+            out.push_str(" fill=\"none\"");
+            attr(&mut out, "stroke", &muted);
+            out.push_str(" stroke-width=\"1\"/>");
+        }
         for it in &m.items {
             let (class, colour) = match it.shape {
                 Shape::Candle { rising, .. } => direction(t, rising),
+                Shape::Step {
+                    kind: StepKind::Increase,
+                    ..
+                } => direction(t, true),
+                Shape::Step {
+                    kind: StepKind::Decrease,
+                    ..
+                } => direction(t, false),
+                Shape::Step { .. } => (String::from("merlion-chart-neutral"), t.lit(Role::Line)),
                 _ => paint(t, m.tone, m.kind, it.series),
             };
             item(&mut out, it, m.kind, &class, &colour, m.dash, &bg);
