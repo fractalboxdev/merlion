@@ -1,10 +1,12 @@
 // @fractalboxdev/merlion-view/interact-chart: a crosshair with a value readout, a legend that
 // hides series, a brush that reports an x range and linked crosshairs for merlion-chart/1
 // SVGs in <merlion-view> (specs/chart-interaction.md). The logic lives in
-// interact-chart-model.js; this layer reads the SVG, toggles classes and appends the guide and
-// the brush rect while they show. Clearing restores the SVG's markup exactly.
+// interact-chart-model.js and the DOM helpers it shares with interact-facet.js in
+// interact-chart-dom.js; this layer toggles classes and appends the guide and the brush rect
+// while they show. Clearing restores the SVG's markup exactly.
 import { MerlionView } from "./merlion-view.js";
-import { scaleOf, valueOf, indexType, nearest, toData, follow, walk, keysOf, mid, within, rowsOf, readout, guideAt, hide, local, NS, set } from "./interact-chart-model.js";
+import { scaleOf, valueOf, indexType, nearest, toData, follow, walk, mid, within } from "./interact-chart-model.js";
+import { keysOf, rowsOf, readout, guideAt, hide, local, NS, set } from "./interact-chart-dom.js";
 
 const HL = "var(--merlion-highlight,var(--merlion-accent,#0969da))";
 MerlionView.style(`[data-merlion-interactive] .merlion-chart-key{cursor:pointer}
@@ -44,6 +46,7 @@ export const chart = (host, svg) => {
   // Entries grouped by key, read once on first use; `keys` holds the visible ones by position.
   let groups;
   let keys = [];
+  let pos = []; // the keys' positions, for the search on each pointer move
   let at = -1;
   let sticky = false; // placed by a key or a tap, so the pointer leaving keeps it
   let own = false; // placed here, not by a linked chart
@@ -60,6 +63,7 @@ export const chart = (host, svg) => {
       if (es.length) keys.push({ ...g, es, at: mid(es) });
     }
     keys.sort((a, b) => a.at - b.at);
+    pos = keys.map((k) => k.at);
   };
 
   // Entries are measured in viewBox units once the SVG is rendered; an SVG under `display: none`
@@ -101,7 +105,7 @@ export const chart = (host, svg) => {
   };
 
   const inside = (q) => within(q, s.p);
-  const snap = (q, how) => (model(), show(nearest(keys.map((k) => k.at), q[+onY]), how));
+  const snap = (q, how) => (model(), show(nearest(pos, q[+onY]), how));
 
   // Hide and show series (specs/chart-interaction.md#legend).
   const apply = () => {

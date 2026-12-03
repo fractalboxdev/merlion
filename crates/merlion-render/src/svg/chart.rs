@@ -970,7 +970,21 @@ pub fn draw_chart(
         attr(&mut out, "data-merlion-panel", &p.value);
         push_plot(&mut out, &p.plot);
         out.push('>');
-        text(&mut out, &p.title, &small("merlion-chart-panel-title"), &fg);
+        // Every line of a wrapped title starts at the plot's left edge (specs/chart.md#grid).
+        label::push_label_flow(
+            &mut out,
+            &p.title.label,
+            p.title.x,
+            p.title.y,
+            &small("merlion-chart-panel-title"),
+            &fg,
+            &fg,
+            "",
+            &label::Flow {
+                left: true,
+                joins: &[],
+            },
+        );
         out.push('\n');
         plot_body(
             &mut out,

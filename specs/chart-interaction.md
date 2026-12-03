@@ -102,7 +102,7 @@ Small multiples ([chart.md § Facets](chart.md#facets)) draw one plot per panel:
 - **Tap.** A tap inside a plot box moves the crosshair to the nearest key there and keeps it when the pointer leaves. A tap on a legend key toggles its series; a tap anywhere else hides the crosshair.
 - **Guide and readout.** While it shows, one `<line class="merlion-chart-guide">`, appended to the panel's group, runs across the panel's plot box at the key's position, and every visible entry of the key in that panel has `merlion-lit`. The readout's heading is `{panel} · {key}`, with the panel's value as written; its rows follow [Crosshair](#crosshair) for the panel's entries only.
 - **Keyboard.** The keys of [Keyboard](#keyboard) walk one list: the first panel's keys in order of position, then the next panel's, in panel order. `ArrowRight` and `ArrowDown` move to the next key, from a panel's last key to the next panel's first, and wrap from the last panel to the first; `ArrowLeft` and `ArrowUp` move back. A keyboard move announces `{panel} · {key}`, then each row's text after `. `. `Esc` hides the crosshair, or passes to the base viewer when none shows. Digits toggle series.
-- **Legend.** As for one plot ([Legend](#legend)): a series hides in every panel at once, its key dims, the readout drops its entries, a key whose entries are all hidden leaves the list, and each key stands at the middle of its visible entries. **Show all** restores `svg.outerHTML` byte for byte.
+- **Legend.** As for one plot ([Legend](#legend)): a series hides in every panel at once, its key dims, the readout drops its entries, and a key whose entries are all hidden leaves the list. Each key moves to the middle of its visible entries, and each panel's keys are ordered again by position, so the walk keeps to the axis. **Show all** restores `svg.outerHTML` byte for byte.
 - Small multiples join no `link` group and have no brush: a key or a range in one panel names no place in another panel's rows. A plot drag pans when the view is zoomed in, as on any SVG. Pan, zoom and fullscreen are the base viewer's.
 
 ## Brush
@@ -196,9 +196,9 @@ The heatmap module adds two rules when it loads:
 | `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
 | Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
 | Its heatmap module, loaded only for a heatmap | ≤ 1.25 KB, enforced by the same script |
-| Its facet module, loaded only for small multiples | ≤ 1.25 KB, enforced by the same script. It imports the crosshair's readout, legend and hit-test helpers from `interact-chart-model.js`, which the chart module has already loaded, so the script counts its own bytes only |
+| Its facet module, loaded only for small multiples | ≤ 1.25 KB, enforced by the same script. It imports the pure logic in `interact-chart-model.js` and the crosshair's readout, legend and hit-test helpers in `interact-chart-dom.js`, both of which the chart module has already loaded and counts, so the script counts the facet module's own bytes only |
 | Model | Built once per adopted SVG on first use, O(E) bounding-box reads for E entries |
-| Per pointer move | One screen-transform read, a binary search over the keys, class changes on the previous and the new key's entries, one popover placement |
+| Per pointer move | One screen-transform read, a binary search over the key positions cached when the keys change, class changes on the previous and the new key's entries, one popover placement |
 | Per linked move | The same, in each follower |
 
 ## Determinism
@@ -207,7 +207,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 
 ## Testing
 
-**Unit (`node --test`, no DOM), on `interact-chart-model.js`:**
+**Unit (`node --test`, no DOM), on `interact-chart-model.js`, which names no DOM API; the DOM side shared with the facet module lives in `interact-chart-dom.js`:**
 
 - the nearest-key search: empty, one key, ties, and pointer positions before the first key and after the last;
 - the keyboard walk: from no key in either direction, and wrapping at both ends;
@@ -215,7 +215,9 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - reading values on a `log` axis as `log₁₀`, and rejecting zero, negative values and a domain end at or below zero;
 - reading each `time` value form (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS]Z`) as a UTC instant;
 - linked matching: exact text on `band`, the nearest key on a continuous axis, in decades on a `log` axis, and a value outside the domain or not a number;
-- parsing the root attributes, where a missing or malformed value leaves the module inactive.
+- parsing the root attributes, where a missing or malformed value leaves the module inactive;
+- a key's position as the middle of its entries, and the hit test of a plot box, edges included;
+- the model's source naming no DOM API.
 
 **Acceptance (Playwright, headless Chromium, chart fixtures rendered by `merlion render --chart` and inlined in `<merlion-view>`):**
 
@@ -235,6 +237,8 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - On `cell-retention`, the arrow keys walk a row and a column with wrapping, stay on a column of one cell and announce it again there, and announce each cell; `Esc` clears without panning and restores `svg.outerHTML`.
 - On a heatmap whose every value equals its diverging midpoint, pointing at a cell places the strip's line at the strip's centre.
 - On `facet-revenue-regions`, a single-plot chart page fetches no facet module and the faceted page does. Pointing at a key in a panel draws one guide, inside that panel's group, across that panel's plot box at the key, and reads out `{panel} · {key}` and the panel's value; between panels or over a title the crosshair hides and `svg.outerHTML` is restored. A tap keeps the key after the pointer leaves, and a tap off every plot clears it.
+- On a faceted dot chart where hiding a series moves a key past its neighbour, the arrow keys walk each panel's keys in order along the axis after the series hides.
+- On `time-lines`, a pointer move that stays on the lit key builds no array: the search runs over the cached key positions.
 - On the horizontal `facet-channel-years`, the arrow keys walk the first panel's keys, cross into the second panel and wrap at both ends, announcing `{panel} · {key}` and each row; digit `2` hides one series in both panels and drops it from the readout; **Show all** restores `svg.outerHTML`; fullscreen keeps the crosshair, and zoom and `Shift` + arrow keys move the drawing.
 
 TODO(owner): run axe-core over the acceptance pages once it is recorded in [licensing.md](licensing.md), as [interaction.md](interaction.md#testing) also requires.

@@ -128,7 +128,7 @@ for (const fullscreen of [false, true]) {
 
 // Charts (specs/chart-interaction.md#testing): fixtures rendered by the CLI, inlined in
 // <merlion-view> hosts on a page that imports only the base element.
-const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-arc.js", "interact-cell.js", "interact-facet.js"].map((name) => [
+const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-chart-dom.js", "interact-arc.js", "interact-cell.js", "interact-facet.js"].map((name) => [
   `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
 ]));
 /** Renders a chart fixture by name, or a spec given as JSON text. */
@@ -207,6 +207,26 @@ const rows = (svg, key, onY = false) => svg.evaluate((svg, [key, onY]) => {
     .filter((r) => !seen.has(r.join()) && seen.add(r.join()))
     .map((r) => r[1]);
 }, [key, onY]);
+
+test("a pointer move that stays on a key costs one search over cached positions", async () => {
+  const t = await openCharts([["time-lines"]]);
+  try {
+    const [px, py, pw, ph] = await t.plot();
+    await t.move(0, px + pw / 2, py + ph / 2);
+    assert.ok(await t.guide());
+    // Count the arrays built while the pointer moves within the same key's reach.
+    await t.page.evaluate(() => {
+      const map = Array.prototype.map;
+      window.maps = 0;
+      Array.prototype.map = function (...a) { window.maps++; return map.apply(this, a); };
+      window.unmap = () => (Array.prototype.map = map);
+    });
+    await t.move(0, px + pw / 2 + 0.5, py + ph / 2 + 3);
+    const maps = await t.page.evaluate(() => (window.unmap(), window.maps));
+    assert.equal(maps, 0);
+    assert.ok(await t.guide());
+  } finally { await t.page.close(); }
+});
 
 test("a chart loads the chart module and not the diagram module", async () => {
   const { page, fetched } = await openCharts([["time-lines"]]);
@@ -883,6 +903,42 @@ test("the arrow keys walk every panel's keys in order and announce the panel; th
     assert.notEqual(zoomed, view);
     await t.page.keyboard.press("Shift+ArrowRight");
     assert.notEqual(await svg.evaluate((s) => s.style.transform), zoomed);
+  } finally { await t.page.close(); }
+});
+
+test("after a legend toggle the keyboard walk follows each key's visible entries along the axis", async () => {
+  // Two panels of dots: key 10 has an A dot at 10 and a B dot moved to 90, so it stands at 50
+  // before 60 while both show, and at 90 after 60 once A hides.
+  const data = ["North", "South"].flatMap((panel) => [["A", "10", "1"], ["B", "90", "2"], ["B", "60", "3"]].map(([series, x, y]) => ({ panel, series, x, y })));
+  const spec = JSON.stringify({
+    chart: 1,
+    title: "t",
+    x: { type: "linear", domain: [0, 100] },
+    y: { type: "linear" },
+    facet: { field: "panel" },
+    data,
+    marks: [{ type: "dot", x: "x", y: "y", series: "series" }],
+  });
+  const t = await openCharts([[spec]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    await svg.evaluate((s) => {
+      for (const el of s.querySelectorAll('.merlion-chart-item[data-merlion-x="90"]')) el.dataset.merlionX = "10";
+    });
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.deepEqual((await t.readout())[0][0], "North · 10");
+    await t.page.keyboard.press("Escape");
+    await t.page.keyboard.press("1");
+    const walked = [];
+    for (let i = 0; i < 4; i++) {
+      await t.page.keyboard.press("ArrowRight");
+      walked.push((await t.readout())[0][0]);
+    }
+    assert.deepEqual(walked, ["North · 60", "North · 10", "South · 60", "South · 10"]);
+    const at = (await guidesOf(svg))[0][1];
+    await t.page.keyboard.press("ArrowLeft");
+    assert.ok((await guidesOf(svg))[0][1] < at, "the walk moves back along the axis");
   } finally { await t.page.close(); }
 });
 

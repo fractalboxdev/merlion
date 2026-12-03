@@ -1786,18 +1786,23 @@ pub(super) fn place(
             }
             MarkType::Rule => {
                 let width = m.thickness.unwrap_or(1.25);
+                // A note wraps to fit between the bounds, which in a faceted chart are its
+                // panel's column (specs/chart.md#grid).
+                let wrap = min(200.0, bounds.1 - bounds.0);
                 for it in items.iter().copied() {
                     let (shape, note) = if let Some(xv) = &it.x {
                         let x = px(xv);
                         let note = m.text.as_ref().map(|t| {
-                            let label = ms.text(t, 200.0);
+                            let label = ms.text(t, wrap);
                             let w = label.width;
-                            // Right of the line, else left of it, in the row above the
-                            // plot; a third note at the same place drops inside the plot.
+                            // Right of the line, else left of it, in the one-line row above
+                            // the plot; a third note at the same place, or a note of several
+                            // lines, drops inside the plot, moved into the bounds.
                             let right = (x + 4.0, x + 4.0 + w);
                             let left = (x - 4.0 - w, x - 4.0);
                             let free = |b: (f64, f64)| {
-                                b.0 >= bounds.0
+                                label.lines.len() <= 1
+                                    && b.0 >= bounds.0
                                     && b.1 <= bounds.1
                                     && !note_boxes
                                         .iter()
@@ -1808,7 +1813,9 @@ pub(super) fn place(
                             } else if free(left) {
                                 (left, false)
                             } else {
-                                (right, true)
+                                let shift = min(bounds.1 - right.1, 0.0);
+                                let lo = max(right.0 + shift, bounds.0);
+                                ((lo, lo + w), true)
                             };
                             if !inside {
                                 note_boxes.push(b);
@@ -1837,7 +1844,9 @@ pub(super) fn place(
                     } else if let Some(yv) = &it.y {
                         let y = py(yv);
                         let note = m.text.as_ref().map(|t| {
-                            let label = ms.text(t, 200.0);
+                            // Right-aligned with the plot and wrapped to its width, so it
+                            // stays clear of the y tick labels beside the plot.
+                            let label = ms.text(t, min(wrap, plot.w));
                             TextGeom {
                                 x: plot.x + plot.w - label.width / 2.0,
                                 y: y - 3.0 - label.height / 2.0,

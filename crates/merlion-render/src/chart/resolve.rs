@@ -789,6 +789,12 @@ fn resolve_values(
         diags,
         errors: 0,
     };
+    // Facet errors are independent of the marks, so they report beside the passes that
+    // stop resolving early.
+    let panels = panels.map(|(p, misses)| {
+        check_panels(&mut cx, spec, &p, &misses);
+        p
+    });
     if spec.x.scale == spec.y.scale && matches!(spec.x.scale, ScaleType::Band | ScaleType::Time) {
         cx.error(
             super::spec::E_SPEC,
@@ -846,10 +852,6 @@ fn resolve_values(
             }
         }
     }
-    let panels = panels.map(|(p, misses)| {
-        check_panels(&mut cx, spec, &p, &misses);
-        p
-    });
 
     // The outline reads like a table: category columns first, then values.
     let on_band = |f: &str| {
@@ -1341,16 +1343,22 @@ fn check_panels(cx: &mut Ctx, spec: &Spec, p: &Panels, misses: &[PanelMiss]) {
     let Some(f) = spec.facet.as_ref() else {
         return;
     };
-    if !spec.data.iter().any(|r| r.get(&f.field).is_some()) {
-        cx.error(
-            super::spec::E_SPEC,
-            f.field_at.0,
-            f.field_at.1,
-            alloc::format!(
-                "`/facet/field`: no row has the field `{}`",
-                crate::diag::excerpt(&f.field)
-            ),
-        );
+    // A field that is null in every row names no panel, so the chart would draw nothing.
+    let present = spec.data.iter().filter_map(|r| r.get(&f.field));
+    let field = crate::diag::excerpt(&f.field);
+    let missing = if present.clone().next().is_none() {
+        Some(alloc::format!(
+            "`/facet/field`: no row has the field `{field}`"
+        ))
+    } else if present.clone().all(|(c, ..)| cell_text(c).is_none()) {
+        Some(alloc::format!(
+            "`/facet/field`: `{field}` is null in every row, so no row has a panel"
+        ))
+    } else {
+        None
+    };
+    if let Some(message) = missing {
+        cx.error(super::spec::E_SPEC, f.field_at.0, f.field_at.1, message);
     }
     for (i, l) in f.domain.iter().flatten().enumerate() {
         let first = f.domain.iter().flatten().position(|o| o.text == l.text);

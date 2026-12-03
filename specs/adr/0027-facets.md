@@ -23,7 +23,7 @@ Every panel shares the chart's `x` and `y` scales, series and legend; there is n
 
 Every panel has the same plot box. The grid takes `columns`, by default the square root of the panel count rounded up, and drops a column while a plot would be under 120 px wide. A plot is two thirds of its column's width tall, from 110 to 260 px, or follows the categories on a band `y` axis. Panel titles sit above each plot; `y` tick labels appear in the first column only and `x` tick labels below the last panel of each column; the legend and axis titles appear once.
 
-The SVG root carries `data-merlion-facet` in place of `data-merlion-plot`. Each panel is a `merlion-chart-panel` group carrying `data-merlion-panel` and its own `data-merlion-plot`, with its title, axes, marks and labels inside. The outline has one section per panel. In the viewer, `interact-chart` loads `interact-facet.js` for a root with `data-merlion-facet`: a crosshair per panel, a readout headed `{panel} · {key}`, a keyboard walk through every panel's keys, and the legend toggle across panels. The readout, legend and hit-test helpers live in `interact-chart-model.js`, which both modules import, so the facet module fits the 1.25 KB budget of an optional module.
+The SVG root carries `data-merlion-facet` in place of `data-merlion-plot`. Each panel is a `merlion-chart-panel` group carrying `data-merlion-panel` and its own `data-merlion-plot`, with its title, axes, marks and labels inside. The outline has one section per panel. In the viewer, `interact-chart` loads `interact-facet.js` for a root with `data-merlion-facet`: a crosshair per panel, a readout headed `{panel} · {key}`, a keyboard walk through every panel's keys, and the legend toggle across panels. The readout, legend and hit-test helpers live in `interact-chart-dom.js`, which both modules import beside the DOM-free `interact-chart-model.js`, so the facet module fits the 1.25 KB budget of an optional module.
 
 ## Options considered
 
@@ -46,6 +46,6 @@ Comparison across panels, the reason to draw small multiples, ruled out a scale 
 - Easier: regional, per-platform and per-ticker comparisons are one spec, checked like every other, with each panel's rows in its own outline section.
 - Easier: a target, a release date or a threshold written once as a constant mark draws in every panel.
 - Harder: layout places marks into one of several plot boxes, so each placement rule reads its bounds from the panel's frame; stacking groups by panel as well as key.
-- Harder: `interact-chart-model.js` holds DOM helpers beside its pure functions, so two modules depend on their behaviour.
+- Harder: `interact-chart-dom.js` is a third chart module, and two modules depend on its behaviour.
 - Expensive to reverse: the member name `facet` and its `field`, `columns` and `domain`; the root attribute `data-merlion-facet`; the class `merlion-chart-panel` with `data-merlion-panel` and its own `data-merlion-plot`; the class `merlion-chart-panel-title`.
 - Unmeasured: no reader study sets the 120 px floor or the two-thirds aspect of a panel's plot.

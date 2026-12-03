@@ -4,7 +4,8 @@
 // panel group carries its own plot box: the crosshair snaps to the nearest key in the panel under
 // the pointer, and the readout names the panel. The legend hides a series in every panel. There is
 // no brush and no link. Clearing restores the SVG's markup exactly.
-import { walk, keysOf, mid, within, rowsOf, readout, guideAt, hide, local } from "./interact-chart-model.js";
+import { walk, mid, within } from "./interact-chart-model.js";
+import { keysOf, rowsOf, readout, guideAt, hide, local } from "./interact-chart-dom.js";
 
 /** Attaches to one host and faceted chart SVG and returns its cleanup. */
 export const facet = (host, svg) => {
@@ -15,6 +16,7 @@ export const facet = (host, svg) => {
   // A key shows while one of its entries does.
   const open = (x) => x.es.some(shows);
   let keys; // every panel's keys by position, panel by panel, read once on first use
+  let panels; // each panel's own keys
   let cur; // the lit key: { g, p, k, es, at }
   let sticky; // placed by a key or a tap, so the pointer leaving keeps it
   let guide;
@@ -23,11 +25,23 @@ export const facet = (host, svg) => {
   // measures every box as empty, so it builds nothing yet.
   const model = () => {
     if (keys || !svg.getClientRects().length) return;
-    keys = [];
-    for (const g of svg.querySelectorAll(".merlion-chart-panel")) {
+    panels = [...svg.querySelectorAll(".merlion-chart-panel")].map((g) => {
       const p = g.dataset.merlionPlot.split(" ").map(Number);
-      keys.push(...keysOf(g, onY).map((x) => ({ ...x, g, p, at: mid(x.es) })).sort((a, b) => a.at - b.at));
+      return keysOf(g, onY).map((x) => ({ ...x, g, p }));
+    });
+    order();
+  };
+  // Each key stands at the middle of its visible entries, or of all of them while every one is
+  // hidden; the walk takes a panel's keys in that order, then the next panel's.
+  const order = () => {
+    for (const ks of panels) {
+      for (const x of ks) {
+        const es = x.es.filter(shows);
+        x.at = mid(es.length ? es : x.es);
+      }
+      ks.sort((a, b) => a.at - b.at);
     }
+    keys = panels.flat();
   };
 
   // Light `key` and read it out; null clears. `how` is "key", "ptr" or "tap".
@@ -61,8 +75,7 @@ export const facet = (host, svg) => {
   // read out again, while one of its series shows.
   const apply = () => {
     hide(host, svg, hidden);
-    // A key stands at the middle of its visible entries.
-    for (const x of keys ?? []) x.at = mid(x.es.filter(shows));
+    if (panels) order();
     const c = cur;
     const how = sticky ? "tap" : "ptr";
     show(null, how);

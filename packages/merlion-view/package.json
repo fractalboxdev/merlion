@@ -53,6 +53,7 @@
     "interact-chart.js",
     "interact-chart.d.ts",
     "interact-chart-model.js",
+    "interact-chart-dom.js",
     "interact-arc.js",
     "interact-cell.js",
     "interact-facet.js"

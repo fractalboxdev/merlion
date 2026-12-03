@@ -312,34 +312,129 @@ fn tick_labels_sit_on_the_first_column_and_the_foot_of_each_column() {
     }
 }
 
+/// Every drawn text stays inside the chart and clear of every other, and each panel's
+/// title sits above its plot.
+fn assert_clear(name: &str, g: &ChartGeometry, w: f64) {
+    let texts = drawn_text(g);
+    for (i, (a, ta)) in texts.iter().enumerate() {
+        let ba = text_box(ta);
+        assert!(
+            ba.0 >= -0.01 && ba.2 <= w + 0.01,
+            "{name} at {w}: {a} leaves the chart: {ba:?}"
+        );
+        for (b, tb) in &texts[i + 1..] {
+            assert!(
+                !overlap(ba, text_box(tb)),
+                "{name} at {w}: {a} overlaps {b}"
+            );
+        }
+    }
+    for p in &g.panels {
+        assert!(
+            text_box(&p.title).3 <= p.plot.y,
+            "{name} at {w}: {}",
+            p.value
+        );
+    }
+}
+
 #[test]
 fn titles_ticks_labels_and_the_legend_never_overlap() {
     for (name, src) in FIXTURES {
         for w in [240.0, 320.0, 720.0] {
-            let (_, g) = stages(src, w);
-            let texts = drawn_text(&g);
-            for (i, (a, ta)) in texts.iter().enumerate() {
-                let ba = text_box(ta);
+            assert_clear(name, &stages(src, w).1, w);
+        }
+    }
+}
+
+#[test]
+fn every_line_of_a_wrapped_panel_title_starts_at_the_plot() {
+    let regions = [
+        String::from("North America and the Caribbean excluding Mexico"),
+        String::from("Europe"),
+    ];
+    let src = bars(&regions, r#"{"field": "region", "columns": 2}"#);
+    let (_, g) = stages(&src, 320.0);
+    assert!(g.panels[0].title.label.lines.len() > 1, "the title wraps");
+    let markup = svg(&src, 320.0);
+    for (p, group) in g.panels.iter().zip(panel_groups(&markup)) {
+        let title = &group[group.find("merlion-chart-panel-title").unwrap()..];
+        let title = &title[..title.find("</text>").unwrap()];
+        let xs: Vec<f64> = title
+            .match_indices("<tspan")
+            .map(|(i, _)| attr(&title[i..], "x").unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(xs.len(), p.title.label.lines.len(), "{}", p.value);
+        for x in xs {
+            assert!(
+                (x - p.plot.x).abs() < 0.01,
+                "{}: {x} vs {}",
+                p.value,
+                p.plot.x
+            );
+        }
+    }
+}
+
+#[test]
+fn rule_notes_stay_inside_their_panels_column() {
+    let rows: Vec<String> = names(6)
+        .iter()
+        .flat_map(|r| {
+            [("20", "12.5"), ("80", "31.25")]
+                .map(|(x, y)| format!(r#"{{"region": "{r}", "x": "{x}", "y": "{y}"}}"#))
+        })
+        .collect();
+    // A note about 150 px wide on a rule at the middle of the x domain, and a note wider
+    // than a plot on a rule across y, low in the plot.
+    let src = format!(
+        r#"{{
+  "chart": 1,
+  "title": "t",
+  "x": {{"type": "linear", "domain": [0, 100]}},
+  "y": {{"type": "linear"}},
+  "facet": {{"field": "region", "columns": 3}},
+  "data": [{}],
+  "marks": [
+    {{"type": "dot", "x": "x", "y": "y"}},
+    {{"type": "rule", "x": {{"value": "50"}}, "text": "Second-half target for all"}},
+    {{"type": "rule", "y": {{"value": "5"}}, "text": "Break-even volume for every region and every quarter of the year"}}
+  ]
+}}"#,
+        rows.join(", ")
+    );
+    for w in [240.0, 320.0, 720.0, 960.0] {
+        let (_, g) = stages(&src, w);
+        let (_, columns) = grid(&g);
+        if w == 720.0 {
+            assert_eq!(columns, 3);
+        }
+        for (i, p) in g.panels.iter().enumerate() {
+            // The column reaches at most halfway into the gap beside each neighbour's plot.
+            let col = i % columns;
+            let lo = if col == 0 {
+                0.0
+            } else {
+                let q = &g.panels[i - 1].plot;
+                q.x + q.w + COLUMN_GAP / 2.0
+            };
+            let hi = match g.panels.get(i + 1) {
+                Some(q) if col + 1 < columns => q.plot.x - COLUMN_GAP / 2.0,
+                _ => w,
+            };
+            let notes: Vec<&TextGeom> = p.marks.iter().flat_map(|m| &m.notes).collect();
+            assert_eq!(notes.len(), 2, "{w}: {}", p.value);
+            for n in notes {
+                let b = text_box(n);
                 assert!(
-                    ba.0 >= -0.01 && ba.2 <= w + 0.01,
-                    "{name} at {w}: {a} leaves the chart: {ba:?}"
-                );
-                for (b, tb) in &texts[i + 1..] {
-                    assert!(
-                        !overlap(ba, text_box(tb)),
-                        "{name} at {w}: {a} overlaps {b}"
-                    );
-                }
-            }
-            // A panel's title sits above its plot, clear of the panel above it.
-            for p in &g.panels {
-                assert!(
-                    text_box(&p.title).3 <= p.plot.y,
-                    "{name} at {w}: {}",
-                    p.value
+                    b.0 >= lo - 0.01 && b.2 <= hi + 0.01,
+                    "{w}: {} note {:?} leaves its column {lo}..{hi}",
+                    p.value,
+                    b
                 );
             }
         }
+        assert_clear("rule notes", &g, w);
     }
 }
 
@@ -616,6 +711,11 @@ fn every_invalid_fixture_names_its_json_path() {
             "`/facet/field`: no row has the field `area`",
         ),
         (
+            include_str!("fixtures/chart/invalid/facet-field-null.json"),
+            "E021",
+            "`/facet/field`: `region` is null in every row, so no row has a panel",
+        ),
+        (
             include_str!("fixtures/chart/invalid/facet-domain-twice.json"),
             "E021",
             "`/facet/domain/2`: \"North\" is listed twice",
@@ -692,6 +792,55 @@ fn check_reports_every_facet_error_at_once() {
             "`/data/1/region`: \"South\" is not in `/facet/domain`",
             "`/data/3/region`: \"East\" is not in `/facet/domain`",
         ]
+    );
+
+    // A facet error reports beside a mark error that stops resolving early.
+    let src = r#"{
+  "chart": 1,
+  "title": "t",
+  "x": {"type": "band"},
+  "y": {"type": "linear", "zero": false},
+  "facet": {"field": "region", "domain": ["North"]},
+  "data": [
+    {"region": "North", "q": "Q1", "v": "1"},
+    {"region": "South", "q": "Q1", "v": "2"}
+  ],
+  "marks": [{"type": "bar", "x": "q", "y": "v"}]
+}"#;
+    let messages: Vec<String> = check_chart(src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message)
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("`/marks/0`: a bar mark draws from zero")),
+        "{messages:?}"
+    );
+    assert!(
+        messages.contains(&String::from(
+            "`/data/1/region`: \"South\" is not in `/facet/domain`"
+        )),
+        "{messages:?}"
+    );
+    // The same with x and y both band.
+    let src = src.replace(
+        r#""y": {"type": "linear", "zero": false}"#,
+        r#""y": {"type": "band"}"#,
+    );
+    let messages: Vec<String> = check_chart(&src, false)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message)
+        .collect();
+    assert!(
+        messages.iter().any(|m| m.starts_with("`/y`")),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.starts_with("`/data/1/region`")),
+        "{messages:?}"
     );
 }
 

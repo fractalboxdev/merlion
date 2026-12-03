@@ -16,7 +16,9 @@ export const BUDGETS = [
   ["merlion-view/interact-chart", "../interact-chart.js", 3.5 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js", "./interact-facet.js"]],
   ["merlion-view/interact-arc", "../interact-arc.js", 1.25 * 1024, ["./merlion-view.js"]],
   ["merlion-view/interact-cell", "../interact-cell.js", 1.25 * 1024, ["./merlion-view.js"]],
-  ["merlion-view/interact-facet", "../interact-facet.js", 1.25 * 1024, ["./merlion-view.js", "./interact-chart-model.js"]],
+  // The facet module shares the model and the crosshair's DOM helpers with interact-chart,
+  // which has loaded and counts them.
+  ["merlion-view/interact-facet", "../interact-facet.js", 1.25 * 1024, ["./merlion-view.js", "./interact-chart-model.js", "./interact-chart-dom.js"]],
 ];
 
 let failed = false;
