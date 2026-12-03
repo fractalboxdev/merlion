@@ -293,6 +293,28 @@ impl Dec {
         self.add(&other.negated())
     }
 
+    /// The exact product `self × 10^k`.
+    pub fn scaled(&self, k: i64) -> Dec {
+        if self.is_zero() {
+            return Dec::zero();
+        }
+        Dec {
+            neg: self.neg,
+            digits: self.digits.clone(),
+            exp: self.exp.saturating_add(k),
+        }
+    }
+
+    /// The number of fractional digits the exact value has in plain notation: 0 for an
+    /// integer, 2 for `12.25`.
+    pub fn places(&self) -> u32 {
+        if self.is_zero() {
+            0
+        } else {
+            u32::try_from((-self.exp).max(0)).unwrap_or(u32::MAX)
+        }
+    }
+
     /// The order of the exact values, without aligning their exponents.
     pub fn compare(&self, other: &Dec) -> core::cmp::Ordering {
         use core::cmp::Ordering;

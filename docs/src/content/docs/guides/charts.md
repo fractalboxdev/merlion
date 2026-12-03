@@ -61,6 +61,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `span` | A shaded window across the plot, with an optional note |
 | `arc` | A donut or pie of one slice per row, in a chart without axes |
 | `cell` | A heatmap: one shaded cell per row, on two band axes |
+| `boxplot` | A box per category: quartiles, whiskers and outliers of the rows' values, on one band and one linear or log axis |
 
 ## Stacks
 
@@ -288,6 +289,55 @@ A matrix of cells on two band axes, each shaded by its value. Cohort retention r
 - The legend above the plot is a strip with the scale's ends as printed, and a diverging scale's midpoint. Ends too long to share a line take two. `legend: false` hides it.
 - When a column label does not fit its column, every column label turns upright. When the columns are narrower than an upright label, every second, third or later column keeps its label, starting from the first.
 - Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
+
+## Box plots
+
+One box per category, summarising every row's value in it. Sales cycles by segment, one row per closed deal:
+
+```json
+{
+  "chart": 1,
+  "title": "Enterprise deals take twice as long to close as mid-market ones, 68.5 days against 34 at the median",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Days from first meeting to signature" },
+  "data": [
+    { "segment": "SMB", "days": "14" },
+    { "segment": "SMB", "days": "9" },
+    { "segment": "SMB", "days": "21" },
+    { "segment": "SMB", "days": "17" },
+    { "segment": "SMB", "days": "12" },
+    { "segment": "SMB", "days": "19" },
+    { "segment": "SMB", "days": "58" },
+    { "segment": "SMB", "days": "16" },
+    { "segment": "Mid-market", "days": "31" },
+    { "segment": "Mid-market", "days": "26" },
+    { "segment": "Mid-market", "days": "38" },
+    { "segment": "Mid-market", "days": "44" },
+    { "segment": "Mid-market", "days": "29" },
+    { "segment": "Mid-market", "days": "35" },
+    { "segment": "Mid-market", "days": "41" },
+    { "segment": "Mid-market", "days": "33" },
+    { "segment": "Enterprise", "days": "62" },
+    { "segment": "Enterprise", "days": "48" },
+    { "segment": "Enterprise", "days": "95" },
+    { "segment": "Enterprise", "days": "71" },
+    { "segment": "Enterprise", "days": "57" },
+    { "segment": "Enterprise", "days": "66" },
+    { "segment": "Enterprise", "days": "84" },
+    { "segment": "Enterprise", "days": "180" }
+  ],
+  "marks": [{ "type": "boxplot", "x": "segment", "y": "days" }]
+}
+```
+
+- A `boxplot` mark names two fields: the category on the band axis and the value on the linear or log axis. Rows that share a category form one box. Add `series` to draw boxes of several series side by side in each category, such as p50 and p95 latency by region.
+- The box runs from the first quartile to the third, and the thicker line across it is the median, so it stands out without colour. Enterprise's box runs from `60.75` to `86.75` days, with the median at `68.5`.
+- Quartiles are the type 7 quantiles of R, NumPy, pandas and a spreadsheet's `QUARTILE.INC`, so a reader gets the same numbers from the same rows. The median of an even count is the mean of the two middle values: Mid-market's 8 deals have `33` and `35` in the middle, so its median is `34`.
+- Each whisker reaches the furthest value within 1.5 interquartile ranges of the box. Values beyond that are outliers, drawn as rings at their values: SMB's 58-day deal and Enterprise's 180-day deal.
+- Statistics are exact decimals, so the median of `"0.1"` and `"0.2"` is `0.15`, and each prints with the most decimal places any value in the mark has, plus up to two where a quartile falls between two values.
+- A row without a value is skipped and counted in an `I041` note. A value that is not a number fails with `E022` naming its cell.
+- Use a band `y` axis for horizontal boxes when category names are long, as the valuation multiples in the gallery are.
+- Hover a box for `Enterprise | n 8 | min 48 | q1 60.75 | median 68.5 | q3 86.75 | max 180 | whiskers 48 to 95`, or an outlier for its row. The crosshair reads each box's median and quartiles, `68.5 (60.75 – 86.75)`. The outline lists every row as written, then a table of each box's count and seven statistics.
 
 ## A log axis
 
