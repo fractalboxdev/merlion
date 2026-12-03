@@ -182,7 +182,7 @@ The heatmap module adds two rules when it loads:
 
 | Item | Budget |
 |---|---|
-| `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
+| `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 4 KB, enforced by `scripts/size.mjs`. Every axis chart form reads out through this module, so each one that adds a readout term adds to it |
 | Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
 | Its heatmap module, loaded only for a heatmap | ≤ 1.25 KB, enforced by the same script |
 | Model | Built once per adopted SVG on first use, O(E) bounding-box reads for E entries |
