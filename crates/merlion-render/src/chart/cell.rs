@@ -22,7 +22,7 @@ use super::spec::{Axis, Cell, CellSpec, FillType, Lit, Row, E_SPEC};
 use crate::diag::{Diagnostics, Severity};
 use crate::fuel::Fuel;
 use crate::geometry::gantt::{Rect, TextGeom};
-use crate::math::{clamp, max, min, round};
+use crate::math::{ceil, clamp, max, min, round};
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout};
 use crate::RenderError;
@@ -88,8 +88,21 @@ pub struct FillDomain {
     pub hi: String,
     /// The midpoint of a diverging scale, as written.
     pub mid: Option<String>,
-    /// The midpoint's place in the domain, in thousandths from the low end.
-    pub mid_at: u32,
+    pub shading: Shading,
+}
+
+/// How the legend's strip shades along the domain, as the cells do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shading {
+    /// A sequential scale: the `accent` role from the lightest shade at the low end to the
+    /// full shade at the high end.
+    Rising,
+    /// A diverging scale: the lightest shade at the midpoint, its place in thousandths from
+    /// the low end, out to the full `danger` role at the low end and the full `accent` role
+    /// at the high end.
+    Split(u32),
+    /// A domain whose ends are equal: one role and shade across, the one every cell takes.
+    Flat(Side, u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -281,15 +294,13 @@ pub fn resolve(
             }
         }
     }
+    // A midpoint that is not a number has its own error, and is not also judged against the domain.
     let (mid, mid_text) = match &spec.fill.mid {
-        Some(l) => (
-            lit_value(&mut cx, l, "/fill/mid").unwrap_or_default(),
-            l.text.clone(),
-        ),
-        None => (Dec::zero(), String::from("0")),
+        Some(l) => (lit_value(&mut cx, l, "/fill/mid"), l.text.clone()),
+        None => (Some(Dec::zero()), String::from("0")),
     };
-    if let (FillType::Diverging, Some((lo, hi))) = (kind, &ends) {
-        let inside = lo.compare(&mid) == core::cmp::Ordering::Less
+    if let (FillType::Diverging, Some((lo, hi)), Some(mid)) = (kind, &ends, &mid) {
+        let inside = lo.compare(mid) == core::cmp::Ordering::Less
             && mid.compare(hi) == core::cmp::Ordering::Less;
         if !inside {
             // An implicit midpoint of 0 has no span of its own: point at the domain.
@@ -309,9 +320,9 @@ pub fn resolve(
             );
         }
     }
-    if cx.diags.has_errors() {
+    let Some(mid) = mid.filter(|_| !cx.diags.has_errors()) else {
         return Ok(None);
-    }
+    };
 
     let path =
         |row: usize, field: &str| super::spec::child(&alloc::format!("/data/{}", row), field);
@@ -541,10 +552,11 @@ pub fn resolve(
             lo: lo_text,
             hi: hi_text,
             mid: (kind == FillType::Diverging).then(|| mid_text.clone()),
-            mid_at: match kind {
-                FillType::Sequential => 0,
-                FillType::Diverging if span.is_zero() => 500,
-                FillType::Diverging => mid.sub(&lo).ratio(&span, 1_000) as u32,
+            shading: match kind {
+                FillType::Sequential if span.is_zero() => Shading::Flat(Side::Above, SHADE_FULL),
+                FillType::Sequential => Shading::Rising,
+                FillType::Diverging if span.is_zero() => Shading::Flat(Side::At, SHADE_FLOOR),
+                FillType::Diverging => Shading::Split(mid.sub(&lo).ratio(&span, 1_000) as u32),
             },
         }
     });
@@ -567,8 +579,7 @@ pub struct ScaleLegend {
     pub hi: TextGeom,
     /// A diverging scale's midpoint, drawn when it clears both ends.
     pub mid: Option<TextGeom>,
-    /// The midpoint's place along the strip, in thousandths from its left end.
-    pub mid_at: Option<u32>,
+    pub shading: Shading,
 }
 
 /// A cell's drawn parts.
@@ -584,9 +595,10 @@ pub struct CellGeometry {
     pub height: f64,
     pub font_size: f64,
     pub small: f64,
-    /// The grid of cells, without the gaps at its outer edges.
+    /// The grid of cells: the columns' and rows' equal steps. Each cell sits [`GAP`] / 2
+    /// inside its step, so the box includes those half gaps at its outer edges.
     pub plot: Rect,
-    /// Category labels: below each column, and left of each row.
+    /// Category labels: below each labelled column, and left of each row.
     pub x_ticks: Vec<AxisTick>,
     pub y_ticks: Vec<AxisTick>,
     /// The x labels turn 90° counter-clockwise and read upward.
@@ -606,8 +618,9 @@ fn scale_legend(
     width: f64,
     mut top: f64,
 ) -> (ScaleLegend, f64) {
+    let inner = width - 2.0 * PAD;
     let title = title.map(|l| {
-        let label = ms.text(l, width - 2.0 * PAD);
+        let label = ms.text(l, inner);
         let g = TextGeom {
             x: PAD + label.width / 2.0,
             y: top + label.height / 2.0,
@@ -619,12 +632,16 @@ fn scale_legend(
     let lo = ms.text(&d.lo, 1e9);
     let hi = ms.text(&d.hi, 1e9);
     let mid = d.mid.as_deref().map(|m| ms.text(m, 1e9));
-    let need =
-        lo.width + hi.width + LEGEND_GAP + mid.as_ref().map_or(0.0, |m| m.width + LEGEND_GAP);
-    let w = min(
-        max(clamp(round(0.3 * width), 120.0, 240.0), need),
-        width - 2.0 * PAD,
-    );
+    // The ends share one line when they fit the chart's inner width with a gap between
+    // them; otherwise the high end takes a second line, and no midpoint is printed.
+    let pair = lo.width + hi.width + LEGEND_GAP;
+    let stacked = pair > inner;
+    let need = if stacked {
+        max(lo.width, hi.width)
+    } else {
+        pair + mid.as_ref().map_or(0.0, |m| m.width + LEGEND_GAP)
+    };
+    let w = min(max(clamp(round(0.3 * width), 120.0, 240.0), need), inner);
     let strip = Rect {
         x: PAD,
         y: top,
@@ -632,7 +649,7 @@ fn scale_legend(
         h: STRIP_H,
     };
     top += STRIP_H + 3.0;
-    let line_h = max(lo.height, hi.height);
+    let hi_top = if stacked { top + lo.height + 2.0 } else { top };
     let lo = TextGeom {
         x: PAD + lo.width / 2.0,
         y: top + lo.height / 2.0,
@@ -640,22 +657,24 @@ fn scale_legend(
     };
     let hi = TextGeom {
         x: PAD + w - hi.width / 2.0,
-        y: top + hi.height / 2.0,
+        y: hi_top + hi.height / 2.0,
         label: hi,
     };
-    let mid_at = d.mid.as_ref().map(|_| d.mid_at);
-    let mid = mid.zip(mid_at).and_then(|(label, at)| {
-        let x = PAD + w * f64::from(at) / 1_000.0;
-        let half = label.width / 2.0;
-        let clear = x - half >= PAD + lo.label.width + LEGEND_GAP
-            && x + half <= PAD + w - hi.label.width - LEGEND_GAP;
-        clear.then(|| TextGeom {
-            x,
-            y: top + label.height / 2.0,
-            label,
-        })
-    });
-    top += line_h + 10.0;
+    let mid = match (mid, d.shading) {
+        (Some(label), Shading::Split(at)) if !stacked => {
+            let x = PAD + w * f64::from(at) / 1_000.0;
+            let half = label.width / 2.0;
+            let clear = x - half >= PAD + lo.label.width + LEGEND_GAP
+                && x + half <= PAD + w - hi.label.width - LEGEND_GAP;
+            clear.then(|| TextGeom {
+                x,
+                y: top + label.height / 2.0,
+                label,
+            })
+        }
+        _ => None,
+    };
+    top = max(lo.y + lo.label.height / 2.0, hi.y + hi.label.height / 2.0) + 10.0;
     (
         ScaleLegend {
             title,
@@ -663,7 +682,7 @@ fn scale_legend(
             lo,
             hi,
             mid,
-            mid_at,
+            shading: d.shading,
         },
         top,
     )
@@ -731,7 +750,16 @@ pub fn layout(
         .any(|c| c.split_whitespace().any(|w| ms.text(w, 1e9).width > room));
     let wrap = if upright { UPRIGHT_WRAP } else { room };
     let cols: Vec<LabelLayout> = data.x.iter().map(|c| ms.text(c, wrap)).collect();
-    let col_extent = cols.iter().fold(line_h, |a, l| {
+    // Upright labels stand side by side, each as wide as its lines are tall. When the
+    // tallest needs more than its column, with 4 px to spare, every k-th column from the
+    // first keeps its label, k being the fewest columns that hold it.
+    let every = if upright {
+        let across = cols.iter().fold(0.0f64, |a, l| max(a, l.height)) + 4.0;
+        max(ceil(across / step_x), 1.0) as usize
+    } else {
+        1
+    };
+    let col_extent = cols.iter().step_by(every).fold(line_h, |a, l| {
         max(a, if upright { l.width } else { l.height })
     });
 
@@ -804,6 +832,7 @@ pub fn layout(
         .into_iter()
         .zip(&data.x)
         .enumerate()
+        .step_by(every)
         .map(|(i, (label, cat))| {
             let pos = plot.x + (i as f64 + 0.5) * step_x;
             // An upright label turns about its centre, so its top end meets `label_top`.

@@ -27,9 +27,14 @@ export const cell = (host, svg) => {
     return t?.matches(".merlion-chart-cell>*") && svg.contains(t) ? t : null;
   };
 
-  // Light cell `el` and read it out; null clears. `how` is "key", "ptr" or "tap".
+  // Light cell `el` and read it out; null clears. `how` is "key", "ptr" or "tap". Every key
+  // move announces its cell, the lit one included.
   const show = (el, how) => {
     sticky = !!el && how !== "ptr";
+    const d = el?.dataset;
+    const head = d && `${d.merlionY} · ${d.merlionX}`;
+    const v = d?.merlionFill;
+    if (d && how === "key") host.say(`${head}: ${v}`);
     if (el === lit) return;
     lit?.classList.remove("merlion-lit");
     mark?.remove();
@@ -38,13 +43,11 @@ export const cell = (host, svg) => {
     host.toggleAttribute("data-merlion-state", !!el);
     if (!el) return host.tip(null);
     el.classList.add("merlion-lit");
-    const d = el.dataset;
-    const head = `${d.merlionY} · ${d.merlionX}`;
-    const v = d.merlionFill;
     if (strip) {
-      // The strip runs linearly from the domain's low end to its high end, as the shades do.
+      // The strip runs linearly from the domain's low end to its high end, as the shades do;
+      // a domain whose ends are equal shades it flat, and the guide stands at its centre.
       const n = (k) => +strip.getAttribute(k);
-      const x = n("x") + n("width") * (hi > lo ? Math.min(Math.max((v - lo) / (hi - lo), 0), 1) : 1);
+      const x = n("x") + n("width") * (hi > lo ? Math.min(Math.max((v - lo) / (hi - lo), 0), 1) : 0.5);
       mark = document.createElementNS("http://www.w3.org/2000/svg", "line");
       for (const [k, a] of [["class", "merlion-chart-guide"], ["x1", x], ["x2", x], ["y1", n("y") - 2], ["y2", n("y") + n("height") + 2]])
         mark.setAttribute(k, a);
@@ -56,7 +59,6 @@ export const cell = (host, svg) => {
       add(head).style.fontWeight = 600;
       add(v);
     });
-    if (how === "key") host.say(`${head}: ${v}`);
   };
 
   const onMove = (e) => {

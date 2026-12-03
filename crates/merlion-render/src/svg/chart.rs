@@ -10,7 +10,7 @@ use super::style::{self, SourceRule};
 use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
 use crate::chart::arc::{ArcData, ArcGeometry};
-use crate::chart::cell::{CellData, CellGeometry, Side, SHADE_FLOOR, SHADE_FULL};
+use crate::chart::cell::{CellData, CellGeometry, Shading, Side, SHADE_FLOOR, SHADE_FULL};
 use crate::chart::layout::{ChartGeometry, End, ItemGeom, LegendItem, Shape};
 use crate::chart::resolve::Resolved;
 use crate::chart::spec::{ArcSpec, CellSpec, MarkType, ScaleType, Spec, Tone};
@@ -1468,22 +1468,24 @@ pub fn draw_cell(
             text(&mut out, g, &small("merlion-chart-key-text"), &fg);
         }
         // The strip shades as the cells do: from the lightest shade at the low end to the
-        // full role at the high end, or out from the midpoint in each direction.
+        // full role at the high end, out from the midpoint in each direction, or in one
+        // shade across when the domain's ends are equal.
         let gradient = alloc::format!("{}-fill", id);
         out.push_str("<defs><linearGradient");
         attr(&mut out, "id", &gradient);
         out.push_str(" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">");
-        let stops: Vec<(u32, Side, u32)> = match l.mid_at {
-            Some(at) => alloc::vec![
+        let stops: Vec<(u32, Side, u32)> = match l.shading {
+            Shading::Split(at) => alloc::vec![
                 (0, Side::Below, SHADE_FULL),
                 (at, Side::Below, SHADE_FLOOR),
                 (at, Side::Above, SHADE_FLOOR),
                 (1_000, Side::Above, SHADE_FULL),
             ],
-            None => alloc::vec![
+            Shading::Rising => alloc::vec![
                 (0, Side::Above, SHADE_FLOOR),
                 (1_000, Side::Above, SHADE_FULL)
             ],
+            Shading::Flat(side, shade) => alloc::vec![(0, side, shade), (1_000, side, shade)],
         };
         for (offset, side, shade) in stops {
             let (class, colour) = cell_paint(&t, side);

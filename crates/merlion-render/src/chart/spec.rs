@@ -1139,17 +1139,22 @@ impl Reader<'_> {
             mid: None,
             label: None,
         };
+        // An unknown type has its own error; the midpoint is then read without judging it.
+        let mut typed = true;
         for (k, v) in m {
             if k == "type" {
                 match v.as_str() {
                     Some("sequential") => fill.kind = FillType::Sequential,
                     Some("diverging") => fill.kind = FillType::Diverging,
-                    _ => self.error(
-                        v.start,
-                        v.end,
-                        "/fill/type",
-                        "expected \"sequential\" or \"diverging\"",
-                    ),
+                    _ => {
+                        typed = false;
+                        self.error(
+                            v.start,
+                            v.end,
+                            "/fill/type",
+                            "expected \"sequential\" or \"diverging\"",
+                        )
+                    }
                 }
             }
         }
@@ -1157,7 +1162,7 @@ impl Reader<'_> {
             let p = child("/fill", k);
             match k.as_str() {
                 "domain" => fill.domain = self.lits(v, &p, 2, 2),
-                "mid" if fill.kind == FillType::Diverging => fill.mid = self.lit(v, &p),
+                "mid" if fill.kind == FillType::Diverging || !typed => fill.mid = self.lit(v, &p),
                 "mid" => self.error(
                     v.start,
                     v.end,

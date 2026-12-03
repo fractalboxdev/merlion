@@ -131,8 +131,9 @@ for (const fullscreen of [false, true]) {
 const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-arc.js", "interact-cell.js"].map((name) => [
   `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
 ]));
+/** Renders a chart fixture by name, or a spec given as JSON text. */
 const renderChart = (name, prefix) => {
-  const input = readFileSync(new URL(`crates/merlion-render/tests/fixtures/chart/${name}.json`, repo), "utf8");
+  const input = name.startsWith("{") ? name : readFileSync(new URL(`crates/merlion-render/tests/fixtures/chart/${name}.json`, repo), "utf8");
   const result = JSON.parse(execFileSync(binary, ["render", "--chart", "--json", "--id-prefix", prefix], { input, encoding: "utf8" }));
   assert.equal(result.error, null, JSON.stringify(result.diagnostics));
   return result.svg;
@@ -719,9 +720,11 @@ test("the arrow keys walk a heatmap's row and column with wrapping and announce 
     await t.page.keyboard.press("ArrowLeft");
     await t.page.keyboard.press("ArrowLeft");
     assert.equal(await head(), "Mar 2026 · Month 8", "wraps within the row");
-    // Down a column: Month 8 holds one cohort only, so the walk stays on it.
+    // Down a column: Month 8 holds one cohort only, so the walk stays on it and announces it again.
+    await t.host().evaluate((h) => { h.shadowRoot.querySelector('[role="status"]').textContent = ""; });
     await t.page.keyboard.press("ArrowDown");
     assert.equal(await head(), "Mar 2026 · Month 8");
+    assert.equal(await said(), `Mar 2026 · Month 8: ${cells.find((c) => c.x === "Month 8").value}`);
     await t.page.keyboard.press("ArrowRight");
     await t.page.keyboard.press("ArrowDown");
     assert.equal(await head(), "Apr 2026 · Month 1");
@@ -736,6 +739,25 @@ test("the arrow keys walk a heatmap's row and column with wrapping and announce 
     assert.deepEqual(await t.readout(), [null]);
     assert.equal(await svg.evaluate((s) => s.style.transform), view, "consumed keys never pan");
     assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+  } finally { await t.page.close(); }
+});
+
+test("a heatmap whose values are all equal marks the centre of its flat strip", async () => {
+  // Every cell at the diverging midpoint: the domain's ends are equal, and the strip is one shade.
+  const rows = ["Q1", "Q2", "Q3"].map((x) => `{"x": "${x}", "y": "EMEA", "v": "0.0"}`);
+  const spec = `{"chart": 1, "title": "No region moved", "x": {"type": "band"}, "y": {"type": "band"}, "fill": {"type": "diverging"}, "data": [${rows}], "marks": [{"type": "cell", "x": "x", "y": "y", "fill": "v"}]}`;
+  const t = await openCharts([[spec]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    assert.equal(await svg.getAttribute("data-merlion-fill-domain"), "0.0 0.0");
+    await t.page.mouse.move(...(await cellAt(t, 1)));
+    assert.deepEqual(await t.readout(), [["EMEA · Q2", "0.0"]]);
+    const mark = await svg.evaluate((s) => {
+      const strip = s.querySelector(".merlion-chart-strip");
+      const g = s.querySelector(".merlion-chart-scale>.merlion-chart-guide");
+      return g && { x: +g.getAttribute("x1"), want: +strip.getAttribute("x") + +strip.getAttribute("width") / 2 };
+    });
+    assert.ok(mark && Math.abs(mark.x - mark.want) < 1e-6, JSON.stringify(mark));
   } finally { await t.page.close(); }
 });
 

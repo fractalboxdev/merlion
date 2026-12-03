@@ -250,8 +250,8 @@ A matrix of cells on two band axes, each shaded by its value. Cohort retention r
 - Set `domain` when the scale has fixed ends, such as `[-1, 1]` for a correlation. Every value must then lie inside it.
 - Shades come from the exact ratio of the values as written, and each cell is its role's theme colour drawn at that shade over the background, so a heatmap follows the page's theme like every other chart.
 - `label` writes a field's value in the middle of each cell, with a halo that keeps it legible on the lightest and the darkest cell. Labels draw only when every label fits its cell.
-- The legend above the plot is a strip with the scale's ends as printed, and a diverging scale's midpoint. `legend: false` hides it.
-- When a column label does not fit its column, every column label turns upright.
+- The legend above the plot is a strip with the scale's ends as printed, and a diverging scale's midpoint. Ends too long to share a line take two. `legend: false` hides it.
+- When a column label does not fit its column, every column label turns upright. When the columns are narrower than an upright label, every second, third or later column keeps its label, starting from the first.
 - Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
 
 ## A log axis
