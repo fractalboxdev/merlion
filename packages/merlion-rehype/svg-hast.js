@@ -21,6 +21,7 @@ const PROPERTY = {
   "font-weight": "fontWeight",
   "marker-end": "markerEnd",
   "marker-start": "markerStart",
+  "paint-order": "paintOrder",
   "pointer-events": "pointerEvents",
   "stroke-dasharray": "strokeDashArray",
   "stroke-linecap": "strokeLineCap",
