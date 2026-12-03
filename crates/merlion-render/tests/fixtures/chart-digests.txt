@@ -11,3 +11,6 @@ candles-time.json c7cef81305d33bff e65e629cb3e268cb
 candles-band.json fe4790e5a8f41a3e 1d50f515c7aef5c5
 log-lines.json efb3bac68b61f124 a1e7f3b08e9ebb64
 log-scatter.json e0d896f6535832be 5286f9030d9552c1
+arc-ownership.json 439bc086b0e3427c 74a4e74009613768
+arc-budget.json 539f61f29d2a160e 9d5675446e17dc64
+arc-thin.json 5162c7d3c01e201b 4e4e8925eae6b083

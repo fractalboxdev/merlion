@@ -157,7 +157,7 @@ export interface ChartAxis {
   format?: { decimals?: number; prefix?: string; suffix?: string; group?: boolean } | string;
 }
 
-export interface ChartMark {
+export interface ChartAxisMark {
   type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick";
   x?: ChartChannel;
   y?: ChartChannel;
@@ -187,21 +187,51 @@ export interface ChartMark {
   total?: boolean;
 }
 
-/** `merlion-chart/1` (specs/chart.md). Unknown members are errors. */
-export interface ChartSpec {
+/** A donut or pie of one row per slice (specs/chart.md#arcs). Every member but `inner` names a field. */
+export interface ChartArcMark {
+  type: "arc";
+  /** The field of each slice's value, a decimal above zero. */
+  theta: string;
+  /** The field of each slice's series name, unique across rows. */
+  series: string;
+  /** A field whose value is written on or beside each slice, as written. */
+  label?: string;
+  /** A field whose value, `"series"` or `"neutral"`, sets each slice's tone. */
+  tone?: string;
+  /** The hole's radius as a fraction of the ring's, 0 (a pie) to 0.9. Default 0.6. */
+  inner?: number;
+  /** Text in the hole, up to 80 characters. Needs `inner` above 0. */
+  centre?: string;
+}
+
+export type ChartMark = ChartAxisMark | ChartArcMark;
+
+interface ChartSpecBase {
   chart: 1;
   /** The chart's accessible name, written into `<title>`; the host draws any visible title. */
   title: string;
   description?: string;
-  x: ChartAxis;
-  y: ChartAxis;
   data: Record<string, ChartValue | null>[];
-  marks: ChartMark[];
   series?: { domain: ChartValue[] };
   legend?: boolean;
+}
+
+/** A chart on two axes. */
+export interface ChartAxesSpec extends ChartSpecBase {
+  x: ChartAxis;
+  y: ChartAxis;
+  marks: ChartAxisMark[];
   /** Total SVG height in px, 120 to 2000, for charts without a band y axis. */
   height?: number;
 }
+
+/** A chart of one arc mark and no axes; it sets its own height. */
+export interface ChartArcSpec extends ChartSpecBase {
+  marks: [ChartArcMark];
+}
+
+/** `merlion-chart/1` (specs/chart.md). Unknown members are errors. */
+export type ChartSpec = ChartAxesSpec | ChartArcSpec;
 
 /** Renders a chart spec; a string is passed through, an object serialised. */
 export function renderChart(spec: ChartSpec | string, options?: RenderOptions): RenderResult;

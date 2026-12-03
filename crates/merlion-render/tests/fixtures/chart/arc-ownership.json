@@ -1,0 +1,13 @@
+{
+  "chart": 1,
+  "title": "Founders keep three quarters after the seed round",
+  "data": [
+    { "holder": "Founders", "pct": "77.8" },
+    { "holder": "Lead investor", "pct": "10.8" },
+    { "holder": "Employee pool", "pct": "8.6" },
+    { "holder": "Angels", "pct": "2.8" }
+  ],
+  "marks": [
+    { "type": "arc", "theta": "pct", "series": "holder", "label": "pct", "centre": "77.8% founders" }
+  ]
+}

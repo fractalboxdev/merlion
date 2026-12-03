@@ -1,0 +1,15 @@
+{
+  "chart": 1,
+  "title": "Salaries take most of the operating budget",
+  "description": "Pie chart of the 2026 operating budget by category, in millions of dollars.",
+  "data": [
+    { "category": "Salaries", "musd": 4.2, "text": "$4.2M" },
+    { "category": "Cloud", "musd": 1.15, "text": "$1.15M" },
+    { "category": "Office", "musd": 0.6, "text": "$0.6M" },
+    { "category": "Travel", "musd": 0.25, "text": "$0.25M" },
+    { "category": "Other", "musd": 0.4, "text": "$0.4M", "kind": "neutral" }
+  ],
+  "marks": [
+    { "type": "arc", "theta": "musd", "series": "category", "label": "text", "tone": "kind", "inner": 0 }
+  ]
+}

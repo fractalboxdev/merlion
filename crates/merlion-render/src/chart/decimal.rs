@@ -153,6 +153,62 @@ impl Dec {
         normalise(neg, digits, exp)
     }
 
+    /// The exact product `self × m`.
+    pub fn mul_small(&self, m: u64) -> Dec {
+        if m == 0 || self.is_zero() {
+            return Dec::zero();
+        }
+        let mut digits = Vec::with_capacity(self.digits.len() + 20);
+        let mut carry = 0u128;
+        for &d in &self.digits {
+            let p = u128::from(d) * u128::from(m) + carry;
+            digits.push((p % 10) as u8);
+            carry = p / 10;
+        }
+        while carry > 0 {
+            digits.push((carry % 10) as u8);
+            carry /= 10;
+        }
+        normalise(self.neg, digits, self.exp)
+    }
+
+    /// `n × self / total` rounded half up, from the exact ratio, for `0 ≤ self ≤ total`
+    /// and `total > 0` (specs/chart.md#slices). Any other pair gives 0 or `n`.
+    pub fn ratio(&self, total: &Dec, n: u64) -> u64 {
+        use core::cmp::Ordering;
+        if self.is_negative() || self.is_zero() || total.is_negative() || total.is_zero() {
+            return 0;
+        }
+        if self.compare(total) != Ordering::Less {
+            return n;
+        }
+        let scaled = self.mul_small(n);
+        // The largest q with q × total ≤ n × self, which lies in [0, n).
+        let (mut lo, mut hi) = (0u64, n);
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if total.mul_small(mid).compare(&scaled) == Ordering::Greater {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let rest = scaled.add(&total.mul_small(lo).negated());
+        if rest.mul_small(2).compare(total) == Ordering::Less {
+            lo
+        } else {
+            lo + 1
+        }
+    }
+
+    fn negated(&self) -> Dec {
+        Dec {
+            neg: !self.neg,
+            digits: self.digits.clone(),
+            exp: self.exp,
+        }
+    }
+
     /// The order of the exact values, without aligning their exponents.
     pub fn compare(&self, other: &Dec) -> core::cmp::Ordering {
         use core::cmp::Ordering;
@@ -530,5 +586,50 @@ mod tests {
         assert_eq!(t.to_plain(p), "999.999");
         let (t, p) = sum(&["-1000", "0.001"]);
         assert_eq!(t.to_plain(p), "-999.999");
+    }
+
+    #[test]
+    fn products_by_a_small_integer_are_exact() {
+        let v = |t: &str| Dec::parse(t).unwrap().value;
+        assert_eq!(
+            v("1.005").mul_small(1000).compare(&v("1005")),
+            core::cmp::Ordering::Equal
+        );
+        assert_eq!(
+            v("-0.25").mul_small(4).compare(&v("-1")),
+            core::cmp::Ordering::Equal
+        );
+        assert!(v("12.5").mul_small(0).is_zero());
+        let big = v("99999999999999999999.9").mul_small(u64::MAX);
+        assert_eq!(
+            big.to_plain(1),
+            "1844674407370955161498155325592629044838.5"
+        );
+    }
+
+    #[test]
+    fn ratios_round_half_up_from_the_exact_value() {
+        let r = |a: &str, t: &str, n: u64| {
+            Dec::parse(a)
+                .unwrap()
+                .value
+                .ratio(&Dec::parse(t).unwrap().value, n)
+        };
+        // 1.005 / 10 is 0.1005 exactly; its binary64 ratio lies below the half.
+        assert_eq!(r("1.005", "10", 1000), 101);
+        assert_eq!(r("1", "16", 1000), 63);
+        assert_eq!(r("1", "3", 36000), 12000);
+        assert_eq!(r("2", "3", 36000), 24000);
+        assert_eq!(r("1", "8", 1000), 125);
+        assert_eq!(r("0.0004", "1", 1000), 0);
+        assert_eq!(r("0.0005", "1", 1000), 1);
+        assert_eq!(r("777.8", "1000", 36000), 28001);
+        assert_eq!(r("1e-30", "1e30", 36000), 0);
+        assert_eq!(r("1e30", "1e30", 36000), 36000);
+        // Outside 0 < self < total, the ratio clamps.
+        assert_eq!(r("0", "5", 1000), 0);
+        assert_eq!(r("-1", "5", 1000), 0);
+        assert_eq!(r("5", "0", 1000), 0);
+        assert_eq!(r("6", "5", 1000), 1000);
     }
 }

@@ -9,9 +9,10 @@ use super::roles::BUILT_IN;
 use super::style::{self, SourceRule};
 use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
-use crate::chart::layout::{ChartGeometry, End, ItemGeom, Shape};
+use crate::chart::arc::{ArcData, ArcGeometry};
+use crate::chart::layout::{ChartGeometry, End, ItemGeom, LegendItem, Shape};
 use crate::chart::resolve::Resolved;
-use crate::chart::spec::{MarkType, ScaleType, Spec, Tone};
+use crate::chart::spec::{ArcSpec, MarkType, ScaleType, Spec, Tone};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::math::min;
@@ -574,16 +575,28 @@ fn item(
     out.push_str("</g>");
 }
 
-pub fn draw_chart(
-    spec: &Spec,
-    r: &Resolved,
-    geom: &ChartGeometry,
+/// What opens a chart SVG.
+struct Head<'a> {
+    id: &'a str,
+    width: f64,
+    height: f64,
+    /// Root attributes after `data-merlion-chart`, each with its leading space.
+    root: &'a str,
+    title: &'a str,
+    desc: &'a str,
+    font_size: f64,
+}
+
+/// Writes a chart's root, `<title>`, `<desc>`, stylesheet and background, and opens its
+/// diagram group, which the caller closes. `rules` builds the source rules of one theme
+/// layer. Returns the light layer's table.
+fn open(
+    out: &mut String,
+    head: &Head,
     opts: &RenderOptions,
-    id: &str,
-    _diags: &mut Diagnostics,
-) -> DrawOutput {
-    let id = safe_root_id(id);
-    let outline = outline_chart(spec, r);
+    rules: &dyn Fn(&Table) -> Vec<SourceRule>,
+) -> Table {
+    let id = head.id;
     let builtins: Vec<_> = BUILT_IN.iter().collect();
     let light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
     let dark = opts
@@ -591,48 +604,32 @@ pub fn draw_chart(
         .as_ref()
         .and_then(|p| p.dark.as_ref())
         .map(|p| Layer::new(Some(p), builtins));
-    let layers = geom.marks.iter().any(|m| {
-        m.items
-            .iter()
-            .any(|it| matches!(it.shape, Shape::Path { stacked: true, .. }))
-    });
-    let candles = geom
-        .marks
-        .iter()
-        .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
-    let light_rules = rules(&light.table, geom.small, layers, candles);
-    let dark_rules = dark
-        .as_ref()
-        .map(|d| rules(&d.table, geom.small, layers, candles));
-    let t = &light.table;
+    let light_rules = rules(&light.table);
+    let dark_rules = dark.as_ref().map(|d| rules(&d.table));
 
-    let mut out = String::new();
     out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\"");
-    attr(&mut out, "id", &id);
+    attr(out, "id", id);
     out.push_str(" viewBox=\"0 0 ");
-    push_num(&mut out, geom.width);
+    push_num(out, head.width);
     out.push(' ');
-    push_num(&mut out, geom.height);
+    push_num(out, head.height);
     out.push_str("\" width=\"100%\" style=\"max-width:");
-    push_num(&mut out, geom.width);
+    push_num(out, head.width);
     out.push_str("px\" role=\"img\"");
     attr(
-        &mut out,
+        out,
         "aria-labelledby",
         &alloc::format!("{id}-title {id}-desc"),
     );
     out.push_str(" class=\"merlion merlion-chart\" data-merlion-chart=\"1\"");
-    push_scale(&mut out, spec, geom);
-    attr(&mut out, "data-merlion-version", crate::VERSION);
+    out.push_str(head.root);
+    attr(out, "data-merlion-version", crate::VERSION);
     out.push_str(">\n");
     let _ = write!(out, "<title id=\"{id}-title\">");
-    push_escaped(&mut out, &spec.title);
+    push_escaped(out, head.title);
     out.push_str("</title>\n");
     let _ = write!(out, "<desc id=\"{id}-desc\">");
-    match &spec.description {
-        Some(d) => push_escaped(&mut out, d),
-        None => push_escaped(&mut out, &summary(spec, r)),
-    }
+    push_escaped(out, head.desc);
     out.push_str("</desc>\n");
     let font_css = if opts.font == FontMode::Embed {
         out.push_str(&crate::text::ofl_xml_comment());
@@ -657,9 +654,9 @@ pub fn draw_chart(
     };
     out.push_str("<style>");
     out.push_str(&style::build(
-        &id,
+        id,
         opts.font,
-        geom.font_size,
+        head.font_size,
         None,
         font_css.as_deref(),
         &light_style,
@@ -668,47 +665,106 @@ pub fn draw_chart(
     out.push_str("</style>\n");
     if opts.background {
         out.push_str("<rect class=\"merlion-bg\" x=\"0\" y=\"0\"");
-        attr_num(&mut out, "width", geom.width);
-        attr_num(&mut out, "height", geom.height);
-        attr(&mut out, "fill", &light.lit(Role::Bg));
+        attr_num(out, "width", head.width);
+        attr_num(out, "height", head.height);
+        attr(out, "fill", &light.lit(Role::Bg));
         out.push_str("/>");
     }
     out.push_str("<g class=\"merlion-diagram\"");
-    attr(&mut out, "font-family", theme::font_stack(opts.font));
-    attr_num(&mut out, "font-size", geom.font_size);
+    attr(out, "font-family", theme::font_stack(opts.font));
+    attr_num(out, "font-size", head.font_size);
     out.push_str(">\n");
+    light.table
+}
+
+/// The legend: a swatch and a name per entry, each painted by `paint_key`.
+fn push_legend(
+    out: &mut String,
+    legend: &[LegendItem],
+    names: &[alloc::rc::Rc<str>],
+    fg: &str,
+    paint_key: &dyn Fn(usize) -> (String, String),
+) {
+    if legend.is_empty() {
+        return;
+    }
+    out.push_str("<g class=\"merlion-chart-legend\">");
+    for k in legend {
+        let name = names.get(k.series).map_or("", AsRef::as_ref);
+        let (class, colour) = paint_key(k.series);
+        out.push_str("<g");
+        attr(out, "class", &alloc::format!("merlion-chart-key {}", class));
+        attr(out, "data-merlion-series", name);
+        attr(out, "color", &colour);
+        out.push_str("><rect class=\"merlion-chart-fill\"");
+        attr_num(out, "x", k.swatch.x);
+        attr_num(out, "y", k.swatch.y);
+        attr_num(out, "width", k.swatch.w);
+        attr_num(out, "height", k.swatch.h);
+        out.push_str(" rx=\"2\"");
+        attr(out, "fill", &colour);
+        out.push_str("/>");
+        text(
+            out,
+            &k.text,
+            "merlion-chart-key-text merlion-chart-small",
+            fg,
+        );
+        out.push_str("</g>");
+    }
+    out.push_str("</g>\n");
+}
+
+pub fn draw_chart(
+    spec: &Spec,
+    r: &Resolved,
+    geom: &ChartGeometry,
+    opts: &RenderOptions,
+    id: &str,
+    _diags: &mut Diagnostics,
+) -> DrawOutput {
+    let id = safe_root_id(id);
+    let outline = outline_chart(spec, r);
+    let layers = geom.marks.iter().any(|m| {
+        m.items
+            .iter()
+            .any(|it| matches!(it.shape, Shape::Path { stacked: true, .. }))
+    });
+    let candles = geom
+        .marks
+        .iter()
+        .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
+    let mut scale = String::new();
+    push_scale(&mut scale, spec, geom);
+    let desc = match &spec.description {
+        Some(d) => d.clone(),
+        None => summary(spec, r),
+    };
+    let mut out = String::new();
+    let light = open(
+        &mut out,
+        &Head {
+            id: &id,
+            width: geom.width,
+            height: geom.height,
+            root: &scale,
+            title: &spec.title,
+            desc: &desc,
+            font_size: geom.font_size,
+        },
+        opts,
+        &|t| rules(t, geom.small, layers, candles),
+    );
+    let t = &light;
 
     let muted = t.lit(Role::Muted);
     let bg = t.lit(Role::Bg);
     let fg = t.lit(Role::Fg);
     let small = |c: &str| alloc::format!("{} merlion-chart-small", c);
 
-    if !geom.legend.is_empty() {
-        out.push_str("<g class=\"merlion-chart-legend\">");
-        for k in &geom.legend {
-            let name = r.series.get(k.series).map_or("", AsRef::as_ref);
-            let (class, colour) = paint(t, Tone::Series, MarkType::Bar, Some(k.series));
-            out.push_str("<g");
-            attr(
-                &mut out,
-                "class",
-                &alloc::format!("merlion-chart-key {}", class),
-            );
-            attr(&mut out, "data-merlion-series", name);
-            attr(&mut out, "color", &colour);
-            out.push_str("><rect class=\"merlion-chart-fill\"");
-            attr_num(&mut out, "x", k.swatch.x);
-            attr_num(&mut out, "y", k.swatch.y);
-            attr_num(&mut out, "width", k.swatch.w);
-            attr_num(&mut out, "height", k.swatch.h);
-            out.push_str(" rx=\"2\"");
-            attr(&mut out, "fill", &colour);
-            out.push_str("/>");
-            text(&mut out, &k.text, &small("merlion-chart-key-text"), &fg);
-            out.push_str("</g>");
-        }
-        out.push_str("</g>\n");
-    }
+    push_legend(&mut out, &geom.legend, &r.series, &fg, &|k| {
+        paint(t, Tone::Series, MarkType::Bar, Some(k))
+    });
     if let Some(g) = &geom.y_title {
         text(
             &mut out,
@@ -845,6 +901,261 @@ pub fn draw_chart(
             &muted,
         );
     }
+    out.push_str("</g>\n</svg>\n");
+    DrawOutput { svg: out, outline }
+}
+
+/// The colour class and literal of a slice: its series colour, or the `line` role when
+/// neutral (specs/chart.md#slices).
+fn slice_paint(table: &Table, series: usize, neutral: bool) -> (String, String) {
+    if neutral {
+        (String::from("merlion-chart-neutral"), table.lit(Role::Line))
+    } else {
+        paint(table, Tone::Series, MarkType::Bar, Some(series))
+    }
+}
+
+/// The source rules of an arc chart: text, slices, leaders, inside labels and the centre.
+fn arc_rules(t: &Table, small: f64) -> Vec<SourceRule> {
+    let mut px = String::new();
+    push_num(&mut px, small);
+    let rule = |selector: &str, body: String| SourceRule {
+        selector: String::from(selector),
+        body,
+    };
+    let mut out = alloc::vec![
+        rule(
+            ".merlion-chart-small",
+            alloc::format!("font-size:{}px;", px)
+        ),
+        rule(
+            ".merlion-chart-label",
+            alloc::format!("fill:{};", t.var(Role::Fg, false))
+        ),
+        rule(
+            ".merlion-chart-key-text",
+            alloc::format!("fill:{};", t.var(Role::Fg, false))
+        ),
+        rule(
+            ".merlion-chart-centre",
+            alloc::format!("fill:{};", t.var(Role::Fg, false))
+        ),
+        rule(
+            ".merlion-chart-neutral",
+            alloc::format!("color:{};", t.var(Role::Line, false))
+        ),
+        rule(
+            ".merlion-chart-fill",
+            String::from("fill:currentColor;stroke:none;")
+        ),
+        rule(
+            ".merlion-chart-slice",
+            alloc::format!(
+                "fill:currentColor;stroke:{};stroke-width:1;stroke-linejoin:round;",
+                t.var(Role::Bg, false)
+            ),
+        ),
+        rule(
+            ".merlion-chart-leader",
+            alloc::format!(
+                "stroke:{};stroke-width:1;fill:none;",
+                t.var(Role::Muted, false)
+            ),
+        ),
+        rule(
+            ".merlion-chart-inside",
+            alloc::format!(
+                "paint-order:stroke;stroke:{};stroke-width:{}px;stroke-linejoin:round;",
+                t.var(Role::Bg, false),
+                crate::chart::arc::HALO
+            ),
+        ),
+    ];
+    for k in 1..=crate::chart::MAX_SERIES as u8 {
+        out.push(rule(
+            &alloc::format!(".merlion-chart-s{}", k),
+            alloc::format!("color:{};", t.series_var(k)),
+        ));
+    }
+    out
+}
+
+/// Hundredths of a degree as degrees, with at most two fractional digits.
+fn push_angle(out: &mut String, units: u32) {
+    push_num(out, f64::from(units) / 100.0);
+}
+
+/// An arc chart's generated `<desc>` (specs/chart.md#svg).
+fn arc_summary(spec: &ArcSpec, data: &ArcData) -> String {
+    alloc::format!(
+        "{} chart of {} by {}, {} slices, total {}.",
+        if spec.mark.inner > 0.0 {
+            "Donut"
+        } else {
+            "Pie"
+        },
+        plain_label(&spec.mark.theta),
+        plain_label(&spec.mark.series),
+        data.slices.len(),
+        data.total
+    )
+}
+
+/// An arc chart's outline: a summary line, a header, then one line per row.
+pub fn outline_arc(spec: &ArcSpec, data: &ArcData) -> String {
+    let m = &spec.mark;
+    let mut out = alloc::format!("Chart. {}.", plain_label(&spec.title));
+    let _ = write!(out, " {} rows.", spec.data.len());
+    out.push_str(" Series: ");
+    for (i, s) in data.slices.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&plain_label(
+            data.series.get(s.series).map_or("", AsRef::as_ref),
+        ));
+    }
+    let _ = write!(out, ". Total {}.", data.total);
+    let label = m
+        .label
+        .as_deref()
+        .filter(|f| *f != m.theta && *f != m.series);
+    out.push('\n');
+    out.push_str(&plain_label(&m.series));
+    out.push_str(" | ");
+    out.push_str(&plain_label(&m.theta));
+    if let Some(f) = label {
+        out.push_str(" | ");
+        out.push_str(&plain_label(f));
+    }
+    out.push_str(" | share");
+    let mut rows: Vec<&crate::chart::arc::Slice> = data.slices.iter().collect();
+    rows.sort_by_key(|s| s.row);
+    for s in rows {
+        out.push('\n');
+        out.push_str(&plain_label(
+            data.series.get(s.series).map_or("", AsRef::as_ref),
+        ));
+        out.push_str(" | ");
+        out.push_str(&s.value);
+        if label.is_some() {
+            out.push_str(" | ");
+            match &s.label {
+                Some(l) => out.push_str(&plain_label(l)),
+                None => out.push('-'),
+            }
+        }
+        out.push_str(" | ");
+        out.push_str(&s.share);
+    }
+    out
+}
+
+/// Draws an arc chart (specs/chart.md#arcs).
+pub fn draw_arc(
+    spec: &ArcSpec,
+    data: &ArcData,
+    geom: &ArcGeometry,
+    opts: &RenderOptions,
+    id: &str,
+) -> DrawOutput {
+    let id = safe_root_id(id);
+    let outline = outline_arc(spec, data);
+    let mut root = String::new();
+    attr(&mut root, "data-merlion-total", &data.total);
+    let desc = match &spec.description {
+        Some(d) => d.clone(),
+        None => arc_summary(spec, data),
+    };
+    let mut out = String::new();
+    let t = open(
+        &mut out,
+        &Head {
+            id: &id,
+            width: geom.width,
+            height: geom.height,
+            root: &root,
+            title: &spec.title,
+            desc: &desc,
+            font_size: geom.font_size,
+        },
+        opts,
+        &|t| arc_rules(t, geom.small),
+    );
+    let muted = t.lit(Role::Muted);
+    let bg = t.lit(Role::Bg);
+    let fg = t.lit(Role::Fg);
+    let name = |k: usize| data.series.get(k).map_or("", AsRef::as_ref);
+    let neutral = |k: usize| data.slices.iter().any(|s| s.series == k && s.neutral);
+
+    push_legend(&mut out, &geom.legend, &data.series, &fg, &|k| {
+        slice_paint(&t, k, neutral(k))
+    });
+
+    out.push_str("<g class=\"merlion-chart-mark merlion-chart-arc\" data-merlion-mark=\"0\">");
+    for (s, g) in data.slices.iter().zip(&geom.slices) {
+        let (class, colour) = slice_paint(&t, s.series, s.neutral);
+        out.push_str("<g");
+        attr(
+            &mut out,
+            "class",
+            &alloc::format!("merlion-chart-item {}", class),
+        );
+        let _ = write!(out, " data-merlion-row=\"{}\"", s.row);
+        attr(&mut out, "data-merlion-series", name(s.series));
+        attr(&mut out, "data-merlion-theta", &s.value);
+        attr(&mut out, "data-merlion-share", &s.share);
+        out.push_str(" data-merlion-angles=\"");
+        push_angle(&mut out, s.start);
+        out.push(' ');
+        push_angle(&mut out, s.end);
+        out.push('"');
+        attr(&mut out, "color", &colour);
+        out.push_str("><title>");
+        push_escaped(&mut out, name(s.series));
+        out.push_str(" | ");
+        push_escaped(&mut out, &s.value);
+        out.push_str(" | ");
+        push_escaped(&mut out, &s.share);
+        out.push_str("</title><path class=\"merlion-chart-slice\"");
+        attr(&mut out, "d", &g.d);
+        attr(&mut out, "fill", &colour);
+        attr(&mut out, "stroke", &bg);
+        out.push_str(" stroke-width=\"1\" stroke-linejoin=\"round\"/></g>");
+    }
+    out.push_str("</g>\n");
+
+    out.push_str("<g class=\"merlion-chart-labels\">");
+    for (s, g) in data.slices.iter().zip(&geom.slices) {
+        let Some(d) = &g.leader else { continue };
+        out.push_str("<path class=\"merlion-chart-leader\"");
+        attr(&mut out, "data-merlion-series", name(s.series));
+        attr(&mut out, "d", d);
+        out.push_str(" fill=\"none\"");
+        attr(&mut out, "stroke", &muted);
+        out.push_str(" stroke-width=\"1\"/>");
+    }
+    for (s, g) in data.slices.iter().zip(&geom.slices) {
+        let Some(l) = &g.label else { continue };
+        let mut attrs = String::new();
+        attr(&mut attrs, "data-merlion-series", name(s.series));
+        let class = if g.inside {
+            attr(&mut attrs, "stroke", &bg);
+            let _ = write!(
+                attrs,
+                " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
+                crate::chart::arc::HALO
+            );
+            "merlion-chart-label merlion-chart-inside merlion-chart-small"
+        } else {
+            "merlion-chart-label merlion-chart-small"
+        };
+        label::push_label_with(&mut out, &l.label, l.x, l.y, class, &fg, &fg, &attrs);
+    }
+    if let Some(c) = &geom.centre {
+        text(&mut out, c, "merlion-chart-centre", &fg);
+    }
+    out.push_str("</g>\n");
     out.push_str("</g>\n</svg>\n");
     DrawOutput { svg: out, outline }
 }

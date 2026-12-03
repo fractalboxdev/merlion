@@ -160,14 +160,67 @@ pub struct ChartGeometry {
     pub marks: Vec<MarkGeom>,
 }
 
-struct Measure<'a> {
-    size: f64,
-    tolerance: f64,
-    diags: &'a mut Diagnostics,
+pub(super) struct Measure<'a> {
+    pub(super) size: f64,
+    pub(super) tolerance: f64,
+    pub(super) diags: &'a mut Diagnostics,
+}
+
+/// The base font size of a chart and its small text size, 6/7 of it (specs/chart.md#layout).
+pub(super) fn font_sizes(opts: &RenderOptions) -> (f64, f64) {
+    let base = if opts.font_size.is_finite() && opts.font_size > 0.0 {
+        opts.font_size
+    } else {
+        14.0
+    };
+    (base, base * 6.0 / 7.0)
+}
+
+/// The legend above the plot: a swatch and a name per entry `(series, name)`, wrapping to
+/// the chart width. Returns the items and the top of what follows.
+pub(super) fn legend(
+    ms: &mut Measure,
+    entries: &[(usize, &str)],
+    width: f64,
+) -> (Vec<LegendItem>, f64) {
+    let mut legend = Vec::new();
+    let mut top = PAD;
+    if entries.is_empty() {
+        return (legend, top);
+    }
+    let mut x = PAD;
+    let mut row_h = 0.0f64;
+    for &(k, name) in entries {
+        let label = ms.text(name, 200.0);
+        let w = 10.0 + 6.0 + label.width;
+        if x > PAD && x + w > width - PAD {
+            x = PAD;
+            top += row_h + 4.0;
+            row_h = 0.0;
+        }
+        let h = max(label.height, 10.0);
+        legend.push(LegendItem {
+            series: k,
+            swatch: Rect {
+                x,
+                y: top + (h - 10.0) / 2.0,
+                w: 10.0,
+                h: 10.0,
+            },
+            text: TextGeom {
+                x: x + 16.0 + label.width / 2.0,
+                y: top + h / 2.0,
+                label,
+            },
+        });
+        row_h = max(row_h, h);
+        x += w + 16.0;
+    }
+    (legend, top + row_h + 10.0)
 }
 
 impl Measure<'_> {
-    fn text(&mut self, s: &str, wrap: f64) -> LabelLayout {
+    pub(super) fn text(&mut self, s: &str, wrap: f64) -> LabelLayout {
         let style = TextStyle {
             font_size: self.size,
             weight: Weight::Regular,
@@ -449,12 +502,7 @@ pub fn layout(
     opts: &RenderOptions,
     diags: &mut Diagnostics,
 ) -> Result<ChartGeometry, LayoutError> {
-    let base = if opts.font_size.is_finite() && opts.font_size > 0.0 {
-        opts.font_size
-    } else {
-        14.0
-    };
-    let small = base * 6.0 / 7.0;
+    let (base, small) = font_sizes(opts);
     let width = max(opts.target_width, 240.0);
     let mut ms = Measure {
         size: small,
@@ -471,39 +519,15 @@ pub fn layout(
     drawn.sort_unstable();
     drawn.dedup();
     let show_legend = spec.legend.unwrap_or(drawn.len() >= 2) && !drawn.is_empty();
-    let mut legend = Vec::new();
-    let mut top = PAD;
-    if show_legend {
-        let mut x = PAD;
-        let mut row_h = 0.0f64;
-        for &k in &drawn {
-            let label = ms.text(r.series.get(k).map_or("", AsRef::as_ref), 200.0);
-            let w = 10.0 + 6.0 + label.width;
-            if x > PAD && x + w > width - PAD {
-                x = PAD;
-                top += row_h + 4.0;
-                row_h = 0.0;
-            }
-            let h = max(label.height, 10.0);
-            legend.push(LegendItem {
-                series: k,
-                swatch: Rect {
-                    x,
-                    y: top + (h - 10.0) / 2.0,
-                    w: 10.0,
-                    h: 10.0,
-                },
-                text: TextGeom {
-                    x: x + 16.0 + label.width / 2.0,
-                    y: top + h / 2.0,
-                    label,
-                },
-            });
-            row_h = max(row_h, h);
-            x += w + 16.0;
-        }
-        top += row_h + 10.0;
-    }
+    let entries: Vec<(usize, &str)> = if show_legend {
+        drawn
+            .iter()
+            .map(|&k| (k, r.series.get(k).map_or("", AsRef::as_ref)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (legend, mut top) = legend(&mut ms, &entries, width);
 
     let y_title_label = spec
         .y

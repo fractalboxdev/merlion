@@ -1388,7 +1388,7 @@ fn ohlc(
 }
 
 /// A sum for a diagnostic: exact when short, else its binary64 value.
-fn sum_text(sum: &super::decimal::Dec, places: u32) -> String {
+pub(super) fn sum_text(sum: &super::decimal::Dec, places: u32) -> String {
     if sum.plain_len(places) <= 40 {
         sum.to_plain(places)
     } else {
