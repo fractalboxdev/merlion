@@ -3,10 +3,10 @@
 //   1. every fenced code block in README's "## Quick start" section appears verbatim in
 //      docs/src/content/docs/getting-started.md;
 //   2. every relative link in README.md names a file or directory that exists;
-//   3. README and the docs index carry the same guarantees table.
+//   3. README and the docs overview page carry the same guarantees table.
 // Exits 1 listing each mismatch.
 //
-//   node scripts/check-docs-alignment.mjs [README.md] [getting-started.md] [index.md]
+//   node scripts/check-docs-alignment.mjs [README.md] [getting-started.md] [overview.md]
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,7 +54,7 @@ export const relativeLinks = (md) => {
 /** The first Markdown table following a `## Guarantees` heading, as trimmed rows. */
 const guarantees = (md) => (section(md, "Guarantees") ?? "").split("\n").filter((l) => l.startsWith("|")).map((l) => l.trim());
 
-export const check = (readmePath, gettingStartedPath, indexPath) => {
+export const check = (readmePath, gettingStartedPath, overviewPath) => {
   const problems = [];
   const readme = readFileSync(readmePath, "utf8");
   const gettingStarted = readFileSync(gettingStartedPath, "utf8");
@@ -73,21 +73,21 @@ export const check = (readmePath, gettingStartedPath, indexPath) => {
   for (const link of relativeLinks(readme)) {
     if (!existsSync(resolve(dirname(readmePath), link))) problems.push(`${readmePath}: link to missing file ${link}`);
   }
-  if (indexPath) {
+  if (overviewPath) {
     const a = guarantees(readme);
-    const b = guarantees(readFileSync(indexPath, "utf8"));
-    if (a.length === 0 || a.join("\n") !== b.join("\n")) problems.push(`${readmePath}: the Guarantees table differs from ${indexPath}`);
+    const b = guarantees(readFileSync(overviewPath, "utf8"));
+    if (a.length === 0 || a.join("\n") !== b.join("\n")) problems.push(`${readmePath}: the Guarantees table differs from ${overviewPath}`);
   }
   return problems;
 };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const [readme, gs, index] = [
+  const [readme, gs, overview] = [
     process.argv[2] ?? resolve(ROOT, "README.md"),
     process.argv[3] ?? resolve(ROOT, "docs/src/content/docs/getting-started.md"),
-    process.argv[4] ?? resolve(ROOT, "docs/src/content/docs/index.md"),
+    process.argv[4] ?? resolve(ROOT, "docs/src/content/docs/overview.md"),
   ];
-  const problems = check(readme, gs, index);
+  const problems = check(readme, gs, overview);
   for (const p of problems) console.error(p);
   if (problems.length) process.exitCode = 1;
   else console.log("docs alignment: README quick start, links and guarantees match the docs site");

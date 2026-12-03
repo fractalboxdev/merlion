@@ -1,0 +1,393 @@
+---
+// The landing page: a gallery of every format Merlion draws. The tiles come from
+// src/gallery/landing.json, rendered to SVG by scripts/prepare.mjs through the WASM build;
+// each SVG is the core's own output, safe to inline (specs/svg-output.md).
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import landing from "../generated/landing.json";
+
+const { hero, tiles } = landing;
+// The hero's three overlapping renders. They repeat no tile and carry no information the
+// gallery lacks, so assistive technology skips them.
+const collage = `<div class="hero-collage" aria-hidden="true">${hero
+  .map((h, i) => `<div class="hero-card hero-card--${i + 1}">${h.svg}</div>`)
+  .join("")}</div>`;
+
+const GROUPS = [
+  { id: "all", label: "All" },
+  { id: "diagrams", label: "Diagrams" },
+  { id: "charts", label: "Charts" },
+  { id: "maps", label: "Maps" },
+] as const;
+
+const count = (group: string) => tiles.filter((t) => group === "all" || t.group === group).length;
+
+const STATS = [
+  { value: "0", label: "runtime dependencies, in Rust and in npm" },
+  { value: "98.2%", label: "of the mermaid corpus fits 720 px, against 81.0% for mermaid-dagre" },
+  { value: "0.19 ms", label: "median render time per diagram, native" },
+  { value: "1 core", label: "for the CLI and WebAssembly, byte-identical output" },
+];
+
+const NEXT = [
+  { href: "/getting-started/", title: "Get started", text: "The CLI, WebAssembly, rehype and Astro" },
+  { href: "/playground/", title: "Playground", text: "Edit Mermaid and watch it re-render in the browser" },
+  { href: "/gallery/", title: "Full gallery", text: "Every test fixture, rendered at build time" },
+  { href: "/overview/", title: "Guarantees and benchmark", text: "The output contract and the numbers behind it" },
+  { href: "/how-it-works/architecture/", title: "How it works", text: "The packages, the pipeline and each layout phase" },
+  { href: "/reference/specs/", title: "Specs", text: "Design documents and decision records" },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Merlion",
+    description:
+      "Merlion renders Mermaid diagrams, data charts, layer maps and architecture maps to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.",
+    template: "splash",
+    editUrl: false,
+    hero: {
+      title: "Diagrams and charts, drawn as plain SVG",
+      image: { html: collage },
+      tagline:
+        "Mermaid flowcharts, sequence, state and Gantt diagrams, quadrant charts and rings, plus data charts, layer maps and architecture maps from JSON specs. One no_std Rust core with zero dependencies renders them all, byte-identical as a CLI and as WebAssembly. Every picture below is its output.",
+      actions: [
+        { text: "Get started", link: "/getting-started/", icon: "right-arrow" },
+        { text: "Open the playground", link: "/playground/", variant: "minimal" },
+        { text: "Browse the gallery", link: "/gallery/", variant: "minimal" },
+      ],
+    },
+  }}
+>
+  <section class="landing not-content" aria-labelledby="gallery-heading">
+    <div class="landing-bar">
+      <h2 id="gallery-heading">Gallery</h2>
+      <p class="landing-note">
+        Rendered at build time, no Mermaid runtime on the page. Switch the theme in the header: the pictures restyle through CSS
+        alone.
+      </p>
+      <div class="landing-filters" role="group" aria-label="Show">
+        {
+          GROUPS.map((g) => (
+            <button type="button" data-filter={g.id} aria-pressed={g.id === "all" ? "true" : "false"}>
+              {g.label} <span class="landing-count">{count(g.id)}</span>
+            </button>
+          ))
+        }
+      </div>
+    </div>
+
+    <ul class="landing-grid">
+      {
+        tiles.map((t) => (
+          <li class:list={["landing-tile", t.size && `landing-tile--${t.size}`]} data-group={t.group}>
+            <div class="landing-art" set:html={t.svg} />
+            <div class="landing-caption">
+              <span class="landing-kind" data-kind={t.kind}>
+                {t.label}
+              </span>
+              <a class="landing-link" href={t.href}>
+                {t.title}
+              </a>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="landing not-content" aria-label="In numbers">
+    <ul class="landing-stats">
+      {
+        STATS.map((s) => (
+          <li>
+            <strong>{s.value}</strong>
+            <span>{s.label}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="landing not-content" aria-labelledby="next-heading">
+    <h2 id="next-heading">Where to go next</h2>
+    <ul class="landing-next">
+      {
+        NEXT.map((n) => (
+          <li>
+            <a href={n.href}>
+              <strong>{n.title}</strong>
+              <span>{n.text}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</StarlightPage>
+
+<script>
+  // Without JavaScript every tile shows; with it, the filter buttons narrow the grid.
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".landing-filters button");
+  const tiles = document.querySelectorAll<HTMLElement>(".landing-tile");
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      const group = button.dataset.filter;
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      for (const t of tiles) t.hidden = group !== "all" && t.dataset.group !== group;
+    });
+  }
+</script>
+
+<style>
+  .landing {
+    margin-block: 2.5rem;
+  }
+  .landing h2 {
+    font-size: var(--sl-text-2xl);
+    margin: 0;
+  }
+  .landing-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.5rem;
+    margin-block-end: 1.25rem;
+  }
+  .landing-note {
+    flex: 1 1 22rem;
+    margin: 0;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .landing-filters {
+    display: flex;
+    gap: 0.375rem;
+  }
+  .landing-filters button {
+    font: inherit;
+    font-size: var(--sl-text-sm);
+    padding: 0.3rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-gray-5);
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
+  }
+  .landing-filters button[aria-pressed="true"] {
+    background: var(--sl-color-text-accent);
+    border-color: var(--sl-color-text-accent);
+    color: var(--sl-color-black);
+  }
+  .landing-filters button:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+  .landing-count {
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .landing-grid {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    grid-auto-flow: dense;
+    gap: 1rem;
+  }
+  .landing-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+    background: var(--sl-color-bg);
+    overflow: hidden;
+    transition:
+      border-color 0.15s ease,
+      transform 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+  .landing-tile[hidden] {
+    display: none;
+  }
+  .landing-tile:hover,
+  .landing-tile:focus-within {
+    border-color: var(--sl-color-text-accent);
+    transform: translateY(-2px);
+    box-shadow: 0 0.5rem 1.5rem -0.75rem rgb(0 0 0 / 0.35);
+  }
+  @media (min-width: 50rem) {
+    .landing-tile--wide {
+      grid-column: span 2;
+    }
+  }
+  .landing-art {
+    height: 15rem;
+    padding: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .landing-tile--wide .landing-art {
+    height: 19rem;
+  }
+  /* The core sets max-width to the drawing's own width; a tile scales it to fit. */
+  .landing-art :global(svg) {
+    width: 100%;
+    height: 100%;
+    max-width: none !important;
+  }
+  .landing-caption {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.6rem 0.9rem 0.75rem;
+    border-top: 1px solid var(--sl-color-gray-6);
+  }
+  .landing-kind {
+    flex: none;
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sl-color-text-accent);
+  }
+  .landing-link {
+    color: var(--sl-color-white);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  /* The whole tile is the link's target; the SVG keeps its own tooltips underneath. */
+  .landing-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .landing-link:focus-visible {
+    outline: none;
+  }
+  .landing-tile:has(.landing-link:focus-visible) {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+
+  .landing-stats {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 1rem;
+  }
+  .landing-stats li {
+    margin: 0;
+    padding: 1rem 1.1rem;
+    border-radius: 0.75rem;
+    background: var(--sl-color-gray-6);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .landing-stats strong {
+    font-size: var(--sl-text-3xl);
+    line-height: 1.1;
+    color: var(--sl-color-white);
+    font-variant-numeric: tabular-nums;
+  }
+  .landing-stats span {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+
+  .landing-next {
+    list-style: none;
+    padding: 0;
+    margin: 1rem 0 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: 0.75rem;
+  }
+  .landing-next li {
+    margin: 0;
+  }
+  .landing-next a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    height: 100%;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+    text-decoration: none;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .landing-next a:hover,
+  .landing-next a:focus-visible {
+    border-color: var(--sl-color-text-accent);
+  }
+  .landing-next strong {
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-base);
+  }
+
+  :global(.hero-collage) {
+    position: relative;
+    width: min(32rem, 100%);
+    aspect-ratio: 6 / 5;
+  }
+  :global(.hero-card) {
+    position: absolute;
+    display: flex;
+    padding: 0.6rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+    background: var(--sl-color-bg);
+    box-shadow: 0 1.25rem 2.5rem -1.25rem rgb(0 0 0 / 0.45);
+  }
+  :global(.hero-card svg) {
+    width: 100%;
+    height: 100%;
+    max-width: none !important;
+  }
+  :global(.hero-card--1) {
+    top: 0;
+    left: 0;
+    width: 74%;
+    height: 56%;
+    rotate: -3deg;
+  }
+  :global(.hero-card--2) {
+    top: 16%;
+    right: 0;
+    width: 46%;
+    height: 60%;
+    rotate: 3deg;
+  }
+  :global(.hero-card--3) {
+    bottom: 0;
+    left: 8%;
+    width: 60%;
+    height: 44%;
+    rotate: -1deg;
+  }
+  /* On a narrow screen the hero image would sit above the title; the gallery follows anyway. */
+  @media (max-width: 50rem) {
+    :global(.hero-collage) {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .landing-tile {
+      transition: none;
+    }
+    .landing-tile:hover,
+    .landing-tile:focus-within {
+      transform: none;
+    }
+  }
+</style>
