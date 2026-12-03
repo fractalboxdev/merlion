@@ -143,6 +143,12 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             out.push_str(&t.text);
         }
     }
+    // Each box plot then adds its boxes as a table of its own.
+    for (m, sm) in r.marks.iter().zip(&spec.marks) {
+        if m.kind == MarkType::Boxplot {
+            outline_boxes(&mut out, m, sm, r);
+        }
+    }
     out
 }
 
@@ -157,6 +163,56 @@ fn size_fields(spec: &Spec) -> Vec<&str> {
         }
     }
     out
+}
+
+/// A box plot's table in the outline: a header line, then one line per box in drawing
+/// order, `{category} | {n} | {min} | {q1} | {median} | {q3} | {max} | {lower} | {upper}`,
+/// with the series after the category when the mark has `series`.
+fn outline_boxes(
+    out: &mut String,
+    m: &crate::chart::resolve::MarkData,
+    sm: &crate::chart::spec::Mark,
+    r: &Resolved,
+) {
+    use crate::chart::spec::Channel;
+    let (axis, channel) = if m.horizontal {
+        (&r.y, &sm.y)
+    } else {
+        (&r.x, &sm.x)
+    };
+    out.push('\n');
+    match channel {
+        Some(Channel::Field(f)) => out.push_str(&plain_label(f)),
+        _ => out.push_str("category"),
+    }
+    match &sm.series {
+        Some(Channel::Field(f)) => {
+            out.push_str(" | ");
+            out.push_str(&plain_label(f));
+        }
+        Some(Channel::Const(_)) => out.push_str(" | series"),
+        None => {}
+    }
+    out.push_str(" | n | min | q1 | median | q3 | max | lower whisker | upper whisker");
+    for b in &m.boxes {
+        out.push('\n');
+        out.push_str(&plain_label(
+            axis.categories.get(b.category).map_or("", AsRef::as_ref),
+        ));
+        if sm.series.is_some() {
+            out.push_str(" | ");
+            out.push_str(&plain_label(
+                b.series
+                    .and_then(|k| r.series.get(k))
+                    .map_or("", AsRef::as_ref),
+            ));
+        }
+        let _ = write!(out, " | {}", b.n);
+        for (_, v) in b.statistics() {
+            out.push_str(" | ");
+            out.push_str(&v.raw);
+        }
+    }
 }
 
 /// The role a candlestick mark reads `field` as, from the first candlestick that reads it.
@@ -188,6 +244,7 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
             (MarkType::Area, true, true) => "100% stacked area",
             (MarkType::Bar, true, false) => "stacked bar",
             (MarkType::Area, true, false) => "stacked area",
+            (MarkType::Boxplot, ..) => "box plot",
             (kind, ..) => kind.as_str(),
         };
         if !matches!(m.kind, MarkType::Rule | MarkType::Span) && !kinds.contains(&k) {
@@ -315,6 +372,7 @@ struct Kinds {
     layers: bool,
     candles: bool,
     waterfall: bool,
+    boxes: bool,
     bubbles: bool,
 }
 
@@ -323,6 +381,7 @@ fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
         layers,
         candles,
         waterfall,
+        boxes,
         bubbles,
     } = kinds;
     let mut px = String::new();
@@ -476,6 +535,17 @@ fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
                 "stroke:{};stroke-width:1;fill:none;",
                 t.var(Role::Muted, false)
             ),
+        ));
+    }
+    // Box and outlier rules appear only in a chart with a box plot.
+    if boxes {
+        out.push(rule(
+            ".merlion-chart-box",
+            String::from("fill:currentColor;fill-opacity:0.2;stroke:currentColor;"),
+        ));
+        out.push(rule(
+            ".merlion-chart-outlier>circle",
+            alloc::format!("fill:{};stroke:currentColor;", t.var(Role::Bg, false)),
         ));
     }
     for k in 1..=crate::chart::MAX_SERIES as u8 {
@@ -756,8 +826,115 @@ fn item(
             attr(out, "stroke", colour);
             out.push_str(" stroke-width=\"1.25\"/>");
         }
+        Shape::BoxPlot {
+            horizontal,
+            centre,
+            width,
+            lower,
+            q1,
+            median,
+            q3,
+            upper,
+            outliers,
+        } => box_plot(
+            out,
+            *horizontal,
+            (*centre, *width),
+            [*lower, *q1, *median, *q3, *upper],
+            outliers,
+            (colour, bg),
+        ),
     }
     out.push_str("</g>");
+}
+
+/// A box (specs/chart.md#box-plots): its whiskers and their caps as one path, the box from
+/// `q1` to `q3`, the median line across it, then one group per outlier with its row's
+/// values. `at` holds the lower whisker's end, `q1`, the median, `q3` and the upper
+/// whisker's end along the value axis.
+fn box_plot(
+    out: &mut String,
+    horizontal: bool,
+    (centre, width): (f64, f64),
+    at: [f64; 5],
+    outliers: &[crate::chart::layout::PointGeom],
+    (colour, bg): (&str, &str),
+) {
+    let [lower, q1, median, q3, upper] = at;
+    // A point at `v` along the value axis, `across` from the centre on the band axis.
+    let p = |d: &mut String, cmd: char, v: f64, across: f64| {
+        if horizontal {
+            pt(d, cmd, v, centre + across);
+        } else {
+            pt(d, cmd, centre + across, v);
+        }
+    };
+    let cap = width / 4.0;
+    let mut d = String::new();
+    for (a, b) in [(lower, q1), (q3, upper)] {
+        p(&mut d, 'M', a, 0.0);
+        p(&mut d, 'L', b, 0.0);
+    }
+    for end in [lower, upper] {
+        p(&mut d, 'M', end, -cap);
+        p(&mut d, 'L', end, cap);
+    }
+    out.push_str("<path class=\"merlion-chart-stroke merlion-chart-whisker\"");
+    attr(out, "d", &d);
+    out.push_str(" fill=\"none\"");
+    attr(out, "stroke", colour);
+    out.push_str(" stroke-width=\"1.25\"/>");
+    let (lo, hi) = (q1.min(q3), q1.max(q3));
+    let half = width / 2.0;
+    let (x, y, w, h) = if horizontal {
+        (lo, centre - half, hi - lo, width)
+    } else {
+        (centre - half, lo, width, hi - lo)
+    };
+    out.push_str("<rect class=\"merlion-chart-box\"");
+    attr_num(out, "x", x);
+    attr_num(out, "y", y);
+    attr_num(out, "width", w);
+    attr_num(out, "height", h);
+    attr(out, "fill", colour);
+    out.push_str(" fill-opacity=\"0.2\"");
+    attr(out, "stroke", colour);
+    out.push_str(" stroke-width=\"1.25\"/>");
+    let (x1, y1, x2, y2) = if horizontal {
+        (median, centre - half, median, centre + half)
+    } else {
+        (centre - half, median, centre + half, median)
+    };
+    line(
+        out,
+        "merlion-chart-stroke merlion-chart-median",
+        x1,
+        y1,
+        x2,
+        y2,
+        colour,
+    );
+    out.push_str(" stroke-width=\"2.5\"/>");
+    for o in outliers {
+        out.push_str("<g class=\"merlion-chart-outlier\"");
+        if let Some(row) = o.row {
+            let _ = write!(out, " data-merlion-row=\"{}\"", row);
+        }
+        for (name, value) in &o.data {
+            attr(out, name, value);
+        }
+        out.push_str("><title>");
+        for part in &o.tip {
+            push_escaped(out, part);
+        }
+        out.push_str("</title><circle");
+        attr_num(out, "cx", o.cx);
+        attr_num(out, "cy", o.cy);
+        let _ = write!(out, " r=\"{}\"", crate::chart::boxplot::OUTLIER_R);
+        attr(out, "fill", bg);
+        attr(out, "stroke", colour);
+        out.push_str(" stroke-width=\"1.25\"/></g>");
+    }
 }
 
 /// What opens a chart SVG.
@@ -950,6 +1127,10 @@ pub fn draw_chart(
         .marks
         .iter()
         .any(|m| m.kind == MarkType::Waterfall && !m.items.is_empty());
+    let boxes = geom
+        .marks
+        .iter()
+        .any(|m| m.kind == MarkType::Boxplot && !m.items.is_empty());
     let bubbles = r.size.is_some();
     let mut scale = String::new();
     push_scale(&mut scale, spec, geom);
@@ -982,6 +1163,7 @@ pub fn draw_chart(
                     layers,
                     candles,
                     waterfall,
+                    boxes,
                     bubbles,
                 },
             )
@@ -1011,8 +1193,9 @@ pub fn draw_chart(
 
     let mark_open = |out: &mut String, m: &crate::chart::layout::MarkGeom| {
         out.push_str("<g");
-        // A waterfall's bars are bars to the viewer's crosshair (specs/chart-interaction.md).
-        let also = if m.kind == MarkType::Waterfall {
+        // A waterfall's bars and a box plot's boxes are bars to the viewer's crosshair
+        // (specs/chart-interaction.md).
+        let also = if matches!(m.kind, MarkType::Waterfall | MarkType::Boxplot) {
             " merlion-chart-bar"
         } else {
             ""

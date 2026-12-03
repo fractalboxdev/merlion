@@ -26,3 +26,6 @@ normalize-survey.json 648c577a28302510 e3084ccc00e336b6
 bubble-software.json eaae52026cbd4443 e843bda7cee9022a
 bubble-countries.json b7afa8a5821c9fe7 bd14f2df542bb823
 slope-margins.json 621a1648d1fbdfb7 4fe2e59753057c8b
+boxplot-multiples.json cbf266f3cd956d9c 6d1f54412c3f0d9d
+boxplot-latency.json a8d171c5ca5ca7b6 9505612f1fd66440
+boxplot-salaries.json aea5990341dc194b 3fcec0470f3cb2d2

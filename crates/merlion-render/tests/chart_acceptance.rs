@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 28] = [
+const FIXTURES: [(&str, &str); 31] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -93,6 +93,18 @@ const FIXTURES: [(&str, &str); 28] = [
     (
         "slope-margins",
         include_str!("fixtures/chart/slope-margins.json"),
+    ),
+    (
+        "boxplot-multiples",
+        include_str!("fixtures/chart/boxplot-multiples.json"),
+    ),
+    (
+        "boxplot-latency",
+        include_str!("fixtures/chart/boxplot-latency.json"),
+    ),
+    (
+        "boxplot-salaries",
+        include_str!("fixtures/chart/boxplot-salaries.json"),
     ),
 ];
 
@@ -1259,6 +1271,7 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "time log",
                 "log log",
                 "log linear",
+                "log band",
                 "band band"
             ]
             .contains(&axes),
