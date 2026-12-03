@@ -19,7 +19,7 @@ Slope charts, a line through two categories with labelled dots at both ends, sha
 
 `size` is a channel on `dot`, a field or a constant, whose values are linear values above zero. A sized dot draws a circle of radius `max(3, R × √(v / M))`, where `M` is the scale's top and `R = clamp(round(width / 30), 12, 24)` px depends on the chart width alone, so area is proportional to the value and the size legend is laid out before the plot. A top-level `size` object takes a legend `label` and an optional `max`; without `max`, `M` is the largest size by exact decimal comparison. A size above `max` fails with `E022` at its JSON path, compared on the decimals as written, and every bad size is reported in one check.
 
-Each continuous axis of a chart with bubbles pads both ends by the largest drawn radius, at most a quarter of its length: ticks and domain are computed for the inner length, then the domain widens in proportion. A padded log domain is written to the root through a fixed-series `10^x` that returns exact powers of ten for integer exponents. Circles draw largest first at 0.6 fill opacity with a 1 px outline in the series colour. Each label tries right, left, above and below its circle and takes the first place that stays in the plot and keeps 2 px from every circle and every earlier label; a label with no place is not drawn, and the bubble's tooltip leads with it.
+Each continuous axis of a chart with bubbles pads both ends by the largest drawn radius, at most a quarter of its length: ticks and domain are computed for the inner length, then the domain widens in proportion. A padded log domain is written to the root through a fixed-series `10^x` that returns exact powers of ten for integer exponents. Within a mark, circles draw largest first at 0.6 fill opacity with a 1 px outline in the series colour. Each label tries right, left, above and below its circle and takes the first place that stays in the plot and keeps 2 px from every circle and every earlier label; a label with no place is not drawn, and the bubble's tooltip leads with it.
 
 The size legend shows the top, the smallest drawn size and the drawn size whose radius is nearest the middle of those two, each as written. The viewer reads a bubble as a dot entry and appends `, size {size}` to its readout.
 
@@ -41,7 +41,7 @@ For slope charts, a labelled dot in the first category of a band `x` axis labels
 
 ## Criteria
 
-Determinism and byte-identical native and WASM output ruled out iterative layouts: the radius scale, the padding and label placement each take one pass in a fixed order. Exact values in the output ruled out a binary64 comparison against `max`. The second-round review findings, text overlapping at 240 and 320 px and checks that stop at the first error, set the label and validation rules.
+Determinism and byte-identical native and WASM output ruled out iterative layouts: the radius scale, the padding and label placement each take one pass in a fixed order. Exact values in the output ruled out a binary64 comparison against `max`. Labels do not overlap at 240 and 320 px, which ruled out labelling every circle, and a check reports every bad size, not only the first.
 
 ## Consequences
 

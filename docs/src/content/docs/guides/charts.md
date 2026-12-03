@@ -318,8 +318,8 @@ A scatter whose circles carry a third value in their area. A market map plots gr
 - Both axes must be linear, log or time. Each axis pads by the largest radius, so every circle stays inside the plot.
 - The top-level `size` sets the scale: `label` titles the size legend, and `max` fixes the size drawn at the largest radius, so two charts can share a scale. A size above `max` fails with `E022`.
 - The size legend under the series legend shows the largest size, a middle one and the smallest, each as written. `legend: false` hides it with the series legend.
-- Larger circles draw first, and each is translucent with an outline, so overlapping circles stay readable.
-- A label sits beside its circle where it clears every circle and every other label; where it cannot, it is not drawn. Hover a bubble, or read the outline, for `Corvane | Infrastructure: 9.4, 31.2, size 48.6`.
+- Within a mark, larger circles draw first, and each is translucent with an outline, so overlapping circles stay readable.
+- A label sits beside its circle where it clears every circle and every other label; where it cannot, it is not drawn. Hover a bubble for `Corvane | Infrastructure: 9.4, 31.2, size 48.6`.
 - A zero, negative or missing size fails or skips the row as other values do, and every bad size is reported at once.
 
 ## A log axis

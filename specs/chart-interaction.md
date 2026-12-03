@@ -210,7 +210,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - On a line chart with a `time` x axis, hovering at a point's `x` shows one guide and a readout. The readout's heading and rows equal the points' `data-merlion-x` and `{series}: {data-merlion-y}`.
 - On grouped bars, hovering anywhere in a category's step shows that category. On bars with a `band` y axis, the guide is horizontal.
 - On `normalize-revenue-mix`, `normalize-market-share` and `normalize-survey`, the readout rows equal `{series}: {value} ({data-merlion-share})`, and on `normalize-survey` the first key reads out and announces each answer's count and share.
-- On `bubble-software` and `bubble-countries`, whose `x` axis is `log`, the readout rows equal `{series}: {y}, size {data-merlion-size}`. On `bubble-software`, `ArrowRight` reads out and announces `3.6. Infrastructure: 22.9, size 31.9`, and no circle of the size legend is lit.
+- On `bubble-software`, on a linear `x` axis, and `bubble-countries`, on a log `x` axis, the readout rows equal `{series}: {y}, size {data-merlion-size}`. On `bubble-software`, `ArrowRight` reads out and announces `3.6. Infrastructure: 22.9, size 31.9`, and no circle of the size legend is lit.
 - `ArrowRight` walks the keys in order and announces each readout. `Esc` hides the crosshair, and a second `Esc` in fullscreen closes the dialog.
 - A tap on a legend key hides exactly the elements carrying its series and dims the key. **Show all** restores `svg.outerHTML` byte for byte. Digit `2` toggles the second series.
 - A drag across a `time` axis dispatches one `merlion-brush` whose range matches the dragged positions to one second. A tap then dispatches `detail: null`. Zoomed in, the same drag pans and dispatches nothing.

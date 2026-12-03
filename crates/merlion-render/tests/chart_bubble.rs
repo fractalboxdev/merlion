@@ -670,3 +670,74 @@ fn sizes_count_toward_fuel_and_text() {
     let plain = src.replace(r#","size":"s""#, "");
     assert!(render_chart(&plain, &big).svg.is_some());
 }
+
+/// A first-category label that cannot go left goes right, and the right gutter holds it:
+/// every label stays inside the chart at every width.
+#[test]
+fn first_category_labels_stay_inside_the_chart() {
+    let one = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear"},
+        "data":[{"c":"A","v":"1","n":"A long label beside the one category here"}],
+        "marks":[{"type":"line","x":"c","y":"v"},{"type":"dot","x":"c","y":"v","label":"n"}]}"#;
+    let two = r#"{"chart":1,"title":"t","x":{"type":"band"},"y":{"type":"linear"},
+        "data":[{"c":"2023","s":"a","v":"61.2","n":"Infrastructure software 61.2%"},
+                {"c":"2026","s":"a","v":"64.1","n":"64.1%"}],
+        "marks":[{"type":"line","x":"c","y":"v","series":"s"},
+                 {"type":"dot","x":"c","y":"v","series":"s","label":"n"}]}"#;
+    for (name, src) in [("one", one), ("two", two), ("slope-margins", SLOPE)] {
+        for w in WIDTHS {
+            let (_, g) = stages(src, w);
+            let mut labels = 0;
+            for it in g.marks.iter().flat_map(|m| m.items.iter()) {
+                let Some(t) = &it.label else { continue };
+                let b = text_box(t);
+                assert!(
+                    b.x >= -0.01 && b.x + b.w <= g.width + 0.01,
+                    "{name} at {w}: {b:?}"
+                );
+                labels += 1;
+            }
+            assert!(labels > 0, "{name} at {w}");
+        }
+    }
+    // At 240 px the long first-category label of `two` goes right of its dot.
+    let (_, g) = stages(two, 240.0);
+    let dots = g
+        .marks
+        .iter()
+        .find(|m| m.kind == spec::MarkType::Dot)
+        .unwrap();
+    let first = &dots.items[0];
+    let Shape::Dot { cx, .. } = first.shape else {
+        panic!("a dot")
+    };
+    assert!(text_box(first.label.as_ref().unwrap()).x > cx);
+}
+
+/// A `size` channel that does not read is the one error: the top-level scale is not
+/// also reported as lacking a sized dot.
+#[test]
+fn a_size_that_does_not_read_is_reported_once() {
+    for (channel, path, message) in [
+        (
+            r#"{"value":true}"#,
+            "/marks/0/size/value",
+            "expected a string or a number, found a boolean",
+        ),
+        (
+            r#"[1]"#,
+            "/marks/0/size",
+            "expected a field name or {\"value\": …}",
+        ),
+    ] {
+        let src = format!(
+            r#"{{"chart":1,"title":"t","x":{{"type":"linear"}},"y":{{"type":"linear"}},
+            "size":{{"label":"S"}},"data":[{{"a":"1","b":"2"}}],
+            "marks":[{{"type":"dot","x":"a","y":"b","size":{channel}}}]}}"#
+        );
+        assert_eq!(
+            errors(&src),
+            [("E021".to_string(), format!("`{path}`: {message}"))],
+            "{channel}"
+        );
+    }
+}

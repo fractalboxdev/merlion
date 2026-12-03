@@ -1104,6 +1104,14 @@ pub fn layout(
             let tick_w = y_labels.iter().fold(0.0f64, |a, l| max(a, l.1.width));
             plot_x = PAD + tick_w + 8.0;
             plot_w = max(width - plot_x - max(right_gutter, 12.0) - PAD, 40.0);
+            // First-category labels that the band cannot hold on the left go right, and
+            // take the right gutter other dot labels take. A narrower plot holds them no
+            // better, so the choice stands.
+            let n = r.x.categories.len().max(1);
+            if first_left && first_band_inset(plot_w, n, first_label_w).is_none() {
+                let gutter = max(right_gutter, first_label_w - DOT_R - LABEL_GAP + 8.0);
+                plot_w = max(width - plot_x - max(gutter, 12.0) - PAD, 40.0);
+            }
             // Candle labels wrap to the candle spacing; the tallest sets the top gutter.
             let mut above = None;
             if let Some(share) = candle_share {
@@ -1338,8 +1346,8 @@ pub fn layout(
     // Whether first-category labels go left: only when the band can start far enough in.
     let slope_left = first_left
         && first_band_inset(plot.w, r.x.categories.len().max(1), first_label_w).is_some();
-    // Every bubble's circle, and the bubble labels placed so far, largest bubble first
-    // (specs/chart.md#bubbles).
+    // Every bubble's circle, and the bubble labels placed so far in drawing order: mark by
+    // mark, each mark's largest circle first (specs/chart.md#bubbles).
     let circles: Vec<(f64, f64, f64)> = r
         .marks
         .iter()

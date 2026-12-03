@@ -1605,8 +1605,17 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
     let legend = get("legend").and_then(|v| r.boolean(v, "/legend"));
     let height = get("height").and_then(|v| r.number(v, "/height", 120.0, 2_000.0));
     let size = get("size").and_then(|v| r.size_scale(v));
+    // A mark that writes `size` has its own error when the channel does not read, so the
+    // scale is judged only against marks that write none.
+    let size_written = match get("marks").map(|v| &v.kind) {
+        Some(Kind::Arr(items)) => items.iter().any(|it| match &it.kind {
+            Kind::Obj(m) => m.iter().any(|(n, _)| n == "size"),
+            _ => false,
+        }),
+        _ => false,
+    };
     if let Some(s) = &size {
-        if !marks.iter().any(|mk| mk.size.is_some()) {
+        if !size_written && !marks.iter().any(|mk| mk.size.is_some()) {
             r.error(
                 s.start,
                 s.end,
