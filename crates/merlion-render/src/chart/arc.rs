@@ -118,9 +118,10 @@ fn linear(text: &str, is_number: bool) -> Option<Dec> {
     Dec::parse(text).map(|w| w.value)
 }
 
-/// Charges the mark and every row before resolving: one fuel unit each, and the drawn
-/// text of each slice (specs/chart.md#limits).
-fn charge(spec: &ArcSpec, fuel: &mut Fuel) -> Result<(), RenderError> {
+/// Charges the mark and every row before resolving: one fuel unit for the mark, two per
+/// row, one for its slice and one for its sum and shares, and the drawn text of each
+/// slice (specs/chart.md#limits). Returns the drawn text's bytes so far.
+fn charge(spec: &ArcSpec, fuel: &mut Fuel) -> Result<usize, RenderError> {
     let m = &spec.mark;
     let len = |row: &super::spec::Row, field: &str| {
         row.get(field)
@@ -131,7 +132,7 @@ fn charge(spec: &ArcSpec, fuel: &mut Fuel) -> Result<(), RenderError> {
         .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
     let mut bytes = 0usize;
     for row in &spec.data {
-        fuel.burn(1)
+        fuel.burn(2)
             .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
         let label = m.label.as_deref().map_or(0, |f| len(row, f));
         bytes = bytes
@@ -142,7 +143,7 @@ fn charge(spec: &ArcSpec, fuel: &mut Fuel) -> Result<(), RenderError> {
             return Err(RenderError::TooLarge { what: "chart text" });
         }
     }
-    Ok(())
+    Ok(bytes)
 }
 
 /// Resolves an arc chart's rows to slices. `Ok(None)` means errors went to `diags`.
@@ -152,7 +153,7 @@ pub fn resolve(
     diags: &mut Diagnostics,
     fuel: &mut Fuel,
 ) -> Result<Option<ArcData>, RenderError> {
-    charge(spec, fuel)?;
+    let bytes = charge(spec, fuel)?;
     let mut cx = Ctx {
         positions: json::Positions::new(src),
         diags,
@@ -399,6 +400,11 @@ pub fn resolve(
         total = total.add(&r.dec);
         places = places.max(r.places);
     }
+    // The total is drawn in plain decimal notation, so its length counts once toward the
+    // drawn-text limit, before its text is built (specs/chart.md#limits).
+    if total.plain_len(places) > MAX_DRAWN_TEXT_BYTES.saturating_sub(bytes) as u64 {
+        return Err(RenderError::TooLarge { what: "chart text" });
+    }
     // The largest slice, the first in series order among equal values, takes the rest.
     let mut largest = 0;
     for (i, r) in raws.iter().enumerate() {
@@ -441,7 +447,7 @@ pub fn resolve(
     Ok(Some(ArcData {
         slices,
         series,
-        total: resolve::sum_text(&total, places),
+        total: total.to_plain(places),
     }))
 }
 
@@ -486,16 +492,16 @@ fn deg(units: u32) -> f64 {
 }
 
 /// The slice from `a0` to `a1` (clockwise, in hundredths) as a region around the centre.
-struct Wedge {
+struct Sector {
     a0: u32,
     a1: u32,
     u0: (f64, f64),
     u1: (f64, f64),
 }
 
-impl Wedge {
-    fn new(a0: u32, a1: u32) -> Wedge {
-        Wedge {
+impl Sector {
+    fn new(a0: u32, a1: u32) -> Sector {
+        Sector {
             a0,
             a1,
             u0: polar(1.0, deg(a0)),
@@ -507,7 +513,7 @@ impl Wedge {
         self.a1 - self.a0
     }
 
-    /// Whether the point `p` lies in the wedge.
+    /// Whether the point `p` lies in the sector.
     fn holds(&self, p: (f64, f64)) -> bool {
         // Screen coordinates: clockwise from 12 o'clock is a positive cross product here.
         let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
@@ -522,13 +528,13 @@ impl Wedge {
 }
 
 /// Where the centre of a `w × h` box sits at angle `a` and `radius`, if the box grown by
-/// [`CLEAR`] lies inside the ring between `hole` and `r` and inside `wedge`.
+/// [`CLEAR`] lies inside the ring between `hole` and `r` and inside `sector`.
 fn fits(
     w: f64,
     h: f64,
     a: f64,
     radius: f64,
-    wedge: &Wedge,
+    sector: &Sector,
     r: f64,
     hole: f64,
 ) -> Option<(f64, f64)> {
@@ -546,12 +552,12 @@ fn fits(
     if nx * nx + ny * ny < hole * hole || (hole == 0.0 && nx == 0.0 && ny == 0.0) {
         return None;
     }
-    if !corners.iter().all(|&p| wedge.holds(p)) {
+    if !corners.iter().all(|&p| sector.holds(p)) {
         return None;
     }
-    // A wedge wider than a half turn is not convex: every corner must also lie within a
+    // A sector wider than a half turn is not convex: every corner must also lie within a
     // quarter turn of `a`, so the box cannot reach round to the gap.
-    if wedge.span() > TURN / 2 && wedge.span() < TURN {
+    if sector.span() > TURN / 2 && sector.span() < TURN {
         let u = polar(1.0, a);
         if corners.iter().any(|&(px, py)| px * u.0 + py * u.1 <= 0.0) {
             return None;
@@ -566,21 +572,21 @@ const SEARCH_STEP: u32 = 50;
 /// Where a label of `w × h` sits inside its slice (specs/chart.md#geometry): at the middle
 /// angle, else at the nearest angle in [`SEARCH_STEP`]s, after the middle first, where its
 /// box grown by [`CLEAR`] fits. `None` when no angle fits.
-fn inside_at(w: f64, h: f64, wedge: &Wedge, r: f64, hole: f64, inner: f64) -> Option<(f64, f64)> {
+fn inside_at(w: f64, h: f64, sector: &Sector, r: f64, hole: f64, inner: f64) -> Option<(f64, f64)> {
     let radius = r * max(0.62, (1.0 + inner) / 2.0);
     // Twice the middle angle, in hundredths, so a slice of odd span keeps its exact middle.
-    let mid2 = wedge.a0 + wedge.a1;
-    let steps = wedge.span() / SEARCH_STEP / 2;
+    let mid2 = sector.a0 + sector.a1;
+    let steps = sector.span() / SEARCH_STEP / 2;
     for k in 0..=steps {
         for sign in [1i64, -1] {
             if k == 0 && sign < 0 {
                 continue;
             }
             let a2 = i64::from(mid2) + sign * 2 * i64::from(k * SEARCH_STEP);
-            if a2 <= 2 * i64::from(wedge.a0) || a2 >= 2 * i64::from(wedge.a1) {
+            if a2 <= 2 * i64::from(sector.a0) || a2 >= 2 * i64::from(sector.a1) {
                 continue;
             }
-            if let Some(p) = fits(w, h, a2 as f64 / 200.0, radius, wedge, r, hole) {
+            if let Some(p) = fits(w, h, a2 as f64 / 200.0, radius, sector, r, hole) {
                 return Some(p);
             }
         }
@@ -768,10 +774,10 @@ pub fn layout(
 
     // Columns take width from the ring, which can push another label out of its slice:
     // repeat until no further label leaves.
-    let wedges: Vec<Wedge> = data
+    let sectors: Vec<Sector> = data
         .slices
         .iter()
-        .map(|s| Wedge::new(s.start, s.end))
+        .map(|s| Sector::new(s.start, s.end))
         .collect();
     let mut outside = alloc::vec![false; n];
     let mut r;
@@ -783,9 +789,9 @@ pub fn layout(
         r = max(min(preferred, width - 2.0 * PAD - left - right) / 2.0, 16.0);
         let hole = inner * r;
         let mut moved = false;
-        for (i, wedge) in wedges.iter().enumerate() {
+        for (i, sector) in sectors.iter().enumerate() {
             let Some(l) = &labels[i] else { continue };
-            if !outside[i] && inside_at(l.width, l.height, wedge, r, hole, inner).is_none() {
+            if !outside[i] && inside_at(l.width, l.height, sector, r, hole, inner).is_none() {
                 outside[i] = true;
                 moved = true;
             }
@@ -890,7 +896,7 @@ pub fn layout(
         .enumerate()
         .map(|(i, s)| {
             let label = labels[i].as_ref().filter(|_| !outside[i]).and_then(|l| {
-                inside_at(l.width, l.height, &wedges[i], r, hole, inner).map(|(x, y)| TextGeom {
+                inside_at(l.width, l.height, &sectors[i], r, hole, inner).map(|(x, y)| TextGeom {
                     x: cx + x,
                     y: cy + y,
                     label: l.clone(),

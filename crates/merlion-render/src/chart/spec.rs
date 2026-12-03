@@ -1094,12 +1094,20 @@ fn holds_arc(marks: Option<&Value>) -> bool {
     })
 }
 
-/// Reads a chart with axes. Errors go to `diags`; `None` means the spec cannot be drawn,
-/// and also that it is an arc chart, which [`read_chart`] returns.
+/// Reads a chart with axes. Errors go to `diags`; `None` means the spec cannot be drawn
+/// as a chart with axes. An arc chart, which [`read_chart`] returns, fails with `E021`.
 pub fn read(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Option<Spec> {
     match read_chart(src, max_depth, diags)? {
         Chart::Axes(spec) => Some(spec),
-        Chart::Arc(_) => None,
+        Chart::Arc(_) => {
+            diags.emit(
+                Severity::Error,
+                E_SPEC,
+                json::span(src, 0, 0),
+                String::from("an arc chart has no axes: read it with `read_chart`"),
+            );
+            None
+        }
     }
 }
 

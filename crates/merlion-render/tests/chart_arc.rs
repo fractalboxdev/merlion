@@ -220,6 +220,34 @@ fn shares_and_totals_come_from_exact_ratios() {
 }
 
 #[test]
+fn a_long_total_prints_in_plain_decimal() {
+    // 1e300 + 1e-300 is 602 characters in plain notation, far past any short form.
+    let src = r#"{"chart": 1, "title": "Far apart", "data": [
+      { "part": "Huge", "v": 1e300 }, { "part": "Tiny", "v": 1e-300 }
+    ], "marks": [{ "type": "arc", "theta": "v", "series": "part" }]}"#;
+    let out = render_chart(src, &opts(480.0));
+    assert_eq!(out.error, None, "{:?}", out.diagnostics);
+    let svg = out.svg.unwrap();
+    let root = &svg[..svg.find('>').unwrap()];
+    let total = format!("1{}.{}1", "0".repeat(300), "0".repeat(299));
+    assert_eq!(attr(root, "data-merlion-total"), Some(total.as_str()));
+}
+
+#[test]
+fn reading_an_arc_chart_as_one_with_axes_fails_with_e021() {
+    let mut diagnostics = Diagnostics::new(true);
+    assert!(spec::read(OWNERSHIP, 64, &mut diagnostics).is_none());
+    assert!(
+        diagnostics
+            .items
+            .iter()
+            .any(|d| d.code == "E021" && d.severity == Severity::Error),
+        "{:?}",
+        diagnostics.items
+    );
+}
+
+#[test]
 fn slices_carry_their_source_values_and_the_outline_reads_as_a_table() {
     let out = render_chart(OWNERSHIP, &opts(720.0));
     let svg = out.svg.unwrap();
@@ -655,12 +683,13 @@ fn the_centre_text_sits_in_the_hole_or_below_the_ring() {
 
 #[test]
 fn fuel_charges_each_slice_and_the_mark() {
+    // One unit for the mark, two per slice: the slice, and its sum and shares.
     let out = render_chart(OWNERSHIP, &opts(720.0));
-    assert_eq!(out.fuel_used, 5);
+    assert_eq!(out.fuel_used, 9);
     let starved = render_chart(
         OWNERSHIP,
         &RenderOptions {
-            fuel: 4,
+            fuel: 8,
             ..opts(720.0)
         },
     );

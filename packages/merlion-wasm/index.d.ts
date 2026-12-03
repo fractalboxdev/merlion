@@ -157,7 +157,8 @@ export interface ChartAxis {
   format?: { decimals?: number; prefix?: string; suffix?: string; group?: boolean } | string;
 }
 
-export interface ChartAxisMark {
+/** A mark on a chart with axes. */
+export interface ChartMark {
   type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick";
   x?: ChartChannel;
   y?: ChartChannel;
@@ -187,7 +188,10 @@ export interface ChartAxisMark {
   total?: boolean;
 }
 
-/** A donut or pie of one row per slice (specs/chart.md#arcs). Every member but `inner` names a field. */
+/**
+ * A donut or pie of one row per slice (specs/chart.md#arcs). `theta`, `series`, `label`
+ * and `tone` name fields; `inner` and `centre` are values.
+ */
 export interface ChartArcMark {
   type: "arc";
   /** The field of each slice's value, a decimal above zero. */
@@ -204,8 +208,6 @@ export interface ChartArcMark {
   centre?: string;
 }
 
-export type ChartMark = ChartAxisMark | ChartArcMark;
-
 interface ChartSpecBase {
   chart: 1;
   /** The chart's accessible name, written into `<title>`; the host draws any visible title. */
@@ -216,26 +218,23 @@ interface ChartSpecBase {
   legend?: boolean;
 }
 
-/** A chart on two axes. */
-export interface ChartAxesSpec extends ChartSpecBase {
+/** `merlion-chart/1` on two axes (specs/chart.md). Unknown members are errors. */
+export interface ChartSpec extends ChartSpecBase {
   x: ChartAxis;
   y: ChartAxis;
-  marks: ChartAxisMark[];
+  marks: ChartMark[];
   /** Total SVG height in px, 120 to 2000, for charts without a band y axis. */
   height?: number;
 }
 
-/** A chart of one arc mark and no axes; it sets its own height. */
+/** `merlion-chart/1` with one arc mark and no axes; it sets its own height. */
 export interface ChartArcSpec extends ChartSpecBase {
   marks: [ChartArcMark];
 }
 
-/** `merlion-chart/1` (specs/chart.md). Unknown members are errors. */
-export type ChartSpec = ChartAxesSpec | ChartArcSpec;
-
 /** Renders a chart spec; a string is passed through, an object serialised. */
-export function renderChart(spec: ChartSpec | string, options?: RenderOptions): RenderResult;
-export function checkChart(spec: ChartSpec | string, options?: { strict?: boolean }): Diagnostic[];
+export function renderChart(spec: ChartSpec | ChartArcSpec | string, options?: RenderOptions): RenderResult;
+export function checkChart(spec: ChartSpec | ChartArcSpec | string, options?: { strict?: boolean }): Diagnostic[];
 /** One item of a layer map: a node group in the SVG, keyed by `id`. */
 export interface LayerMapCard {
   /** 1 to 64 ASCII letters, digits, `-` and `_`; unique across the map. */

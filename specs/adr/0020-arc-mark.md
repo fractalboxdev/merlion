@@ -23,7 +23,7 @@ Two numeric questions come with a ring. Slice angles computed one by one in bina
 | A separate `merlion-pie/1` format | Each format's rules stay simple | A second reader, checker, error table and host entry point for one mark; hosts branch on the format before rendering |
 | An arc on a band axis, with angles as a polar `y` | Keeps `x` and `y` required | Axes nobody draws: tick labels, margins and grid lines that the layout must suppress, and errors that name axes the author never wrote |
 | A Mermaid `pie` diagram only | Mermaid-compatible source | Mermaid's `pie` has no field binding, no exact values in the output and no neutral slices; the roadmap adds it as a source later |
-| Angles rounded one by one in binary64 | No decimal arithmetic | A total off 360° by rounding, so the ring has a seam or an overlap |
+| Angles rounded one by one in binary64 | No decimal arithmetic | A total off 360° by rounding, so the ring shows a gap or an overlap |
 
 ## Criteria
 
