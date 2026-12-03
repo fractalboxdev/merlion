@@ -1,0 +1,48 @@
+{
+  "chart": 1,
+  "title": "Raw targets do not fit a percent axis",
+  "x": {
+    "type": "time"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "data": [
+    {
+      "half": "2025-01",
+      "method": "Cards",
+      "checkouts": 428
+    },
+    {
+      "half": "2025-01",
+      "method": "Wallets",
+      "checkouts": 597
+    },
+    {
+      "half": "2025-07",
+      "method": "Cards",
+      "checkouts": 416
+    },
+    {
+      "half": "2025-07",
+      "method": "Wallets",
+      "checkouts": 652
+    }
+  ],
+  "marks": [
+    {
+      "type": "area",
+      "x": "half",
+      "y": "checkouts",
+      "series": "method",
+      "stack": "normalize"
+    },
+    {
+      "type": "rule",
+      "y": {
+        "value": 1000
+      },
+      "text": "Target"
+    }
+  ]
+}

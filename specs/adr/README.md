@@ -22,6 +22,7 @@
 | [0018](0018-log-axis-positions.md) | Log axis positions from a fixed-point logarithm of the written decimal | Proposed |
 | [0019](0019-architecture-map.md) | Architecture maps from a native grid spec, with Mermaid block and architecture sources as later adapters | Proposed |
 | [0020](0020-arc-mark.md) | Part-to-whole splits as an `arc` mark in a chart without axes | Proposed |
+| [0021](0021-normalised-stacks.md) | Normalised stacks as `"stack": "normalize"`, placed in exact billionths of each stack | Proposed |
 
 Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 

@@ -200,7 +200,7 @@ const rows = (svg, key, onY = false) => svg.evaluate((svg, [key, onY]) => {
     .filter((el) => (onY ? el.dataset.merlionY : el.dataset.merlionX) === key)
     .map((el) => {
       const d = el.dataset;
-      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "");
+      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "") + (d.merlionShare ? ` (${d.merlionShare})` : "");
       return [getComputedStyle(el).color, `■ ${d.merlionSeries != null ? `${d.merlionSeries}: ` : ""}${v}`];
     })
     .filter((r) => !seen.has(r.join()) && seen.add(r.join()))
@@ -216,7 +216,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   } finally { await page.close(); }
 });
 
-for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true]]) {
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true]]) {
   test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
     const t = await openCharts([[name]]);
     try {
@@ -257,6 +257,20 @@ for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["sta
     } finally { await t.page.close(); }
   });
 }
+
+test("a normalised stack reads out each segment's value as written and its share, and announces both", async () => {
+  const t = await openCharts([["normalize-survey"]]);
+  try {
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    const [shown] = await t.readout();
+    assert.deepEqual(shown, ["Banking", "■ Raise a lot: 98 (31.4%)", "■ Raise a little: 112 (35.9%)", "■ Keep flat: 71 (22.8%)", "■ Cut: 18 (5.8%)", "■ Not decided: 13 (4.2%)"]);
+    const said = await t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    assert.equal(said, "Banking. Raise a lot: 98 (31.4%). Raise a little: 112 (35.9%). Keep flat: 71 (22.8%). Cut: 18 (5.8%). Not decided: 13 (4.2%)");
+    // The brush on a horizontal normalised stack reports shares, on the 0–100 x domain.
+    assert.equal(await t.host().locator(":scope > svg").evaluate((s) => s.dataset.merlionXDomain), "0 100");
+  } finally { await t.page.close(); }
+});
 
 test("arrow keys walk the keys and announce each readout; Esc hides it, and a second Esc closes fullscreen", async () => {
   const t = await openCharts([["area-range"]]);

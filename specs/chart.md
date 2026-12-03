@@ -81,7 +81,7 @@
 
 ## Stacking
 
-`"stack": true` on a `bar` or an `area` stacks the mark's items: a stacked bar has one stack per category, a stacked area one per `x` value. Each stacked mark stacks only its own items.
+`"stack": true` on a `bar` or an `area` stacks the mark's items: a stacked bar has one stack per category, a stacked area one per `x` value. Each stacked mark stacks only its own items. `"stack": "normalize"` stacks them the same way and scales each stack to 100% ([Normalised stacks](#normalised-stacks)).
 
 - A stacked mark needs `series` (`E021` at `/marks/{i}/stack`). An area with `y2` cannot stack (`E021` at `/marks/{i}/stack`). `stack` on any other mark type fails with `E021`.
 - Segments stack in series order ([Series and colour](#series-and-colour)). Values at or above zero stack up from zero and negative values stack down from zero, each side on its own.
@@ -94,6 +94,37 @@
 - A stacked area draws its layers in series order at 85% opacity, each outlined 1 px in the background colour, so the boundary between two layers shows.
 - `"total": true` on a stacked bar writes each stack's total beyond the stack's end: the exact sum of all its values, both signs, in plain decimal notation with as many fractional digits as the mark's most precise value. Precision counts digits as written, including the exponent, so a value such as `0e-99` gives every total 99 fractional digits, and a total longer than the drawn-text limit fails with `E004`. A total at or above zero sits beyond the positive end, a negative total beyond the negative end. `total` without `stack: true` fails with `E021`; an area takes no `total`.
 - A stacked bar takes no `label` (`E021` at `/marks/{i}/label`): its segments are too short to hold a label beside each, and their values are in the tooltips and the outline.
+- `stack` other than `true`, `false` or `"normalize"` fails with `E021` at `/marks/{i}/stack`.
+
+### Normalised stacks
+
+`"stack": "normalize"` on a `bar` or an `area` draws each stack from 0 to 100% of its own total, so a segment's length is its value's share of the stack: a revenue mix by quarter, market share over time, survey answers by group. Every rule of [Stacking](#stacking) applies, except where this section states otherwise. [ADR-0021](adr/0021-normalised-stacks.md) records the choices.
+
+```json
+{
+  "chart": 1,
+  "title": "Cloud passed half of revenue in the second quarter of 2026",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Share of revenue; total, $m, above each bar" },
+  "data": [
+    { "quarter": "Q4 2025", "segment": "Cloud", "revenue": "561.3" },
+    { "quarter": "Q4 2025", "segment": "Licences", "revenue": "340.6" },
+    { "quarter": "Q4 2025", "segment": "Other", "revenue": "387.7" },
+    { "quarter": "Q2 2026", "segment": "Cloud", "revenue": "684.9" },
+    { "quarter": "Q2 2026", "segment": "Licences", "revenue": "301.7" },
+    { "quarter": "Q2 2026", "segment": "Other", "revenue": "374.4" }
+  ],
+  "marks": [{ "type": "bar", "x": "quarter", "y": "revenue", "series": "segment", "stack": "normalize", "total": true }]
+}
+```
+
+- Shares exist only for parts at or above zero. A negative value fails with `E022` at its JSON path: `/data/{row}/{field}`, or `/marks/{i}/{x or y}/value` for a constant, reported once. A stack whose values sum to zero has no shares and fails with `E022` at the value of its first segment in series order.
+- A stack's total is the exact sum of its values as written. A segment runs from the share of the values below it in series order to that share plus its own. Positions count in billionths of the total: each end is `10^9 × sum / total`, rounded half up from the exact ratio, and sits at that count divided by `10^7`, in percent, correctly rounded to binary64. Every stack starts at exactly 0 and ends at exactly 100, and neighbouring segments meet exactly.
+- The value axis, `y`, or `x` for a bar on a band `y` axis, runs from 0 to 100. An authored `domain` there must be `[0, 100]`, compared exactly as written, so `[0, 1e2]` and `["0.0", "100.00"]` qualify; any other end fails with `E022` at `/{axis}/domain/{i}`. Ticks follow the linear rules ([Layout](#layout)) over 0 to 100.
+- The axis takes the suffix `%` unless its `format` sets `suffix`: `"suffix": ""` drops it.
+- Every other mark on that axis reads in percent: a `rule` at `{ "value": 50 }` draws at half. A value outside 0 to 100, or a plain stack that sums past 100, fails with `E022` naming the normalised mark (`/marks/{i}`).
+- Each segment keeps its value as written in its `<title>`, its `data-merlion-*` attributes and the outline, and also carries its share: `100 × value / total` with one fractional digit, rounded half up from the exact ratio, then `%`, as for a slice ([Slices](#slices)). A value above zero whose share rounds to zero prints `<0.1%`; a zero value prints `0.0%` and draws an empty segment. Each share is rounded on its own, so the shares of a stack need not sum to `100.0%`.
+- `"total": true` on a normalised bar writes the stack's absolute total, the exact sum as for a stacked bar, beyond its 100% end: above a vertical stack, right of a horizontal one. The totals read as the base of each stack's shares, such as revenue or a respondent count.
 
 ## Candlesticks
 
@@ -222,7 +253,7 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 
 ## SVG
 
-- The root has `class="merlion merlion-chart"` and `data-merlion-chart="1"`. `<title>` holds `title`; `<desc>` holds `description` or a generated sentence naming the mark types (`stacked bar`, `stacked area` for stacked marks), axes with their types (`y axis Run time (log)`), row count and series count.
+- The root has `class="merlion merlion-chart"` and `data-merlion-chart="1"`. `<title>` holds `title`; `<desc>` holds `description` or a generated sentence naming the mark types (`stacked bar`, `stacked area` for stacked marks, `100% stacked bar`, `100% stacked area` for normalised ones), axes with their types (`y axis Run time (log)`), row count and series count.
 - The root also carries the chart's scale, which the viewer's crosshair and brush read ([chart-interaction.md](chart-interaction.md), [ADR-0015](adr/0015-chart-interaction.md)):
 
 | Root attribute | Value |
@@ -240,14 +271,16 @@ An `arc` mark draws how one whole divides among a few parts: an ownership split,
 | `data-merlion-x`, `-y`, `-x2`, `-y2` | The value as written in the spec |
 | `data-merlion-open`, `-high`, `-low`, `-close` | On a candle: the value as written in the spec |
 | `data-merlion-series` | The series name |
+| `data-merlion-share` | On a segment of a normalised stack, and on each point of a normalised area: its share of the stack, as printed ([Normalised stacks](#normalised-stacks)) |
 | `data-merlion-points` | On a line or area path: the number of points |
 
 - Each line or area path contains a `merlion-chart-point` group per source point with its row index, raw channel and series attributes, and value tooltip. A transparent circle of radius 6 px at the point exposes that tooltip without adding a visible mark; an area's tooltip includes `y2` when present. On a stacked area the circle sits on the layer's edge farther from zero, where its value ends.
 - A stacked area's path has the class `merlion-chart-layer`; the stylesheet carries that rule only when the chart has a stacked area.
+- The `<title>` of a normalised segment or point ends in ` ({share})`: `Cloud: Q1 2025, 412.6 (34.4%)`.
 - A candle item has the class `merlion-chart-up` or `merlion-chart-down`, which sets `color` from `--merlion-ok` or `--merlion-danger`, in place of a series class. It holds a `<line class="merlion-chart-stroke">` wick, then a `<rect>` body stroked in `currentColor`: `merlion-chart-hollow`, filled with `--merlion-bg`, when rising; `merlion-chart-solid`, filled with `currentColor`, when falling. Its `<title>` is `{x} | open {o} | high {h} | low {l} | close {c}`. The stylesheet carries these four rules only when the chart draws a candle.
 - Grid lines carry `data-merlion-value` with the tick label; the zero line carries `data-merlion-value="0"`. Tick labels are `merlion-chart-tick`, item labels `merlion-chart-label`, stack totals `merlion-chart-label merlion-chart-total`, notes `merlion-chart-note`, axis titles `merlion-chart-title`. An item label carries its item's `data-merlion-series` when the item has a series.
 - Items paint with `currentColor`. The class `merlion-chart-s{k}` sets `color` from `--merlion-series-{k}`; `merlion-chart-neutral` from `--merlion-line`; `merlion-chart-accent` from `--merlion-accent`. Every element also carries its literal colour as a presentation attribute. A `palette` bakes literals and a dark variant exactly as for diagrams.
-- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
+- The outline is `Chart. {title}. {n} rows.`, the series list, then one line per row with the fields the marks read, band fields first, joined by ` | `, `-` for a missing value. A field a candlestick reads is prefixed with its role, `open`, `high`, `low` or `close`, so a candle's row reads `{x} | open {o} | high {h} | low {l} | close {c}`; a field read by several candlesticks takes the role of the first. Each normalised mark adds a `share` column after the fields, in mark order: a row's share of its stack, or `-` for a row the mark does not draw. Each stacked bar with `total` then adds a `{category field} | total` line and one `{category} | {total}` line per stack, in category order.
 
 An arc chart ([Arcs](#arcs)) differs in these points:
 
@@ -261,8 +294,8 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 | Code | Severity | Meaning |
 |---|---|---|
 | `E020` | Error | The input is not valid JSON, exceeds a nesting, object-member or array-item limit, or repeats a member name |
-| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
-| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"` |
+| `E021` | Error | The spec's shape: an unknown or missing member, a wrong type, a mark on the wrong axes, a field no row has, a stack without `series` or on an area with `y2`, a `stack` other than `true`, `false` or `"normalize"`, `total` without `stack`, `label` on a stacked bar; `zero` on a log axis, a bar, stacked area or area without `y2` on a log axis; an arc beside another mark, axes or `height` in an arc chart, `centre` on a pie |
+| `E022` | Error | A value: not a decimal or date, outside an authored domain, a category or series outside its domain, zero or negative on a log axis, log domain ends that share one position; a stack outside an authored domain or past the binary64 range, two values of one series in one stack, a stacked area missing a series at an `x`; a negative value or a zero total in a normalised stack, an authored domain other than `[0, 100]` on its axis, a value on that axis outside 0 to 100; a candle whose high is below its open or close, or whose low is above them; a slice value that is missing, zero or negative, a slice without a series, two slices of one series, a `tone` cell other than `"series"` or `"neutral"` |
 | `E023` | Error | More than eight series |
 | `I041` | Info | Rows a mark skips for a missing or `null` value |
 
@@ -278,18 +311,19 @@ An arc chart ([Arcs](#arcs)) differs in these points:
 | Categories per band axis | 500 |
 | Series | 8 |
 | Ticks per axis | 64 |
-| Fuel | One unit per drawn item (each line or area point, each candle and each slice counts once), a second unit per item of a stacked mark for its sum and total and per slice for its sum and shares, plus one per mark, against `fuel` |
-| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, stack totals and an arc's total once |
+| Fuel | One unit per drawn item (each line or area point, each candle and each slice counts once), a second unit per item of a stacked mark for its sum, total and share and per slice for its sum and shares, plus one per mark, against `fuel` |
+| Drawn item text | 8 MiB before XML escaping: position and series values, a candle's five values among them, count twice (attribute and tooltip), labels once, rule and span notes twice, a normalised segment's share twice at 6 bytes, stack totals and an arc's total once |
 
 The fuel and drawn-text checks precede resolved-item allocation; exceeding either fails with `E004`. A total's length depends on its sum, so each stack total and an arc's total count toward the text limit once summed, before the text is built. The text limit bounds repeated constants in SVG metadata and tooltips. Empty marks cost one unit; an all-constant mark costs two units. Missing or `null` fields consume no item unit. Resolved source text shares each constant across its rows; geometry and tooltip parts share that same text until SVG serialization.
 
 ## Out of scope
 
-Stacks normalised to 100%, labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and a crosshair, brush or linked hover on a ring. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
+Labels inside stack segments, facets and small multiples, a second value axis, log scales in a base other than 10 or across zero, and annotations other than `rule` and `span`. For arcs: more than one ring in a chart (nested or side by side), slices pulled out of the ring, a partial ring (a gauge), and a crosshair, brush or linked hover on a ring. A second value axis is excluded by design: two measures with different units get two charts or an index to a common base.
 
 ## Validation
 
 - `crates/merlion-render/tests/chart_acceptance.rs` renders every fixture in `tests/fixtures/chart/` strictly, checks byte-identical repeats, source values in `data-merlion-*` attributes and the outline, the root's plot box, axis types and `x` domain against the grid and the items, the series on item labels, the zero line, the legend rule, stack geometry and totals, candle geometry, direction and order, log tick positions against `(k − e0) / (e1 − e0)` by exact equality, log subdivisions, labels and computed domains, and each error code with its JSON path, including one fixture per stacking, candlestick, log-axis or arc error in `tests/fixtures/chart/invalid/`. For arcs it checks that slice angles sum to exactly 36,000 hundredths with the remainder on the largest slice, shares and totals from exact ratios, slice paths against their angles, and that labels clear each other, the ring and the chart's edges at widths from 240 to 960 px, 320 px among them. It records each fixture's SVG and outline digest (FNV-1a 64, `data-merlion-version` blanked) in `tests/fixtures/chart-digests.txt`.
+- `crates/merlion-render/tests/chart_normalize.rs` checks every normalised segment's ends against an independent exact ratio in billionths, that every stack starts at 0 and ends at exactly 100 with neighbours meeting, shares from exact ratios where binary64 rounds the other way, the `%` ticks and the `suffix` override, totals beyond the stack, the `[0, 100]` domain rule, other marks reading the axis in percent, each error with its JSON path from `tests/fixtures/chart/invalid/normalize-*.json`, and fuel and drawn-text charges.
 - `crates/merlion-render/src/math.rs` tests the fixed-point `log10` against 80-digit reference values and checks that it never decreases.
 - `packages/merlion-wasm/test/glue.test.mjs` renders a fixture through `renderChart` from a string and from an object, checks errors through `checkChart`, and renders every fixture in `chart-digests.txt` through the WASM build to the recorded native digests.
 - `crates/merlion-cli/tests/cli.rs` checks that `merlion render --chart` writes the same bytes as the core.

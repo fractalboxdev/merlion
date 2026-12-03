@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 16] = [
+const FIXTURES: [(&str, &str); 19] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -46,6 +46,18 @@ const FIXTURES: [(&str, &str); 16] = [
     ),
     ("arc-budget", include_str!("fixtures/chart/arc-budget.json")),
     ("arc-thin", include_str!("fixtures/chart/arc-thin.json")),
+    (
+        "normalize-revenue-mix",
+        include_str!("fixtures/chart/normalize-revenue-mix.json"),
+    ),
+    (
+        "normalize-market-share",
+        include_str!("fixtures/chart/normalize-market-share.json"),
+    ),
+    (
+        "normalize-survey",
+        include_str!("fixtures/chart/normalize-survey.json"),
+    ),
 ];
 
 fn strict() -> RenderOptions {

@@ -23,6 +23,12 @@ pub const E_SERIES: &str = "E023";
 pub const I_SKIPPED: &str = "I041";
 /// Raw item text before XML escaping, including attribute and tooltip occurrences.
 pub const MAX_DRAWN_TEXT_BYTES: usize = 8 << 20;
+/// The longest share text, `100.0%` (specs/chart.md#normalised-stacks).
+const MAX_SHARE_BYTES: usize = 6;
+/// A normalised stack's positions count in billionths of its total; one unit is 10^-7
+/// percent (specs/chart.md#normalised-stacks).
+const NORMALISED_UNITS: u64 = 1_000_000_000;
+const UNITS_PER_PERCENT: f64 = 10_000_000.0;
 
 /// A value placed on an axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +68,8 @@ pub struct Item {
     pub label: Option<String>,
     /// Where the item sits in its stack, for an item of a stacked mark.
     pub segment: Option<Segment>,
+    /// The item's share of its stack, for an item of a normalised stack: `41.3%`.
+    pub share: Option<Rc<str>>,
     /// A candlestick's values, for an item of a candlestick mark.
     pub ohlc: Option<Box<Ohlc>>,
 }
@@ -116,6 +124,8 @@ pub struct MarkData {
     pub dash: bool,
     pub has_labels: bool,
     pub stack: bool,
+    /// Each stack runs from 0 to 100% of its own total.
+    pub normalize: bool,
     /// Stack totals, in category order, for a stacked bar with `total`.
     pub totals: Vec<StackTotal>,
 }
@@ -522,8 +532,15 @@ fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
         .and_then(|f| row.and_then(|r| r.get(f)))
         .and_then(|(c, ..)| cell_text(c))
         .map_or(0, |(t, _)| t.len());
+    // A normalised segment's share is written twice, attribute and tooltip.
+    let share = if mark.normalize {
+        2 * MAX_SHARE_BYTES
+    } else {
+        0
+    };
     positions_and_series
         .saturating_add(label)
+        .saturating_add(share)
         .saturating_add(mark.text.as_ref().map_or(0, |t| t.len().saturating_mul(2)))
 }
 
@@ -710,6 +727,15 @@ fn resolve_values(
 
     let x_domain = domain(&mut cx, &spec.x, "/x/domain");
     let y_domain = domain(&mut cx, &spec.y, "/y/domain");
+    // A normalised stack draws on a 0–100 percent axis (specs/chart.md#normalised-stacks).
+    let percent = percent_axes(spec);
+    let x_domain = percent_domain(&mut cx, &spec.x, "x", percent[0], x_domain);
+    let y_domain = percent_domain(&mut cx, &spec.y, "y", percent[1], y_domain);
+    // How a diagnostic names the bound of each axis's values.
+    let bound = |k: usize, name: &str| match percent[k] {
+        Some(mi) => alloc::format!("the 0–100 percent axis of `/marks/{}`", mi),
+        None => alloc::format!("`/{}/domain`", name),
+    };
     for (axis, name, dom, on_x) in [
         (&spec.x, "x", x_domain, true),
         (&spec.y, "y", y_domain, false),
@@ -762,6 +788,7 @@ fn resolve_values(
                 series: None,
                 label: None,
                 segment: None,
+                share: None,
                 ohlc: None,
             };
             let mut candle: [Option<Val>; 4] = core::array::from_fn(|_| None);
@@ -914,6 +941,7 @@ fn resolve_values(
             dash: m.dash,
             has_labels: m.label.is_some(),
             stack: m.stack,
+            normalize: m.normalize,
             totals: Vec::new(),
         });
     }
@@ -994,14 +1022,19 @@ fn resolve_values(
     }
     for (mi, m) in marks.iter_mut().enumerate() {
         if m.stack {
-            let dom = if m.horizontal { x_domain } else { y_domain };
-            stack(&mut cx, spec, mi, m, &series, dom, budget);
+            let (dom, bound) = if m.horizontal {
+                (x_domain, bound(0, "x"))
+            } else {
+                (y_domain, bound(1, "y"))
+            };
+            stack(&mut cx, spec, mi, m, &series, (dom, &bound), budget);
         }
     }
     // An authored domain is a promise about every value: a value outside it would draw
     // past the plot edge or be clipped, and a clipped bar misstates its value.
     for (axis_name, dom, on_x) in [("x", x_domain, true), ("y", y_domain, false)] {
         let Some((d0, d1)) = dom else { continue };
+        let bound = bound(usize::from(!on_x), axis_name);
         // A log axis places values by their written decimal, so it compares positions.
         let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
@@ -1041,10 +1074,10 @@ fn resolve_values(
                             s,
                             e,
                             alloc::format!(
-                                "`/marks/{}`: {} lies outside `/{}/domain`",
+                                "`/marks/{}`: {} lies outside {}",
                                 mi,
                                 crate::diag::excerpt(&v.raw),
-                                axis_name
+                                bound
                             ),
                         );
                     }
@@ -1076,20 +1109,23 @@ fn resolve_values(
 /// Stacks a stacked mark's items (specs/chart.md#stacking): per category of a bar, or
 /// per x of an area, segments in series order, values at or above zero up from zero and
 /// negative values down from it. Each extent comes from the exact sum of the written
-/// values before it; every item keeps its own value.
+/// values before it; every item keeps its own value. A normalised stack places each
+/// extent at its exact share of the stack's total instead
+/// (specs/chart.md#normalised-stacks). `bound` names the domain in diagnostics.
 fn stack(
     cx: &mut Ctx,
     spec: &Spec,
     mi: usize,
     m: &mut MarkData,
     series: &[Rc<str>],
-    dom: Option<(f64, f64)>,
+    (dom, bound): (Option<(f64, f64)>, &str),
     budget: &mut TextBudget,
 ) {
     use super::decimal::Dec;
     let errors_before = cx.errors;
     let horizontal = m.horizontal;
     let area = m.kind == MarkType::Area;
+    let normalize = m.normalize;
     let with_total = spec.marks.get(mi).is_some_and(|s| s.total);
     let mark_span = spec.marks.get(mi).map_or((0, 0), |s| (s.start, s.end));
     let row_span = |row: Option<usize>| {
@@ -1203,6 +1239,7 @@ fn stack(
     // column of totals shares one precision.
     let mut written = Vec::with_capacity(m.items.len());
     let mut places = 0u32;
+    let mut constant_reported = false;
     for it in &m.items {
         let w = value_of(it).and_then(|v| {
             let w = Dec::parse(&v.raw);
@@ -1223,10 +1260,29 @@ fn stack(
         });
         if let Some(w) = &w {
             places = places.max(w.places);
+            // A share is defined only for a part at or above zero.
+            if normalize && w.value.is_negative() {
+                let (path, s, e, constant) = value_at(spec, mi, horizontal, it.row);
+                if !(constant && constant_reported) {
+                    constant_reported |= constant;
+                    cx.error(
+                        E_VALUE,
+                        s,
+                        e,
+                        alloc::format!(
+                            "`{}`: a normalised stack needs values at or above zero, found \"{}\"",
+                            path,
+                            value_of(it).map_or_else(String::new, |v| crate::diag::excerpt(&v.raw))
+                        ),
+                    );
+                }
+            }
         }
         written.push(w);
     }
-    let axis_name = if horizontal { "x" } else { "y" };
+    if normalize && cx.errors != errors_before {
+        return;
+    }
     for g in &groups {
         let idx = &order[g.clone()];
         let mut sums = [Dec::zero(), Dec::zero()];
@@ -1240,50 +1296,84 @@ fn stack(
             sums[side] = sums[side].add(&w.value);
             parts.push((i, side, start, sums[side].clone()));
         }
-        let mut reported = [false; 2];
-        for (i, side, start, end) in parts {
-            let segment = Segment {
-                start: start.to_f64(),
-                end: end.to_f64(),
-                inner: !start.is_zero(),
-                outer: end != sums[side],
-            };
-            let (s, e) = row_span(m.items[i].row);
-            if !segment.end.is_finite() {
-                if !reported[side] {
-                    reported[side] = true;
+        if normalize {
+            // Every value is at or above zero, so the stack's total is its upper sum.
+            let total = &sums[0];
+            if total.is_zero() {
+                if let Some(&(i, ..)) = parts.first() {
+                    let (path, s, e, _) = value_at(spec, mi, horizontal, m.items[i].row);
                     cx.error(
                         E_VALUE,
                         s,
                         e,
                         alloc::format!(
-                            "`/marks/{}`: the stack at \"{}\" sums past the binary64 range",
-                            mi,
-                            key_text(i)
+                            "`{}`: the normalised stack at \"{}\" in `/marks/{}` sums to zero, so it has no shares; leave its rows out or give one a value above zero",
+                            path,
+                            key_text(i),
+                            mi
                         ),
                     );
                 }
                 continue;
             }
-            if let Some((d0, d1)) = dom {
-                if (segment.end < d0 || segment.end > d1) && !reported[side] {
-                    reported[side] = true;
-                    cx.error(
-                        E_VALUE,
-                        s,
-                        e,
-                        alloc::format!(
-                            "`/marks/{}`: the stack at \"{}\" reaches {} with series \"{}\", outside `/{}/domain`",
-                            mi,
-                            key_text(i),
-                            sum_text(&end, places),
-                            crate::diag::excerpt(&name(m.items[i].series)),
-                            axis_name
-                        ),
-                    );
-                }
+            let at = |d: &Dec| d.ratio(total, NORMALISED_UNITS) as f64 / UNITS_PER_PERCENT;
+            for (i, _, start, end) in parts {
+                m.items[i].segment = Some(Segment {
+                    start: at(&start),
+                    end: at(&end),
+                    inner: !start.is_zero(),
+                    outer: end != *total,
+                });
+                m.items[i].share = written[i]
+                    .as_ref()
+                    .map(|w| Rc::from(w.value.share(total).as_str()));
             }
-            m.items[i].segment = Some(segment);
+        } else {
+            let mut reported = [false; 2];
+            for (i, side, start, end) in parts {
+                let segment = Segment {
+                    start: start.to_f64(),
+                    end: end.to_f64(),
+                    inner: !start.is_zero(),
+                    outer: end != sums[side],
+                };
+                let (s, e) = row_span(m.items[i].row);
+                if !segment.end.is_finite() {
+                    if !reported[side] {
+                        reported[side] = true;
+                        cx.error(
+                            E_VALUE,
+                            s,
+                            e,
+                            alloc::format!(
+                                "`/marks/{}`: the stack at \"{}\" sums past the binary64 range",
+                                mi,
+                                key_text(i)
+                            ),
+                        );
+                    }
+                    continue;
+                }
+                if let Some((d0, d1)) = dom {
+                    if (segment.end < d0 || segment.end > d1) && !reported[side] {
+                        reported[side] = true;
+                        cx.error(
+                            E_VALUE,
+                            s,
+                            e,
+                            alloc::format!(
+                                "`/marks/{}`: the stack at \"{}\" reaches {} with series \"{}\", outside {}",
+                                mi,
+                                key_text(i),
+                                sum_text(&end, places),
+                                crate::diag::excerpt(&name(m.items[i].series)),
+                                bound
+                            ),
+                        );
+                    }
+                }
+                m.items[i].segment = Some(segment);
+            }
         }
         let category = idx
             .first()
@@ -1301,14 +1391,105 @@ fn stack(
                 return;
             }
             budget.left -= len;
+            // A normalised stack ends at 100%, where its total sits.
+            let end = match (normalize, negative) {
+                (true, _) => 100.0,
+                (false, true) => down.to_f64(),
+                (false, false) => up.to_f64(),
+            };
             m.totals.push(StackTotal {
                 category,
                 text: net.to_plain(places),
-                end: if negative { down.to_f64() } else { up.to_f64() },
+                end,
                 negative,
             });
         }
     }
+}
+
+/// The JSON path and span of a stacked item's value: its cell, or the literal of a
+/// constant, which every item of the mark shares (the last member is `true` then).
+fn value_at(
+    spec: &Spec,
+    mi: usize,
+    horizontal: bool,
+    row: Option<usize>,
+) -> (String, usize, usize, bool) {
+    let Some(mark) = spec.marks.get(mi) else {
+        return (alloc::format!("/marks/{}", mi), 0, 0, false);
+    };
+    let (name, channel) = if horizontal {
+        ("x", &mark.x)
+    } else {
+        ("y", &mark.y)
+    };
+    match (channel, row.and_then(|r| spec.data.get(r).map(|d| (r, d)))) {
+        (Some(Channel::Field(f)), Some((r, d))) => {
+            let (s, e) = d.get(f).map_or((d.start, d.end), |(_, s, e)| (s, e));
+            (
+                super::spec::child(&alloc::format!("/data/{}", r), f),
+                s,
+                e,
+                false,
+            )
+        }
+        (Some(Channel::Const(l)), _) => (
+            alloc::format!("/marks/{}/{}/value", mi, name),
+            l.start,
+            l.end,
+            true,
+        ),
+        _ => (alloc::format!("/marks/{}", mi), mark.start, mark.end, false),
+    }
+}
+
+/// The first normalised mark whose value axis is `x` (index 0) and `y` (index 1).
+fn percent_axes(spec: &Spec) -> [Option<usize>; 2] {
+    let mut out = [None, None];
+    for (i, m) in spec.marks.iter().enumerate().filter(|(_, m)| m.normalize) {
+        let on_x = m.kind == MarkType::Bar && spec.y.scale == ScaleType::Band;
+        out[usize::from(!on_x)].get_or_insert(i);
+    }
+    out
+}
+
+/// The domain of an axis: on the value axis of normalised mark `mark`, 0 to 100, where
+/// an authored `domain` must be exactly `[0, 100]`; else `authored`.
+fn percent_domain(
+    cx: &mut Ctx,
+    axis: &Axis,
+    name: &str,
+    mark: Option<usize>,
+    authored: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    use super::decimal::Dec;
+    let Some(mi) = mark else {
+        return authored;
+    };
+    // An authored domain that failed to read has its own error already.
+    if let (Some(d), Some(_)) = (&axis.domain, authored) {
+        for (k, (lit, end)) in d.iter().zip(["0", "100"]).enumerate() {
+            let exact = Dec::parse(&lit.text)
+                .zip(Dec::parse(end))
+                .is_some_and(|(a, b)| a.value.compare(&b.value) == core::cmp::Ordering::Equal);
+            if !exact {
+                cx.error(
+                    E_VALUE,
+                    lit.start,
+                    lit.end,
+                    alloc::format!(
+                        "`/{}/domain/{}`: the normalised stack `/marks/{}` draws on a 0–100 percent axis, so this end must be {}; found \"{}\"",
+                        name,
+                        k,
+                        mi,
+                        end,
+                        crate::diag::excerpt(&lit.text)
+                    ),
+                );
+            }
+        }
+    }
+    Some((0.0, 100.0))
 }
 
 /// Checks one candle's order (specs/chart.md#candlesticks): its high at or above its open

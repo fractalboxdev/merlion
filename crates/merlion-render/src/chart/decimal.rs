@@ -201,6 +201,18 @@ impl Dec {
         }
     }
 
+    /// `100 × self / total` with one fractional digit, rounded half up from the exact
+    /// ratio, then `%`: `77.8%`. A share above zero that rounds to zero prints `<0.1%`
+    /// (specs/chart.md#slices).
+    pub fn share(&self, total: &Dec) -> String {
+        let tenths = self.ratio(total, 1_000);
+        if tenths == 0 && !self.is_zero() && !self.is_negative() {
+            String::from("<0.1%")
+        } else {
+            alloc::format!("{}.{}%", tenths / 10, tenths % 10)
+        }
+    }
+
     fn negated(&self) -> Dec {
         Dec {
             neg: !self.neg,
@@ -631,5 +643,24 @@ mod tests {
         assert_eq!(r("-1", "5", 1000), 0);
         assert_eq!(r("5", "0", 1000), 0);
         assert_eq!(r("6", "5", 1000), 1000);
+    }
+
+    #[test]
+    fn shares_print_one_decimal_from_the_exact_ratio() {
+        let share = |a: &str, t: &str| {
+            Dec::parse(a)
+                .unwrap()
+                .value
+                .share(&Dec::parse(t).unwrap().value)
+        };
+        assert_eq!(share("1.005", "10"), "10.1%");
+        assert_eq!(share("777.8", "1000"), "77.8%");
+        assert_eq!(share("1", "3"), "33.3%");
+        assert_eq!(share("2", "3"), "66.7%");
+        assert_eq!(share("5", "5"), "100.0%");
+        assert_eq!(share("0.0004", "1"), "<0.1%");
+        assert_eq!(share("0.0005", "1"), "0.1%");
+        assert_eq!(share("0", "1"), "0.0%");
+        assert_eq!(share("0.00", "1"), "0.0%");
     }
 }

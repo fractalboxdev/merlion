@@ -41,10 +41,31 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
     if !r.fields.is_empty() {
         out.push('\n');
         out.push_str(&r.fields.join(" | "));
+        // Each normalised mark adds a `share` column: a row's share of its stack, or `-`
+        // for a row the mark does not draw.
+        let shares: Vec<Vec<Option<&str>>> = r
+            .marks
+            .iter()
+            .filter(|m| m.normalize)
+            .map(|m| {
+                let mut col = alloc::vec![None; spec.data.len()];
+                for it in &m.items {
+                    if let (Some(row), Some(s)) = (it.row, &it.share) {
+                        if let Some(cell) = col.get_mut(row) {
+                            *cell = Some(s.as_ref());
+                        }
+                    }
+                }
+                col
+            })
+            .collect();
+        for _ in &shares {
+            out.push_str(" | share");
+        }
         // A field a candlestick reads prints after its role, so a candle's row reads
         // `{x} | open {o} | high {h} | low {l} | close {c}`.
         let roles: Vec<Option<&str>> = r.fields.iter().map(|f| candle_role(spec, f)).collect();
-        for row in &spec.data {
+        for (ri, row) in spec.data.iter().enumerate() {
             out.push('\n');
             for (i, f) in r.fields.iter().enumerate() {
                 if i > 0 {
@@ -59,6 +80,10 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
                     Some(crate::chart::spec::Cell::Num(n)) => out.push_str(n),
                     _ => out.push('-'),
                 }
+            }
+            for col in &shares {
+                out.push_str(" | ");
+                out.push_str(col.get(ri).copied().flatten().unwrap_or("-"));
             }
         }
     }
@@ -113,10 +138,12 @@ fn candle_role(spec: &Spec, field: &str) -> Option<&'static str> {
 fn summary(spec: &Spec, r: &Resolved) -> String {
     let mut kinds: Vec<&str> = Vec::new();
     for m in &spec.marks {
-        let k = match (m.kind, m.stack) {
-            (MarkType::Bar, true) => "stacked bar",
-            (MarkType::Area, true) => "stacked area",
-            (kind, _) => kind.as_str(),
+        let k = match (m.kind, m.stack, m.normalize) {
+            (MarkType::Bar, true, true) => "100% stacked bar",
+            (MarkType::Area, true, true) => "100% stacked area",
+            (MarkType::Bar, true, false) => "stacked bar",
+            (MarkType::Area, true, false) => "stacked area",
+            (kind, ..) => kind.as_str(),
         };
         if !matches!(m.kind, MarkType::Rule | MarkType::Span) && !kinds.contains(&k) {
             kinds.push(k);

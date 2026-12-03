@@ -997,6 +997,9 @@ pub fn layout(
             if let Some(s) = name(it.series) {
                 d.push(("data-merlion-series", s));
             }
+            if let Some(s) = &it.share {
+                d.push(("data-merlion-share", s.clone()));
+            }
             d
         };
         let tip_of = |it: &Item| {
@@ -1037,6 +1040,12 @@ pub fn layout(
                     t.push(Rc::from(if i == 1 { ", " } else { " to " }));
                 }
                 t.push(p.clone());
+            }
+            // A normalised segment's share follows its value: `Cloud: Q1, 12.5 (41.3%)`.
+            if let Some(s) = &it.share {
+                t.push(Rc::from(" ("));
+                t.push(s.clone());
+                t.push(Rc::from(")"));
             }
             t
         };

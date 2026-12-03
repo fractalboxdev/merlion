@@ -122,6 +122,12 @@
     },
     {
       "kind": "chart",
+      "title": "Revenue mix by quarter, normalised to 100%",
+      "file": "crates/merlion-render/tests/fixtures/chart/normalize-revenue-mix.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "Daily candles on a time axis",
       "file": "crates/merlion-render/tests/fixtures/chart/candles-time.json",
       "width": 560

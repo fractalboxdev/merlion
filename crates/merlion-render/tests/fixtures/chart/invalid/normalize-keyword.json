@@ -1,0 +1,41 @@
+{
+  "chart": 1,
+  "title": "The keyword is normalize",
+  "x": {
+    "type": "band"
+  },
+  "y": {
+    "type": "linear"
+  },
+  "data": [
+    {
+      "quarter": "Q1",
+      "segment": "Cloud",
+      "revenue": "41.2"
+    },
+    {
+      "quarter": "Q1",
+      "segment": "Licences",
+      "revenue": "38.8"
+    },
+    {
+      "quarter": "Q2",
+      "segment": "Cloud",
+      "revenue": "45.5"
+    },
+    {
+      "quarter": "Q2",
+      "segment": "Licences",
+      "revenue": "37.1"
+    }
+  ],
+  "marks": [
+    {
+      "type": "bar",
+      "x": "quarter",
+      "y": "revenue",
+      "series": "segment",
+      "stack": "normalise"
+    }
+  ]
+}

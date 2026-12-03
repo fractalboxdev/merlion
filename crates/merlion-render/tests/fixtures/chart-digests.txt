@@ -14,3 +14,6 @@ log-scatter.json e0d896f6535832be 5286f9030d9552c1
 arc-ownership.json 439bc086b0e3427c 74a4e74009613768
 arc-budget.json 539f61f29d2a160e 9d5675446e17dc64
 arc-thin.json 5162c7d3c01e201b 4e4e8925eae6b083
+normalize-revenue-mix.json 51b335256707bfa3 acf17db5ed9fda73
+normalize-market-share.json 3e1d67d277a8a4e5 7f6809975e1ef015
+normalize-survey.json c600c698a2db88c9 e3084ccc00e336b6
