@@ -1,0 +1,13 @@
+{
+  "chart": 1,
+  "title": "Without a step, no bin width keeps the edges inside the binary64 range",
+  "x": {"type": "linear"},
+  "y": {"type": "linear"},
+  "data": [
+    {"probe": "P-1", "reading": -1.7e308},
+    {"probe": "P-2", "reading": 1.79e308}
+  ],
+  "marks": [
+    {"type": "histogram", "x": "reading"}
+  ]
+}

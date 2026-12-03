@@ -83,6 +83,8 @@ pub enum MarkType {
     Waterfall,
     /// Each category's values as quartiles, whiskers and outliers (specs/chart.md#box-plots).
     Boxplot,
+    /// Rows binned on a linear `x` axis and counted (specs/chart.md#histograms).
+    Histogram,
 }
 
 impl MarkType {
@@ -98,6 +100,7 @@ impl MarkType {
             MarkType::Candlestick => "candlestick",
             MarkType::Waterfall => "waterfall",
             MarkType::Boxplot => "boxplot",
+            MarkType::Histogram => "histogram",
         }
     }
 }
@@ -138,8 +141,18 @@ pub struct Mark {
     /// `total: true` on a stacked bar: each stack's sum is written beyond its end; on a
     /// waterfall, each total and absolute bar's sum is.
     pub total: bool,
+    /// A histogram's bins: `bin.step` and `bin.anchor` as written.
+    pub bin: Option<Bin>,
     pub start: usize,
     pub end: usize,
+}
+
+/// A histogram's `bin` object (specs/chart.md#histograms): the width of every bin and a
+/// value that falls on an edge, each as written; `None` takes the default.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bin {
+    pub step: Option<Lit>,
+    pub anchor: Option<Lit>,
 }
 
 /// One cell of a data row.
@@ -285,7 +298,7 @@ pub const MAX_LABEL: usize = 80;
 pub const MAX_AFFIX: usize = 8;
 
 /// Every member a mark object can have; each mark type accepts a subset.
-const MARK_MEMBERS: [&str; 18] = [
+const MARK_MEMBERS: [&str; 19] = [
     "type",
     "x",
     "y",
@@ -304,6 +317,7 @@ const MARK_MEMBERS: [&str; 18] = [
     "low",
     "close",
     "measure",
+    "bin",
 ];
 
 struct Reader<'a> {
@@ -663,12 +677,13 @@ impl Reader<'_> {
                 Some("candlestick") => MarkType::Candlestick,
                 Some("waterfall") => MarkType::Waterfall,
                 Some("boxplot") => MarkType::Boxplot,
+                Some("histogram") => MarkType::Histogram,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"boxplot\", \"arc\" or \"cell\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"boxplot\", \"histogram\", \"arc\" or \"cell\"",
                     );
                     return None;
                 }
@@ -698,6 +713,7 @@ impl Reader<'_> {
             stack: false,
             normalize: false,
             total: false,
+            bin: None,
             start: v.start,
             end: v.end,
         };
@@ -738,6 +754,7 @@ impl Reader<'_> {
                     _ => self.error(v.start, v.end, &p, "expected true, false or \"normalize\""),
                 },
                 "total" => mark.total = self.boolean(v, &p).unwrap_or(false),
+                "bin" => mark.bin = self.bin(v, &p),
                 _ => {}
             }
         }
@@ -785,6 +802,8 @@ impl Reader<'_> {
             Waterfall => &["type", "x", "y", "measure", "label", "total"],
             // A box summarises many rows, so no one row's label belongs beside it.
             Boxplot => &["type", "x", "y", "series", "tone"],
+            // A bin's height is its count of rows, so a histogram reads `x` alone.
+            Histogram => &["type", "x", "bin", "tone"],
         };
         for (k, v) in m {
             if !allowed.contains(&k.as_str()) && MARK_MEMBERS.contains(&k.as_str()) {
@@ -842,6 +861,20 @@ impl Reader<'_> {
                 for (k, v) in m.iter().filter(|(k, _)| k == "x" || k == "y") {
                     if matches!(v.kind, Kind::Obj(_)) {
                         self.error(v.start, v.end, &child(path, k), why);
+                    }
+                }
+            }
+            Histogram => {
+                require(self, "x");
+                // Each row is one value to bin, so a constant has no distribution.
+                if let Some((k, v)) = m.iter().find(|(k, _)| k == "x") {
+                    if matches!(v.kind, Kind::Obj(_)) {
+                        self.error(
+                            v.start,
+                            v.end,
+                            &child(path, k),
+                            "a histogram bins one value per row, so it takes a field name, not a constant",
+                        );
                     }
                 }
             }
@@ -903,6 +936,26 @@ impl Reader<'_> {
                 self.error(v.start, v.end, &child(path, "total"), "needs `stack: true`");
             }
         }
+    }
+
+    /// A histogram's `bin` object: `step` and `anchor`, each a string or a number; their
+    /// values are checked against the `x` axis in [`super::histogram`].
+    fn bin(&mut self, v: &Value, path: &str) -> Option<Bin> {
+        let m = self.members(v, path)?;
+        self.known(m, &["step", "anchor"], path);
+        let mut bin = Bin {
+            step: None,
+            anchor: None,
+        };
+        for (k, v) in m {
+            let p = child(path, k);
+            match k.as_str() {
+                "step" => bin.step = self.lit(v, &p),
+                "anchor" => bin.anchor = self.lit(v, &p),
+                _ => {}
+            }
+        }
+        Some(bin)
     }
 
     /// The arc mark (specs/chart.md#arcs).

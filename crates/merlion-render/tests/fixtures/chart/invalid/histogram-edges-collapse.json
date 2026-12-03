@@ -1,0 +1,13 @@
+{
+  "chart": 1,
+  "title": "Bin edges are distinct binary64 values",
+  "x": {"type": "linear"},
+  "y": {"type": "linear"},
+  "data": [
+    {"deal": "D-1", "acv_k": "100000000000000001"},
+    {"deal": "D-2", "acv_k": "100000000000000003"}
+  ],
+  "marks": [
+    {"type": "histogram", "x": "acv_k", "bin": {"step": "0.5"}}
+  ]
+}

@@ -134,6 +134,8 @@ pub struct MarkData {
     pub totals: Vec<StackTotal>,
     /// A box plot's boxes, in category order and then series order.
     pub boxes: Vec<super::boxplot::Summary>,
+    /// A histogram's edges and counts, once binned; its items are then its bins.
+    pub bins: Option<Box<super::histogram::Bins>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -519,6 +521,26 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 );
             }
         }
+        Histogram => {
+            if xs == ScaleType::Log {
+                return fail(
+                    cx,
+                    "a histogram's bins are equal steps of value, which a log axis does not draw at equal widths",
+                );
+            }
+            if xs != ScaleType::Linear || ys != ScaleType::Linear {
+                return fail(
+                    cx,
+                    "a histogram needs a linear x axis, which it bins, and a linear y axis, which counts rows",
+                );
+            }
+            if spec.y.zero == Some(false) {
+                return fail(
+                    cx,
+                    "a histogram's bars stand on zero, so its y axis cannot set `zero: false`",
+                );
+            }
+        }
         Boxplot => {
             let value = |s: ScaleType| matches!(s, ScaleType::Linear | ScaleType::Log);
             if !((xs == ScaleType::Band && value(ys)) || (ys == ScaleType::Band && value(xs))) {
@@ -554,6 +576,10 @@ fn complete_row(mark: &Mark, row: &Row) -> bool {
 }
 
 fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
+    // A histogram draws its bins, not its values; each bin is charged as it is built.
+    if mark.kind == MarkType::Histogram {
+        return 0;
+    }
     let channel_bytes = |c: &Channel| match c {
         Channel::Const(l) => l.text.len(),
         Channel::Field(f) => row
@@ -649,6 +675,16 @@ pub fn resolve(
     if budget.exceeded {
         return Err(RenderError::TooLarge { what: "chart text" });
     }
+    // A histogram's bins are known once its values are counted; there are at most
+    // `MAX_BINS` of them.
+    for bins in resolved
+        .iter()
+        .flat_map(|r| r.marks.iter())
+        .filter_map(|m| m.bins.as_deref())
+    {
+        fuel.burn(bins.counts.len() as u64)
+            .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
+    }
     Ok(resolved)
 }
 
@@ -685,6 +721,7 @@ fn resolve_values(
     for (i, m) in spec.marks.iter().enumerate() {
         roles_ok &= check_roles(&mut cx, spec, i, m);
     }
+    roles_ok &= histogram_company(&mut cx, spec);
     if !roles_ok {
         return None;
     }
@@ -721,7 +758,10 @@ fn resolve_values(
                         crate::diag::excerpt(f)
                     ),
                 );
-            } else if !fields.iter().any(|g| g == f) {
+            } else if !fields.iter().any(|g| g == f)
+                && !(m.kind == MarkType::Histogram && member == "x")
+            {
+                // A histogram's values reach the outline through its bins.
                 fields.push(String::from(f));
             }
         }
@@ -810,15 +850,19 @@ fn resolve_values(
             MarkType::Area => !on_x && m.y2.is_none(),
             _ => false,
         });
-        if baseline && dom.is_some_and(|(lo, hi)| lo > 0.0 || hi < 0.0) {
+        // A histogram shares its chart with rules and spans alone.
+        let counts = !on_x && spec.marks.iter().any(|m| m.kind == MarkType::Histogram);
+        if (baseline || counts) && dom.is_some_and(|(lo, hi)| lo > 0.0 || hi < 0.0) {
+            let message = if counts {
+                "must include zero, where a histogram's bars start"
+            } else {
+                "must include zero for a bar, a waterfall or an area without `y2`"
+            };
             cx.error(
                 E_VALUE,
                 axis.start,
                 axis.end,
-                alloc::format!(
-                    "`/{}/domain`: must include zero for a bar, a waterfall or an area without `y2`",
-                    name
-                ),
+                alloc::format!("`/{}/domain`: {}", name, message),
             );
         }
     }
@@ -851,6 +895,7 @@ fn resolve_values(
                 normalize: false,
                 totals: Vec::new(),
                 boxes: Vec::new(),
+                bins: None,
             });
             continue;
         }
@@ -1031,6 +1076,7 @@ fn resolve_values(
             normalize: m.normalize,
             totals: Vec::new(),
             boxes: Vec::new(),
+            bins: None,
         });
     }
     if cx.diags.has_errors() {
@@ -1108,6 +1154,16 @@ fn resolve_values(
     if cx.diags.has_errors() {
         return None;
     }
+    // Without an `x` domain, a histogram's bins cover the values rules and spans draw on
+    // `x` too.
+    let x_others: Vec<Rc<str>> = marks
+        .iter()
+        .filter(|m| matches!(m.kind, MarkType::Rule | MarkType::Span))
+        .flat_map(|m| m.items.iter())
+        .flat_map(|it| [&it.x, &it.x2])
+        .flatten()
+        .map(|v| v.raw.clone())
+        .collect();
     for (mi, m) in marks.iter_mut().enumerate() {
         let dom = if m.horizontal { x_domain } else { y_domain };
         if m.stack {
@@ -1120,6 +1176,9 @@ fn resolve_values(
         }
         if m.kind == MarkType::Waterfall {
             super::waterfall::run(&mut cx, spec, mi, m, dom, budget);
+        }
+        if m.kind == MarkType::Histogram {
+            super::histogram::run(&mut cx, spec, mi, m, &x_others, y_domain, budget);
         }
         if m.kind == MarkType::Boxplot {
             super::boxplot::run(m, budget);
@@ -1134,8 +1193,11 @@ fn resolve_values(
         let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
             // A stack's or waterfall's extents were checked against the value axis as they
-            // were built; a waterfall bar's value is a change, not a position.
-            if (m.stack || m.kind == MarkType::Waterfall) && m.horizontal == on_x {
+            // were built; a waterfall bar's value is a change, not a position. A histogram
+            // checked its values and its counts exactly as it binned them.
+            if ((m.stack || m.kind == MarkType::Waterfall) && m.horizontal == on_x)
+                || m.kind == MarkType::Histogram
+            {
                 continue;
             }
             for it in &m.items {
@@ -1200,6 +1262,37 @@ fn resolve_values(
         x_domain,
         y_domain,
     })
+}
+
+/// A chart with a histogram holds that one histogram, and rules and spans beside it: its
+/// `y` axis counts rows, which no other mark draws on (specs/chart.md#histograms).
+fn histogram_company(cx: &mut Ctx, spec: &Spec) -> bool {
+    let Some(first) = spec
+        .marks
+        .iter()
+        .position(|m| m.kind == MarkType::Histogram)
+    else {
+        return true;
+    };
+    let mut ok = true;
+    for (j, m) in spec.marks.iter().enumerate() {
+        let message = match m.kind {
+            MarkType::Histogram if j != first => String::from("a chart holds one histogram"),
+            MarkType::Histogram | MarkType::Rule | MarkType::Span => continue,
+            other => alloc::format!(
+                "a histogram's y axis counts rows, so the chart holds rules and spans beside it, not a {} mark",
+                other.as_str()
+            ),
+        };
+        ok = false;
+        cx.error(
+            super::spec::E_SPEC,
+            m.start,
+            m.end,
+            alloc::format!("`/marks/{}`: {}", j, message),
+        );
+    }
+    ok
 }
 
 /// Stacks a stacked mark's items (specs/chart.md#stacking): per category of a bar, or

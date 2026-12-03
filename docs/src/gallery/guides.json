@@ -140,6 +140,12 @@
     },
     {
       "kind": "chart",
+      "title": "API latency with a long tail, as a histogram",
+      "file": "crates/merlion-render/tests/fixtures/chart/histogram-latency.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "Run time against input size",
       "file": "crates/merlion-render/tests/fixtures/chart/log-scatter.json",
       "width": 560
