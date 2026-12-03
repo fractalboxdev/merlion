@@ -143,13 +143,25 @@ test("the landing tiles cover every kind, Mermaid first, and link to pages and h
 test("every format guide opens with a showcase of fixtures", () => {
   const showcases = showcaseEntries();
   const docs = new URL("../src/content/docs/", import.meta.url);
-  const formats = ["state-diagrams", "gantt-diagrams", "quadrant-charts", "charts", "layer-maps", "architecture-maps", "rings"];
+  const formats = [
+    "flowcharts",
+    "sequence-diagrams",
+    "state-diagrams",
+    "gantt-diagrams",
+    "quadrant-charts",
+    "charts",
+    "layer-maps",
+    "architecture-maps",
+    "rings",
+  ];
   assert.deepEqual(Object.keys(showcases).sort(), formats.map((f) => `guides/${f}`).sort());
   for (const [id, list] of Object.entries(showcases)) {
     assert.ok(existsSync(new URL(`${id}.md`, docs)), id);
     assert.ok(list.length >= 2, id);
     for (const e of list) assert.ok(KINDS[e.kind] && e.text.length > 0, `${id}: ${e.file}`);
   }
+  // The charts guide shows a ring as well as charts on axes.
+  assert.ok(showcases["guides/charts"].some((e) => JSON.parse(e.text).marks.some((m) => m.type === "arc")));
 });
 
 test("the JSON guides' spec examples are whole specs that render", () => {

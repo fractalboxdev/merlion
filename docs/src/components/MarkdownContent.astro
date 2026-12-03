@@ -1,7 +1,9 @@
 ---
 // Starlight's MarkdownContent with a showcase above a format guide's text: the renders
 // listed for the guide in src/gallery/guides.json, drawn by scripts/prepare.mjs through
-// the WASM build. Each SVG is the core's own output, safe to inline (specs/svg-output.md).
+// the WASM build. Each SVG is the core's own output, safe to inline (specs/svg-output.md),
+// and sits in a <merlion-view> with its controls always shown, so a reader can zoom, pan
+// or open it full screen; the integration loads the element on any page holding one.
 import Default from "@astrojs/starlight/components/MarkdownContent.astro";
 import guides from "../generated/guides.json";
 
@@ -18,7 +20,9 @@ const items = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[A
         <ul>
           {items.map((t) => (
             <li class:list={[t.size && `showcase--${t.size}`]}>
-              <div class="showcase-art" set:html={t.svg} />
+              <div class="showcase-art">
+                <merlion-view controls="always" set:html={t.svg} />
+              </div>
               <p>
                 <span>{t.title}</span>
                 <a href={`${REPO_BLOB}${t.file}`}>{SOURCE[t.source as keyof typeof SOURCE]} source</a>
@@ -37,12 +41,15 @@ const items = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[A
     list-style: none;
     margin: 0 0 2rem;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    grid-auto-flow: dense;
+    /* Wrapping rows rather than a grid: a short last row widens its items instead of
+       leaving an empty column. */
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
   }
   .showcase li {
+    flex: 1 1 14rem;
+    min-width: 0;
     margin: 0;
     display: flex;
     flex-direction: column;
@@ -52,17 +59,23 @@ const items = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[A
     overflow: hidden;
   }
   .showcase li.showcase--wide {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
+  /* The viewer's control bar takes the top 38 px of each tile. */
   .showcase-art {
-    height: 12rem;
+    height: 14rem;
     padding: 0.6rem;
     display: flex;
     align-items: center;
     justify-content: center;
   }
   .showcase--wide .showcase-art {
-    height: 20rem;
+    height: 22rem;
+  }
+  .showcase-art merlion-view {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   /* The core sets max-width to the drawing's own width; a tile scales it to fit. */
   .showcase-art :global(svg) {

@@ -164,10 +164,10 @@
     },
     {
       "kind": "chart",
-      "title": "Contributions above and below zero",
-      "file": "crates/merlion-render/tests/fixtures/chart/stacked-signs.json",
+      "title": "Ownership after the seed round, as a donut",
+      "file": "crates/merlion-render/tests/fixtures/chart/arc-ownership.json",
       "width": 520,
-      "href": "/guides/charts/#stacks"
+      "href": "/guides/charts/#donuts-and-pies"
     },
     {
       "kind": "chart",
