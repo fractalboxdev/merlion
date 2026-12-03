@@ -14,3 +14,6 @@ log-scatter.json e0d896f6535832be 5286f9030d9552c1
 arc-ownership.json 439bc086b0e3427c 74a4e74009613768
 arc-budget.json 539f61f29d2a160e 9d5675446e17dc64
 arc-thin.json 5162c7d3c01e201b 4e4e8925eae6b083
+waterfall-revenue.json 4c5ba5dead313ddc 6b625bb89acb4039
+waterfall-budget.json 77fcb550ee9685a1 88d933654ff74793
+waterfall-ebitda.json 41be96ec7a24ebbb 583b982b6536a794

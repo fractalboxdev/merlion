@@ -12,6 +12,7 @@ pub mod layout;
 pub mod resolve;
 pub mod scale;
 pub mod spec;
+pub mod waterfall;
 
 use alloc::vec::Vec;
 

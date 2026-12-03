@@ -1,0 +1,20 @@
+{
+  "chart": 1,
+  "title": "Operating profit came in $3.1m under budget as freight and wages outran volume",
+  "description": "Horizontal waterfall from budgeted to actual 2026 operating profit, in millions of dollars, one bar per variance driver.",
+  "x": { "type": "linear", "label": "Operating profit ($m)" },
+  "y": { "type": "band" },
+  "data": [
+    { "driver": "Budget", "delta": "48.0", "kind": "absolute" },
+    { "driver": "Volume", "delta": "5.2", "note": "+5.2" },
+    { "driver": "Price and mix", "delta": "1.9", "note": "+1.9" },
+    { "driver": "Freight", "delta": "-4.6", "note": "-4.6" },
+    { "driver": "Wages", "delta": "-3.8", "note": "-3.8" },
+    { "driver": "Energy", "delta": "-1.2", "note": "-1.2" },
+    { "driver": "Other", "delta": "-0.6", "note": "-0.6" },
+    { "driver": "Actual", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "delta", "y": "driver", "measure": "kind", "label": "note", "total": true }
+  ]
+}

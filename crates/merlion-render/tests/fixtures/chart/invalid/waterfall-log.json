@@ -1,0 +1,16 @@
+{
+  "chart": 1,
+  "title": "A waterfall on a log axis is refused",
+  "x": { "type": "band" },
+  "y": { "type": "log" },
+  "data": [
+    { "step": "Q3", "change": "412.0", "kind": "absolute" },
+    { "step": "New customers", "change": "38.5" },
+    { "step": "Expansion", "change": "21.3" },
+    { "step": "Churn", "change": "-17.6" },
+    { "step": "Q4", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "change", "measure": "kind" }
+  ]
+}
