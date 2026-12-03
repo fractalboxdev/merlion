@@ -1,11 +1,14 @@
 // @ts-check
-// JSON spec examples on the site. The Astro integration draws ```mermaid blocks; a
-// ```json block that holds a whole chart, layer map or architecture map spec is drawn
-// here, through the same WASM build, and the drawing goes above the spec, so a guide for
-// a JSON format shows the picture before the source as the Mermaid guides do. A block
-// that is not such a spec stays code; a spec that does not render fails the build.
+// JSON spec examples in the guides. The Astro integration draws ```mermaid blocks; a
+// guide's ```json block that holds a whole chart, layer map or architecture map spec is
+// drawn here, through the same WASM build, and the drawing goes above the spec, so a
+// guide for a JSON format shows the picture before the source as the Mermaid guides do.
+// A block that is not such a spec stays code; a spec that does not render fails the
+// build. Other pages, specs/ among them, keep every JSON block as code, fragments too.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { svgToHast } from "@fractalboxdev/merlion-rehype/svg-hast";
 import * as merlion from "@fractalboxdev/merlion-wasm";
 
@@ -57,8 +60,12 @@ const jsonCode = (node) => {
 /** @param {string} tagName @param {Record<string, unknown>} properties @param {any[]} children */
 const el = (tagName, properties, children) => ({ type: "element", tagName, properties, children });
 
-/** Sätteri hast plugin, one instance per document. */
-export const specFigures = () => {
+/** The guides' directory, as a path fragment. */
+const GUIDES = `${sep}src${sep}content${sep}docs${sep}guides${sep}`;
+
+/** Sätteri hast plugin, one instance per document. @param {{ fileURL?: URL }} [doc] */
+export const specFigures = ({ fileURL } = {}) => {
+  const inGuides = fileURL !== undefined && fileURLToPath(fileURL).includes(GUIDES);
   let n = 0;
   return {
     name: "spec-figures",
@@ -66,6 +73,7 @@ export const specFigures = () => {
       filter: ["pre"],
       /** @param {any} node @param {any} ctx */
       async visit(node, ctx) {
+        if (!inGuides) return;
         const code = jsonCode(node);
         if (!code) return;
         const source = ctx.textContent(code);
