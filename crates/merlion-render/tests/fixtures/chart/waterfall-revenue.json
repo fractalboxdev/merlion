@@ -1,0 +1,19 @@
+{
+  "chart": 1,
+  "title": "Revenue rose 10.8% to $456.6m as new customers and expansion outran churn",
+  "description": "Waterfall from third-quarter to fourth-quarter 2026 revenue, in millions of dollars: each bar between the two quarters is one driver of the change.",
+  "x": { "type": "band" },
+  "y": { "type": "linear", "label": "Revenue ($m)" },
+  "data": [
+    { "step": "Q3 2026", "revenue": "412.0", "kind": "absolute" },
+    { "step": "New customers", "revenue": "38.5", "note": "+38.5" },
+    { "step": "Expansion", "revenue": "21.3", "note": "+21.3" },
+    { "step": "Churn", "revenue": "-17.6", "note": "-17.6" },
+    { "step": "Price", "revenue": "4.8", "note": "+4.8" },
+    { "step": "FX", "revenue": "-2.4", "note": "-2.4" },
+    { "step": "Q4 2026", "revenue": "456.6", "kind": "total" }
+  ],
+  "marks": [
+    { "type": "waterfall", "x": "step", "y": "revenue", "measure": "kind", "label": "note", "total": true }
+  ]
+}
