@@ -68,6 +68,6 @@
   "series": {"domain": ["Wallets", "Cards", "Bank transfer", "Pay later", "Cash on delivery"]},
   "marks": [
     {"type": "area", "x": "half", "y": "checkouts", "series": "method", "stack": "normalize"},
-    {"type": "rule", "y": {"value": 50}, "text": "Half of checkouts", "tone": "neutral", "dash": true}
+    {"type": "rule", "y": {"value": 50}, "text": "Half of checkouts", "tone": "accent", "thickness": 2, "dash": true}
   ]
 }
