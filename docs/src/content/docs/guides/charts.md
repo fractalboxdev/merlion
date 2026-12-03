@@ -296,7 +296,7 @@ One chart per value of a field, in a grid of panels on one set of scales. Monthl
 ```json
 {
   "chart": 1,
-  "title": "Mobile users grew faster after the June redesign while web kept declining",
+  "title": "Mobile users kept growing through the June redesign while web declined",
   "x": { "type": "time" },
   "y": { "type": "linear", "label": "Monthly active users (m)" },
   "facet": { "field": "platform", "domain": ["Android", "iOS", "Web", "Desktop"] },

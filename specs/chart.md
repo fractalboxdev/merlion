@@ -345,7 +345,7 @@ The chart's top-level `fill` object sets the scale:
 ```json
 {
   "chart": 1,
-  "title": "Asia Pacific grew every quarter while Latin America shrank",
+  "title": "Asia Pacific grew in Q2 while Latin America shrank",
   "x": { "type": "band" },
   "y": { "type": "linear", "label": "Revenue ($m)" },
   "facet": { "field": "region", "columns": 3 },
