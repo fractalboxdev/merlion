@@ -52,6 +52,8 @@ export default defineConfig({
             "guides/theming",
             "guides/roles-and-stylesheets",
             "guides/labels",
+            "guides/flowcharts",
+            "guides/sequence-diagrams",
             "guides/state-diagrams",
             "guides/gantt-diagrams",
             "guides/quadrant-charts",

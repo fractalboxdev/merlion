@@ -1,4 +1,58 @@
 {
+  "guides/flowcharts": [
+    {
+      "kind": "flowchart",
+      "title": "A CI matrix that fans out and joins",
+      "file": "crates/merlion-render/tests/fixtures/flowcharts/github-actions-matrix.mmd",
+      "width": 720,
+      "size": "wide"
+    },
+    {
+      "kind": "flowchart",
+      "title": "A login flow with a retry branch",
+      "file": "crates/merlion-render/tests/fixtures/flowcharts/login-flow.mmd",
+      "width": 560
+    },
+    {
+      "kind": "flowchart",
+      "title": "Services nested in their tiers",
+      "file": "crates/merlion-render/tests/fixtures/flowcharts/nested-architecture.mmd",
+      "width": 560
+    },
+    {
+      "kind": "flowchart",
+      "title": "An on-call escalation path",
+      "file": "crates/merlion-render/tests/fixtures/flowcharts/oncall-escalation.mmd",
+      "width": 560
+    }
+  ],
+  "guides/sequence-diagrams": [
+    {
+      "kind": "sequence",
+      "title": "A device authorisation grant",
+      "file": "crates/merlion-render/tests/fixtures/sequence/auth-device-flow.mmd",
+      "width": 720,
+      "size": "wide"
+    },
+    {
+      "kind": "sequence",
+      "title": "A queue fanning out to workers",
+      "file": "crates/merlion-render/tests/fixtures/sequence/async-queue-fanout.mmd",
+      "width": 560
+    },
+    {
+      "kind": "sequence",
+      "title": "A refund saga with compensation",
+      "file": "crates/merlion-render/tests/fixtures/sequence/saga-refund.mmd",
+      "width": 560
+    },
+    {
+      "kind": "sequence",
+      "title": "A WebSocket session, opened and closed",
+      "file": "crates/merlion-render/tests/fixtures/sequence/websocket-session.mmd",
+      "width": 560
+    }
+  ],
   "guides/state-diagrams": [
     {
       "kind": "state",
@@ -80,14 +134,14 @@
     },
     {
       "kind": "chart",
-      "title": "Users lost per region, ranked",
-      "file": "crates/merlion-render/tests/fixtures/chart/ranked-bars.json",
+      "title": "Ownership after the seed round, as a donut",
+      "file": "crates/merlion-render/tests/fixtures/chart/arc-ownership.json",
       "width": 560
     },
     {
       "kind": "chart",
-      "title": "Ranges around a central case",
-      "file": "crates/merlion-render/tests/fixtures/chart/ranges.json",
+      "title": "An operating budget, as a pie",
+      "file": "crates/merlion-render/tests/fixtures/chart/arc-budget.json",
       "width": 560
     },
     {
