@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 19] = [
+const FIXTURES: [(&str, &str); 22] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -57,6 +57,18 @@ const FIXTURES: [(&str, &str); 19] = [
     (
         "waterfall-ebitda",
         include_str!("fixtures/chart/waterfall-ebitda.json"),
+    ),
+    (
+        "cell-retention",
+        include_str!("fixtures/chart/cell-retention.json"),
+    ),
+    (
+        "cell-correlation",
+        include_str!("fixtures/chart/cell-correlation.json"),
+    ),
+    (
+        "cell-returns",
+        include_str!("fixtures/chart/cell-returns.json"),
     ),
 ];
 
@@ -1221,7 +1233,8 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "band time",
                 "linear time",
                 "time log",
-                "log log"
+                "log log",
+                "band band"
             ]
             .contains(&axes),
             "{name}: {axes}"

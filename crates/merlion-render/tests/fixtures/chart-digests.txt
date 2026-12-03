@@ -17,3 +17,6 @@ arc-thin.json 5162c7d3c01e201b 4e4e8925eae6b083
 waterfall-revenue.json 4c5ba5dead313ddc 6b625bb89acb4039
 waterfall-budget.json 77fcb550ee9685a1 88d933654ff74793
 waterfall-ebitda.json 41be96ec7a24ebbb 583b982b6536a794
+cell-retention.json c3827544be48cfdb c5c4f82fd9cb6936
+cell-correlation.json 40164b38931cd36b 4708adb2e2002689
+cell-returns.json b971331611116d3c 061a31594f2c2e32
