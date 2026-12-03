@@ -490,6 +490,26 @@ fn the_outline_adds_a_table_of_boxes() {
     ));
 }
 
+/// Box tables follow the stacked bars' totals tables, whatever the marks' order.
+#[test]
+fn box_tables_follow_the_totals_tables() {
+    let src = chart(
+        BAND,
+        LINEAR,
+        r#"{"c":"a","s":"p","v":1},{"c":"a","s":"q","v":2},{"c":"b","s":"p","v":3},{"c":"b","s":"q","v":4},{"c":"a","w":"5"},{"c":"a","w":"7"},{"c":"b","w":"6"}"#,
+        r#"{"type":"boxplot","x":"c","y":"w"},{"type":"bar","x":"c","y":"v","series":"s","stack":true,"total":true}"#,
+    );
+    let out = render_chart(&src, &opts(480.0));
+    assert_eq!(out.error, None, "{:?}", out.diagnostics);
+    let outline = out.outline.unwrap();
+    assert!(
+        outline.ends_with(
+            "\nc | total\na | 3\nb | 7\nc | n | min | q1 | median | q3 | max | lower whisker | upper whisker\na | 2 | 5 | 5.5 | 6 | 6.5 | 7 | 5 | 7\nb | 1 | 6 | 6 | 6 | 6 | 6 | 6 | 6"
+        ),
+        "{outline}"
+    );
+}
+
 /// Quartiles interpolate between order statistics in quarter steps (type 7), and the median
 /// of an even count is the exact mean of the two middle values.
 #[test]

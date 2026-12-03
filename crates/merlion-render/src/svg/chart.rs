@@ -89,12 +89,6 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             }
         }
     }
-    // Each box plot adds its boxes as a table of its own.
-    for (m, sm) in r.marks.iter().zip(&spec.marks) {
-        if m.kind == MarkType::Boxplot {
-            outline_boxes(&mut out, m, sm, r);
-        }
-    }
     // Each stacked bar with `total` adds its totals as a table of its own, and each
     // waterfall its running sums.
     for (m, sm) in r.marks.iter().zip(&spec.marks) {
@@ -134,6 +128,12 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             ));
             out.push_str(" | ");
             out.push_str(&t.text);
+        }
+    }
+    // Each box plot then adds its boxes as a table of its own.
+    for (m, sm) in r.marks.iter().zip(&spec.marks) {
+        if m.kind == MarkType::Boxplot {
+            outline_boxes(&mut out, m, sm, r);
         }
     }
     out

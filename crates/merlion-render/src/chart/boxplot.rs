@@ -12,8 +12,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 
 use super::decimal::Dec;
-use super::resolve::{Ctx, Item, MarkData, Pos, TextBudget, Val, E_VALUE};
-use super::spec::Spec;
+use super::resolve::{Item, MarkData, Pos, TextBudget, Val};
 
 /// One box: the summary of the values of one category, or of one series in a category.
 /// Each statistic's text is plain decimal notation with the mark's precision, or more
@@ -105,42 +104,19 @@ fn value_of(it: &Item, horizontal: bool) -> Option<&Val> {
 /// Groups a box plot's values by category and series once its categories are indexed,
 /// and summarises each group as one box, in category order and then series order. Each
 /// box's statistics are charged to `budget` before their text is built.
-pub(super) fn run(cx: &mut Ctx, spec: &Spec, mi: usize, m: &mut MarkData, budget: &mut TextBudget) {
+pub(super) fn run(m: &mut MarkData, budget: &mut TextBudget) {
     let horizontal = m.horizontal;
-    let mark_span = spec.marks.get(mi).map_or((0, 0), |s| (s.start, s.end));
     // Every value as an exact decimal; the most fractional digits any of them is written
-    // with sets the precision every statistic of the mark prints with.
+    // with sets the precision every statistic of the mark prints with. Resolution accepts
+    // a value only as a JSON number or a decimal string, both of which `Dec::parse` reads.
     let mut places = 0u32;
     let mut values: Vec<Option<Dec>> = Vec::with_capacity(m.items.len());
-    let errors_before = cx.errors;
     for it in &m.items {
-        let w = value_of(it, horizontal).and_then(|v| {
-            let w = Dec::parse(&v.raw);
-            if w.is_none() {
-                let (s, e) = it
-                    .row
-                    .and_then(|r| spec.data.get(r))
-                    .map_or(mark_span, |r| (r.start, r.end));
-                cx.error(
-                    E_VALUE,
-                    s,
-                    e,
-                    alloc::format!(
-                        "`/marks/{}`: \"{}\" is not a decimal value and cannot be summarised",
-                        mi,
-                        crate::diag::excerpt(&v.raw)
-                    ),
-                );
-            }
-            w
-        });
+        let w = value_of(it, horizontal).and_then(|v| Dec::parse(&v.raw));
         if let Some(w) = &w {
             places = places.max(w.places);
         }
         values.push(w.map(|w| w.value));
-    }
-    if cx.errors != errors_before {
-        return;
     }
 
     // Items keyed by category, then series (none first), then row order.

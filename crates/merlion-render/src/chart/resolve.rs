@@ -1122,7 +1122,7 @@ fn resolve_values(
             super::waterfall::run(&mut cx, spec, mi, m, dom, budget);
         }
         if m.kind == MarkType::Boxplot {
-            super::boxplot::run(&mut cx, spec, mi, m, budget);
+            super::boxplot::run(m, budget);
         }
     }
     // An authored domain is a promise about every value: a value outside it would draw
