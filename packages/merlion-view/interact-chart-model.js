@@ -1,6 +1,6 @@
 // Pure logic of the chart interaction module (specs/chart-interaction.md): the scale read
-// from the chart root, the nearest-key search, the brush's conversion to data units and
-// linked matching. No DOM, so it runs under `node --test`.
+// from the chart root, the nearest-key search, the brush's conversion to data units, linked
+// matching and the hit test. No DOM, so it runs under `node --test`.
 
 const TYPES = ["band", "linear", "log", "time"];
 const LINEAR = /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/;
@@ -100,3 +100,9 @@ export const follow = (keys, s, text) => {
   const v = valueOf(text, t);
   return Number.isFinite(v) && !(s.d && (v < s.d[0] || v > s.d[1])) ? nearest(keys.map((k) => k.n), v) : -1;
 };
+
+/** The middle of the extent of entries `es`, where the guide stands. */
+export const mid = (es) => (Math.min(...es.map((e) => e.lo)) + Math.max(...es.map((e) => e.hi))) / 2;
+
+/** Whether point `q` lies inside plot box `p`, both in viewBox units. */
+export const within = (q, p) => q[0] >= p[0] && q[0] <= p[0] + p[2] && q[1] >= p[1] && q[1] <= p[1] + p[3];

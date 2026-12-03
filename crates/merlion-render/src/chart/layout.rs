@@ -21,16 +21,16 @@ use crate::model::gantt::calendar;
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
 
-const PAD: f64 = 8.0;
-const TICK_GAP: f64 = 6.0;
-const LABEL_GAP: f64 = 5.0;
+pub(super) const PAD: f64 = 8.0;
+pub(super) const TICK_GAP: f64 = 6.0;
+pub(super) const LABEL_GAP: f64 = 5.0;
 const MAX_TICKS: usize = 64;
 const DOT_R: f64 = 4.5;
 /// Share of a band step a bar fills; the rest separates neighbouring categories.
-const BAR_SHARE: f64 = 0.72;
+pub(super) const BAR_SHARE: f64 = 0.72;
 /// Widest bar on a vertical chart, so two categories never draw as slabs.
-const MAX_BAR: f64 = 48.0;
-const MIN_ROW: f64 = 28.0;
+pub(super) const MAX_BAR: f64 = 48.0;
+pub(super) const MIN_ROW: f64 = 28.0;
 /// Surface gap between adjacent fills of one group (specs/chart.md#marks).
 const FILL_GAP: f64 = 2.0;
 /// Share of the spacing between candles a candle's body fills, and its widest body.
@@ -162,12 +162,33 @@ pub struct LegendItem {
     pub text: TextGeom,
 }
 
+/// One panel of a faceted chart (specs/chart.md#facets): a plot on the chart's shared
+/// scales that draws the rows of one facet value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelGeom {
+    /// The facet value as written.
+    pub value: Rc<str>,
+    pub title: TextGeom,
+    pub plot: Rect,
+    /// Every tick of each axis; grid lines run from them in every panel.
+    pub x_ticks: Vec<AxisTick>,
+    pub y_ticks: Vec<AxisTick>,
+    /// The panel draws its `x` tick labels: no panel sits below it, or the grid has one
+    /// column.
+    pub x_labels: bool,
+    /// The panel draws its `y` tick labels: it is in the first column.
+    pub y_labels: bool,
+    pub zero: Option<(f64, f64, f64, f64)>,
+    pub marks: Vec<MarkGeom>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartGeometry {
     pub width: f64,
     pub height: f64,
     pub font_size: f64,
     pub small: f64,
+    /// The plot box; in a faceted chart, the first panel's.
     pub plot: Rect,
     pub x_ticks: Vec<AxisTick>,
     pub y_ticks: Vec<AxisTick>,
@@ -182,7 +203,10 @@ pub struct ChartGeometry {
     /// The zero line of a linear value axis: (x1, y1, x2, y2).
     pub zero: Option<(f64, f64, f64, f64)>,
     pub legend: Vec<LegendItem>,
+    /// The marks; empty in a faceted chart, whose panels hold them.
     pub marks: Vec<MarkGeom>,
+    /// The panels of a faceted chart, in panel order; empty otherwise.
+    pub panels: Vec<PanelGeom>,
 }
 
 pub(super) struct Measure<'a> {
@@ -260,11 +284,11 @@ impl Measure<'_> {
 /// A continuous axis: its domain and, for a linear one, the tick step. A log axis holds
 /// its domain in decades and its decade stride.
 #[derive(Clone, Copy, Debug)]
-struct Continuous {
-    d0: f64,
-    d1: f64,
-    step: Option<Step>,
-    log: bool,
+pub(super) struct Continuous {
+    pub(super) d0: f64,
+    pub(super) d1: f64,
+    pub(super) step: Option<Step>,
+    pub(super) log: bool,
 }
 
 impl Continuous {
@@ -286,7 +310,7 @@ impl Continuous {
 
 /// Whether some bar, waterfall or area uses axis `x` (true) or `y` (false) as its value
 /// axis.
-fn needs_zero(r: &Resolved, on_x: bool) -> bool {
+pub(super) fn needs_zero(r: &Resolved, on_x: bool) -> bool {
     r.marks.iter().any(|m| match m.kind {
         MarkType::Bar | MarkType::Waterfall => m.horizontal == on_x,
         MarkType::Area => !on_x && m.items.iter().any(|it| it.y2.is_none()),
@@ -295,7 +319,7 @@ fn needs_zero(r: &Resolved, on_x: bool) -> bool {
 }
 
 /// The values drawn on axis `x` (true) or `y` (false); on a log axis, in decades.
-fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
+pub(super) fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
     let mut out = Vec::new();
     for m in &r.marks {
         // A waterfall bar spans its running sums; its value is a change, not a position.
@@ -339,7 +363,7 @@ fn values_on(r: &Resolved, on_x: bool, log: bool) -> Vec<f64> {
 }
 
 /// Bar and box slots per category: one per series, or one for a stacked bar.
-fn bar_groups(r: &Resolved) -> usize {
+pub(super) fn bar_groups(r: &Resolved) -> usize {
     r.marks
         .iter()
         .filter(|m| matches!(m.kind, MarkType::Bar | MarkType::Boxplot))
@@ -349,7 +373,7 @@ fn bar_groups(r: &Resolved) -> usize {
 }
 
 /// Whether some candlestick draws a candle.
-fn has_candles(r: &Resolved) -> bool {
+pub(super) fn has_candles(r: &Resolved) -> bool {
     r.marks
         .iter()
         .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty())
@@ -357,7 +381,7 @@ fn has_candles(r: &Resolved) -> bool {
 
 /// The smallest gap between two distinct candle instants on the x axis, or `None` when
 /// every candle sits at one instant.
-fn candle_gap(r: &Resolved) -> Option<f64> {
+pub(super) fn candle_gap(r: &Resolved) -> Option<f64> {
     let mut xs: Vec<f64> = r
         .marks
         .iter()
@@ -375,7 +399,7 @@ fn candle_gap(r: &Resolved) -> Option<f64> {
 /// A time domain under candles extended by half the candle spacing at each end, rounded
 /// up to a whole second so `data-merlion-x-domain` writes it exactly, and that spacing:
 /// `gap`, or the domain's span for candles at one instant.
-fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
+pub(super) fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
     let gap = gap.unwrap_or(c.d1 - c.d0);
     let pad = ceil(gap / 2_000.0) * 1_000.0;
     let padded = Continuous {
@@ -389,7 +413,7 @@ fn pad_for_candles(c: Continuous, gap: Option<f64>) -> (Continuous, f64) {
 
 /// The wrap width of a label above a candle, or above or below a waterfall bar: the
 /// candle spacing or category step less 4 px, from 24 to 160 px.
-fn column_wrap(spacing: f64) -> f64 {
+pub(super) fn column_wrap(spacing: f64) -> f64 {
     clamp(spacing - 4.0, 24.0, 160.0)
 }
 
@@ -436,7 +460,7 @@ fn waterfall_label_heights(
     sides
 }
 
-fn continuous(
+pub(super) fn continuous(
     spec_zero: Option<bool>,
     scale_type: ScaleType,
     authored: Option<(f64, f64)>,
@@ -503,7 +527,7 @@ fn continuous(
 
 /// The domain of `c` in data units: on a log axis the authored ends, or the powers of ten
 /// at its whole-decade ends, when both are finite binary64 values above zero.
-fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64)> {
+pub(super) fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64)> {
     if !c.log {
         return Some((c.d0, c.d1));
     }
@@ -514,7 +538,7 @@ fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64
 
 /// The authored domain as the axis places it: `values`, or on a log axis `log10` of each
 /// end as written, in decades.
-fn authored(axis: &Axis, values: Option<(f64, f64)>) -> Option<(f64, f64)> {
+pub(super) fn authored(axis: &Axis, values: Option<(f64, f64)>) -> Option<(f64, f64)> {
     if axis.scale != ScaleType::Log {
         return values;
     }
@@ -528,7 +552,7 @@ fn authored(axis: &Axis, values: Option<(f64, f64)>) -> Option<(f64, f64)> {
 /// Tick positions and labels of a continuous axis: values, or decades on a log axis.
 /// `values` is the authored domain of a log axis, for its linear ticks when too few
 /// powers of ten fall inside it.
-fn continuous_ticks(
+pub(super) fn continuous_ticks(
     c: &Continuous,
     spec: &Axis,
     length: f64,
@@ -562,33 +586,27 @@ fn continuous_ticks(
     }
 }
 
-struct Band {
-    start: f64,
-    step: f64,
-    width: f64,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Band {
+    pub(super) start: f64,
+    pub(super) step: f64,
+    pub(super) width: f64,
 }
 
 impl Band {
-    fn centre(&self, i: usize) -> f64 {
+    pub(super) fn centre(&self, i: usize) -> f64 {
         self.start + (i as f64 + 0.5) * self.step
     }
 }
 
-/// Lays out `spec`. Mark order is drawing order, except that spans draw first.
-pub fn layout(
+/// The legend and the `y` title above the plot, which a chart draws once however many
+/// panels it has. Returns them and the top of what follows.
+pub(super) fn heading(
+    ms: &mut Measure,
     spec: &Spec,
     r: &Resolved,
-    opts: &RenderOptions,
-    diags: &mut Diagnostics,
-) -> Result<ChartGeometry, LayoutError> {
-    let (base, small) = font_sizes(opts);
-    let width = max(opts.target_width, 240.0);
-    let mut ms = Measure {
-        size: small,
-        tolerance: text::width_tolerance(opts.font),
-        diags,
-    };
-
+    width: f64,
+) -> (Vec<LegendItem>, Option<TextGeom>, f64) {
     // Legend: every series a mark draws, in series order.
     let mut drawn: Vec<usize> = r
         .marks
@@ -606,7 +624,7 @@ pub fn layout(
     } else {
         Vec::new()
     };
-    let (legend, mut top) = legend(&mut ms, &entries, width);
+    let (legend, mut top) = legend(ms, &entries, width);
 
     let y_title_label = spec
         .y
@@ -622,8 +640,21 @@ pub fn layout(
         top += g.label.height + 6.0;
         g
     });
-    let line_h = ms.text("0", 1e9).height;
+    (legend, y_title, top)
+}
 
+/// Room for the text beside each side of the plot: labels beyond a mark's end, stack
+/// totals and notes of rules across `x`. Measured over every item of every mark, so every
+/// panel of a faceted chart has the same plot box.
+pub(super) struct Gutters {
+    pub(super) left: f64,
+    pub(super) right: f64,
+    pub(super) top: f64,
+    pub(super) bottom: f64,
+}
+
+pub(super) fn gutters(ms: &mut Measure, spec: &Spec, r: &Resolved, line_h: f64) -> Gutters {
+    let horizontal = r.y.scale == ScaleType::Band;
     let label_width = |ms: &mut Measure, m: &MarkData, positive: Option<bool>| -> f64 {
         let mut w = 0.0f64;
         for it in &m.items {
@@ -639,25 +670,6 @@ pub fn layout(
         }
         w
     };
-
-    let horizontal = r.y.scale == ScaleType::Band;
-    let x_zero = needs_zero(r, true);
-    let y_zero = needs_zero(r, false);
-    let xs = values_on(r, true, r.x.scale == ScaleType::Log);
-    let ys = values_on(r, false, r.y.scale == ScaleType::Log);
-    let x_authored = authored(&spec.x, r.x_domain);
-    let y_authored = authored(&spec.y, r.y_domain);
-    let mut marks_geom: Vec<MarkGeom>;
-    let plot: Rect;
-    let height: f64;
-    let mut x_ticks = Vec::new();
-    let mut y_ticks = Vec::new();
-    let mut x_cont = None;
-    let mut y_cont = None;
-    let mut x_band = None;
-    let mut y_band = None;
-    // The spacing between candles in px (specs/chart.md#candlesticks).
-    let mut candle_spacing = None;
 
     // Right gutter: labels drawn after the end of a mark, rule notes, line end labels.
     let mut right_gutter = 0.0f64;
@@ -677,10 +689,10 @@ pub fn layout(
                 })
         };
         if m.horizontal {
-            if let Some(w) = side_width(&mut ms, false) {
+            if let Some(w) = side_width(ms, false) {
                 right_gutter = max(right_gutter, w + LABEL_GAP);
             }
-            if let Some(w) = side_width(&mut ms, true) {
+            if let Some(w) = side_width(ms, true) {
                 left_gutter = max(left_gutter, w + LABEL_GAP);
             }
         } else {
@@ -698,14 +710,8 @@ pub fn layout(
         }
         match (m.kind, horizontal || m.horizontal) {
             (MarkType::Bar, true) => {
-                right_gutter = max(
-                    right_gutter,
-                    label_width(&mut ms, m, Some(true)) + LABEL_GAP,
-                );
-                left_gutter = max(
-                    left_gutter,
-                    label_width(&mut ms, m, Some(false)) + LABEL_GAP,
-                );
+                right_gutter = max(right_gutter, label_width(ms, m, Some(true)) + LABEL_GAP);
+                left_gutter = max(left_gutter, label_width(ms, m, Some(false)) + LABEL_GAP);
             }
             (MarkType::Bar, false) => {
                 if m.items
@@ -735,10 +741,10 @@ pub fn layout(
                             Some(max(w.unwrap_or(0.0), ms.text(l, 160.0).width))
                         })
                 };
-                if let Some(w) = side(&mut ms, true) {
+                if let Some(w) = side(ms, true) {
                     right_gutter = max(right_gutter, w + LABEL_GAP);
                 }
-                if let Some(w) = side(&mut ms, false) {
+                if let Some(w) = side(ms, false) {
                     left_gutter = max(left_gutter, w + LABEL_GAP);
                 }
             }
@@ -746,11 +752,11 @@ pub fn layout(
             // the gutters follow the plot width ([`waterfall_label_heights`]).
             (MarkType::Waterfall, false) => {}
             (MarkType::Dot, true) => {
-                let w = label_width(&mut ms, m, None) + DOT_R + LABEL_GAP;
+                let w = label_width(ms, m, None) + DOT_R + LABEL_GAP;
                 right_gutter = max(right_gutter, w);
                 left_gutter = max(left_gutter, w);
             }
-            _ => right_gutter = max(right_gutter, label_width(&mut ms, m, None) + 8.0),
+            _ => right_gutter = max(right_gutter, label_width(ms, m, None) + 8.0),
         }
     }
 
@@ -762,6 +768,58 @@ pub fn layout(
     if x_rule_notes {
         top_gutter = max(top_gutter, line_h + 6.0);
     }
+    Gutters {
+        left: left_gutter,
+        right: right_gutter,
+        top: top_gutter,
+        bottom: bottom_gutter,
+    }
+}
+
+/// Lays out `spec`. Mark order is drawing order, except that spans draw first.
+pub fn layout(
+    spec: &Spec,
+    r: &Resolved,
+    opts: &RenderOptions,
+    diags: &mut Diagnostics,
+) -> Result<ChartGeometry, LayoutError> {
+    if r.panels.is_some() {
+        return Ok(super::facet::layout(spec, r, opts, diags));
+    }
+    let (base, small) = font_sizes(opts);
+    let width = max(opts.target_width, 240.0);
+    let mut ms = Measure {
+        size: small,
+        tolerance: text::width_tolerance(opts.font),
+        diags,
+    };
+
+    let (legend, y_title, top) = heading(&mut ms, spec, r, width);
+    let line_h = ms.text("0", 1e9).height;
+    let horizontal = r.y.scale == ScaleType::Band;
+    let x_zero = needs_zero(r, true);
+    let y_zero = needs_zero(r, false);
+    let xs = values_on(r, true, r.x.scale == ScaleType::Log);
+    let ys = values_on(r, false, r.y.scale == ScaleType::Log);
+    let x_authored = authored(&spec.x, r.x_domain);
+    let y_authored = authored(&spec.y, r.y_domain);
+    let plot: Rect;
+    let height: f64;
+    let mut x_ticks = Vec::new();
+    let mut y_ticks = Vec::new();
+    let mut x_cont = None;
+    let mut y_cont = None;
+    let mut x_band = None;
+    let mut y_band = None;
+    // The spacing between candles in px (specs/chart.md#candlesticks).
+    let mut candle_spacing = None;
+
+    let Gutters {
+        left: left_gutter,
+        right: right_gutter,
+        top: top_gutter,
+        bottom: mut bottom_gutter,
+    } = gutters(&mut ms, spec, r, line_h);
 
     let x_title_label = spec
         .x
@@ -1008,6 +1066,110 @@ pub fn layout(
         label,
     });
 
+    let (zero_x, zero_y, zero) = zeros(r, (x_cont, y_cont), plot, (x_zero, y_zero));
+    let frame = Frame {
+        plot,
+        x_band,
+        y_band,
+        x_cont,
+        y_cont,
+        zero_x,
+        zero_y,
+        candle_spacing,
+        bounds: (PAD, width - PAD),
+    };
+    let marks_geom = place(&frame, &mut ms, spec, r, None);
+
+    Ok(ChartGeometry {
+        width,
+        height,
+        font_size: base,
+        small,
+        plot,
+        x_ticks,
+        y_ticks,
+        x_grid: r.x.scale != ScaleType::Band,
+        y_grid: r.y.scale != ScaleType::Band,
+        x_domain: x_cont.and_then(|c| data_domain(&c, r.x_domain)),
+        x_title,
+        y_title,
+        zero,
+        legend,
+        marks: marks_geom,
+        panels: Vec::new(),
+    })
+}
+
+/// Where one plot sits and how its axes place values.
+pub(super) struct Frame {
+    pub(super) plot: Rect,
+    pub(super) x_band: Option<Band>,
+    pub(super) y_band: Option<Band>,
+    pub(super) x_cont: Option<Continuous>,
+    pub(super) y_cont: Option<Continuous>,
+    /// Where zero sits on a linear axis that spans it.
+    pub(super) zero_x: Option<f64>,
+    pub(super) zero_y: Option<f64>,
+    /// The spacing between candles in px (specs/chart.md#candlesticks).
+    pub(super) candle_spacing: Option<f64>,
+    /// The horizontal extent notes of rules across `x` stay inside.
+    pub(super) bounds: (f64, f64),
+}
+
+/// A zero line, `(x1, y1, x2, y2)`.
+pub(super) type ZeroLine = (f64, f64, f64, f64);
+
+/// Where zero sits on each linear axis that spans it, and the zero line: on the value
+/// axis of the chart's bars or areas, else on the linear `y` axis, else on the linear `x`
+/// axis.
+pub(super) fn zeros(
+    r: &Resolved,
+    (x_cont, y_cont): (Option<Continuous>, Option<Continuous>),
+    plot: Rect,
+    (x_zero, y_zero): (bool, bool),
+) -> (Option<f64>, Option<f64>, Option<ZeroLine>) {
+    let horizontal = r.y.scale == ScaleType::Band;
+    let zero_x = x_cont
+        .filter(|c| r.x.scale == ScaleType::Linear && c.d0 <= 0.0 && c.d1 >= 0.0)
+        .map(|c| scale::map(0.0, c.d0, c.d1, plot.x, plot.x + plot.w));
+    let zero_y = y_cont
+        .filter(|c| r.y.scale == ScaleType::Linear && c.d0 <= 0.0 && c.d1 >= 0.0)
+        .map(|c| scale::map(0.0, c.d0, c.d1, plot.y + plot.h, plot.y));
+    let zero = if horizontal || (x_zero && !y_zero) {
+        zero_x.map(|x| (x, plot.y, x, plot.y + plot.h))
+    } else {
+        zero_y
+            .map(|y| (plot.x, y, plot.x + plot.w, y))
+            .or_else(|| zero_x.map(|x| (x, plot.y, x, plot.y + plot.h)))
+    };
+    (zero_x, zero_y, zero)
+}
+
+/// Places every mark's items in `frame`: in a faceted chart, the items of `panel` and
+/// every constant; otherwise every item. Mark order is drawing order.
+pub(super) fn place(
+    frame: &Frame,
+    ms: &mut Measure,
+    spec: &Spec,
+    r: &Resolved,
+    panel: Option<usize>,
+) -> Vec<MarkGeom> {
+    let Frame {
+        plot,
+        x_band,
+        y_band,
+        x_cont,
+        y_cont,
+        zero_x,
+        zero_y,
+        candle_spacing,
+        bounds,
+    } = *frame;
+    let horizontal = r.y.scale == ScaleType::Band;
+    let keep = |row: Option<usize>| match (panel, &r.panels) {
+        (Some(p), Some(ps)) => ps.holds(p, row),
+        _ => true,
+    };
     let px = |v: &Val| -> f64 {
         match (v.pos, &x_band, &x_cont) {
             (Pos::Cat(i), Some(b), _) => b.centre(i),
@@ -1035,26 +1197,13 @@ pub fn layout(
         Some(c) => scale::map(n, c.d0, c.d1, plot.y + plot.h, plot.y),
         None => plot.y + plot.h,
     };
-    let zero_x = x_cont
-        .filter(|c| r.x.scale == ScaleType::Linear && c.d0 <= 0.0 && c.d1 >= 0.0)
-        .map(|c| scale::map(0.0, c.d0, c.d1, plot.x, plot.x + plot.w));
-    let zero_y = y_cont
-        .filter(|c| r.y.scale == ScaleType::Linear && c.d0 <= 0.0 && c.d1 >= 0.0)
-        .map(|c| scale::map(0.0, c.d0, c.d1, plot.y + plot.h, plot.y));
-    // The zero line belongs to the value axis of the chart's bars or areas, else to the
-    // linear y axis, else the linear x axis.
-    let zero = if horizontal || (x_zero && !y_zero) {
-        zero_x.map(|x| (x, plot.y, x, plot.y + plot.h))
-    } else {
-        zero_y
-            .map(|y| (plot.x, y, plot.x + plot.w, y))
-            .or_else(|| zero_x.map(|x| (x, plot.y, x, plot.y + plot.h)))
-    };
-
-    // Each sum of a stacked bar or waterfall with `total`, beyond the end it belongs to.
     let totals = |ms: &mut Measure, m: &MarkData| -> Vec<TextGeom> {
         let mut out = Vec::with_capacity(m.totals.len());
-        for t in &m.totals {
+        for t in m
+            .totals
+            .iter()
+            .filter(|t| t.panel.is_none() || t.panel == panel)
+        {
             let label = ms.text(&t.text, 1e9);
             let geom = if m.horizontal {
                 let Some(band) = &y_band else { continue };
@@ -1079,7 +1228,6 @@ pub fn layout(
         }
         out
     };
-    let width_px = width;
     let mut note_boxes: Vec<(f64, f64)> = Vec::new();
     // On a chart with categories down the side, a labelled dot at the low end of its
     // row's dots and intervals labels to the left, so a dumbbell's labels sit outside.
@@ -1091,7 +1239,7 @@ pub fn layout(
             .iter()
             .filter(|m| matches!(m.kind, MarkType::Dot | MarkType::Interval))
         {
-            for it in &m.items {
+            for it in m.items.iter().filter(|it| keep(it.row)) {
                 let Some(Val {
                     pos: Pos::Cat(c), ..
                 }) = &it.y
@@ -1108,8 +1256,10 @@ pub fn layout(
         }
     }
 
-    marks_geom = Vec::with_capacity(r.marks.len());
+    let mut marks_geom = Vec::with_capacity(r.marks.len());
     for (index, m) in r.marks.iter().enumerate() {
+        // A panel draws its own rows and every constant (specs/chart.md#facets).
+        let items: Vec<&Item> = m.items.iter().filter(|it| keep(it.row)).collect();
         let mut g = MarkGeom {
             index,
             kind: m.kind,
@@ -1228,7 +1378,7 @@ pub fn layout(
         match m.kind {
             MarkType::Bar => {
                 let groups = if m.stack { 1 } else { m.series.len().max(1) };
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let (Some(xv), Some(yv)) = (&it.x, &it.y) else {
                         continue;
                     };
@@ -1327,12 +1477,12 @@ pub fn layout(
                         data: data_of(it),
                     });
                 }
-                g.totals = totals(&mut ms, m);
+                g.totals = totals(&mut *ms, m);
             }
             MarkType::Waterfall => {
                 // Each bar between its running sums, centred on its category.
                 let mut bars: Vec<(Rect, &waterfall::Step)> = Vec::with_capacity(m.items.len());
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let Some(s) = it.step.as_deref() else {
                         continue;
                     };
@@ -1409,7 +1559,7 @@ pub fn layout(
                         (r0.x + r0.w, y, r1.x, y)
                     });
                 }
-                g.totals = totals(&mut ms, m);
+                g.totals = totals(&mut *ms, m);
             }
             MarkType::Boxplot => {
                 // Boxes of one category sit side by side in series order, in the slots
@@ -1526,7 +1676,7 @@ pub fn layout(
             }
             MarkType::Line | MarkType::Area => {
                 let mut keys: Vec<Option<usize>> = Vec::new();
-                for it in &m.items {
+                for it in items.iter().copied() {
                     if !keys.contains(&it.series) {
                         keys.push(it.series);
                     }
@@ -1536,8 +1686,11 @@ pub fn layout(
                     keys.sort_unstable();
                 }
                 for key in keys {
-                    let mut pts: Vec<&Item> =
-                        m.items.iter().filter(|it| it.series == key).collect();
+                    let mut pts: Vec<&Item> = items
+                        .iter()
+                        .copied()
+                        .filter(|it| it.series == key)
+                        .collect();
                     pts.sort_by(|a, b| {
                         let va = a.x.as_ref().map_or(0.0, |v| v.pos.num());
                         let vb = b.x.as_ref().map_or(0.0, |v| v.pos.num());
@@ -1624,7 +1777,7 @@ pub fn layout(
                 }
             }
             MarkType::Dot => {
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let (Some(xv), Some(yv)) = (&it.x, &it.y) else {
                         continue;
                     };
@@ -1666,7 +1819,7 @@ pub fn layout(
                     min(band_w.unwrap_or(20.0) * 0.45, 12.0)
                 };
                 let width = m.thickness.unwrap_or(default);
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let (Some(xv), Some(yv)) = (&it.x, &it.y) else {
                         continue;
                     };
@@ -1714,7 +1867,7 @@ pub fn layout(
             MarkType::Candlestick => {
                 let spacing = candle_spacing.unwrap_or(plot.w);
                 let body_w = clamp(spacing * CANDLE_SHARE, 1.0, MAX_CANDLE);
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let (Some(xv), Some(c)) = (&it.x, &it.ohlc) else {
                         continue;
                     };
@@ -1761,19 +1914,24 @@ pub fn layout(
             }
             MarkType::Rule => {
                 let width = m.thickness.unwrap_or(1.25);
-                for it in &m.items {
+                // A note wraps to fit between the bounds, which in a faceted chart are its
+                // panel's column (specs/chart.md#grid).
+                let wrap = min(200.0, bounds.1 - bounds.0);
+                for it in items.iter().copied() {
                     let (shape, note) = if let Some(xv) = &it.x {
                         let x = px(xv);
                         let note = m.text.as_ref().map(|t| {
-                            let label = ms.text(t, 200.0);
+                            let label = ms.text(t, wrap);
                             let w = label.width;
-                            // Right of the line, else left of it, in the row above the
-                            // plot; a third note at the same place drops inside the plot.
+                            // Right of the line, else left of it, in the one-line row above
+                            // the plot; a third note at the same place, or a note of several
+                            // lines, drops inside the plot, moved into the bounds.
                             let right = (x + 4.0, x + 4.0 + w);
                             let left = (x - 4.0 - w, x - 4.0);
                             let free = |b: (f64, f64)| {
-                                b.0 >= PAD
-                                    && b.1 <= width_px - PAD
+                                label.lines.len() <= 1
+                                    && b.0 >= bounds.0
+                                    && b.1 <= bounds.1
                                     && !note_boxes
                                         .iter()
                                         .any(|o: &(f64, f64)| b.0 < o.1 + 6.0 && o.0 < b.1 + 6.0)
@@ -1783,7 +1941,9 @@ pub fn layout(
                             } else if free(left) {
                                 (left, false)
                             } else {
-                                (right, true)
+                                let shift = min(bounds.1 - right.1, 0.0);
+                                let lo = max(right.0 + shift, bounds.0);
+                                ((lo, lo + w), true)
                             };
                             if !inside {
                                 note_boxes.push(b);
@@ -1812,7 +1972,9 @@ pub fn layout(
                     } else if let Some(yv) = &it.y {
                         let y = py(yv);
                         let note = m.text.as_ref().map(|t| {
-                            let label = ms.text(t, 200.0);
+                            // Right-aligned with the plot and wrapped to its width, so it
+                            // stays clear of the y tick labels beside the plot.
+                            let label = ms.text(t, min(wrap, plot.w));
                             TextGeom {
                                 x: plot.x + plot.w - label.width / 2.0,
                                 y: y - 3.0 - label.height / 2.0,
@@ -1846,7 +2008,7 @@ pub fn layout(
                 }
             }
             MarkType::Span => {
-                for it in &m.items {
+                for it in items.iter().copied() {
                     let rect = match (&it.x, &it.x2, &it.y, &it.y2) {
                         (Some(a), Some(b), _, _) => {
                             let (a, b) = (px(a), px(b));
@@ -1889,24 +2051,7 @@ pub fn layout(
         }
         marks_geom.push(g);
     }
-
-    Ok(ChartGeometry {
-        width,
-        height,
-        font_size: base,
-        small,
-        plot,
-        x_ticks,
-        y_ticks,
-        x_grid: r.x.scale != ScaleType::Band,
-        y_grid: r.y.scale != ScaleType::Band,
-        x_domain: x_cont.and_then(|c| data_domain(&c, r.x_domain)),
-        x_title,
-        y_title,
-        zero,
-        legend,
-        marks: marks_geom,
-    })
+    marks_geom
 }
 
 /// Whether the item's value end is at or above zero (bars label outward from zero).

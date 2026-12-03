@@ -1,0 +1,12 @@
+{
+  "chart": 1,
+  "title": "Founders keep most of the company after each round",
+  "facet": { "field": "round" },
+  "data": [
+    { "round": "Seed", "holder": "Founders", "pct": "77.8" },
+    { "round": "Seed", "holder": "Investors", "pct": "22.2" },
+    { "round": "Series A", "holder": "Founders", "pct": "61.0" },
+    { "round": "Series A", "holder": "Investors", "pct": "39.0" }
+  ],
+  "marks": [{ "type": "arc", "theta": "pct", "series": "holder" }]
+}

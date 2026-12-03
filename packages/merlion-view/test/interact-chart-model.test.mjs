@@ -1,7 +1,8 @@
 // specs/chart-interaction.md#testing: the chart module's pure logic, without a DOM.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scaleOf, valueOf, indexType, nearest, toData, follow, walk } from "../interact-chart-model.js";
+import { readFileSync } from "node:fs";
+import { scaleOf, valueOf, indexType, nearest, toData, follow, walk, mid, within } from "../interact-chart-model.js";
 
 const time = scaleOf("46.44 59.04 619.32 333.04", "time linear", "2026-11-09T00:00:00Z 2026-11-23T00:00:00Z");
 const linear = (d0, d1, w = 600) => scaleOf(`0 0 ${w} 100`, "linear linear", `${d0} ${d1}`);
@@ -146,4 +147,18 @@ test("a log follower takes the key nearest in log10, inside its domain", () => {
   assert.equal(follow(keys, s, "500"), 2);
   assert.equal(follow(keys, s, "0"), -1, "not a value on a log axis");
   assert.equal(follow(keys, s, "100000"), -1, "outside the domain");
+});
+
+test("a key stands at the middle of its entries, and the hit test includes the plot's edges", () => {
+  assert.equal(mid([{ lo: 10, hi: 14 }]), 12);
+  assert.equal(mid([{ lo: 30, hi: 34 }, { lo: 10, hi: 14 }]), 22);
+  const p = [10, 20, 100, 50];
+  for (const q of [[10, 20], [110, 70], [60, 45]]) assert.equal(within(q, p), true, String(q));
+  for (const q of [[9.9, 30], [110.1, 30], [50, 19.9], [50, 70.1]]) assert.equal(within(q, p), false, String(q));
+});
+
+test("the model names no DOM API, so it stays testable without one", () => {
+  const src = readFileSync(new URL("../interact-chart-model.js", import.meta.url), "utf8").replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "");
+  for (const api of ["document", "window", "getBBox", "getComputedStyle", "querySelector", "classList", "createElement", "setAttribute", "dataset", "getBoundingClientRect"])
+    assert.ok(!src.includes(api), api);
 });

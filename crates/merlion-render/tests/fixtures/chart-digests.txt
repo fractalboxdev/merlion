@@ -26,3 +26,6 @@ normalize-survey.json 648c577a28302510 e3084ccc00e336b6
 boxplot-multiples.json cbf266f3cd956d9c 6d1f54412c3f0d9d
 boxplot-latency.json a8d171c5ca5ca7b6 9505612f1fd66440
 boxplot-salaries.json aea5990341dc194b 3fcec0470f3cb2d2
+facet-revenue-regions.json 53adfdbecb9e381d 50b4c3d75e226ace
+facet-mau-platforms.json dd184a39fe110e47 cf8fe33c7b8955b3
+facet-channel-years.json 40b0005ee5d172a1 ab9633b42d7dd95a

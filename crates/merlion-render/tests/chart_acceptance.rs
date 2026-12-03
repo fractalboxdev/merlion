@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 28] = [
+const FIXTURES: [(&str, &str); 31] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -93,6 +93,18 @@ const FIXTURES: [(&str, &str); 28] = [
     (
         "boxplot-salaries",
         include_str!("fixtures/chart/boxplot-salaries.json"),
+    ),
+    (
+        "facet-revenue-regions",
+        include_str!("fixtures/chart/facet-revenue-regions.json"),
+    ),
+    (
+        "facet-mau-platforms",
+        include_str!("fixtures/chart/facet-mau-platforms.json"),
+    ),
+    (
+        "facet-channel-years",
+        include_str!("fixtures/chart/facet-channel-years.json"),
     ),
 ];
 
@@ -1225,8 +1237,12 @@ fn numbers(svg: &str, name: &str) -> Vec<f64> {
 /// every item sits where that box and domain put it (specs/chart.md#svg).
 #[test]
 fn the_root_carries_the_plot_box_axes_and_x_domain() {
-    // An arc chart has no axes; `chart_arc.rs` checks its root.
-    for (name, src) in FIXTURES.into_iter().filter(|(n, _)| !n.starts_with("arc-")) {
+    // An arc chart has no axes; `chart_arc.rs` checks its root. A faceted chart's panels
+    // carry the plot boxes; `chart_facet.rs` checks them.
+    for (name, src) in FIXTURES
+        .into_iter()
+        .filter(|(n, _)| !n.starts_with("arc-") && !n.starts_with("facet-"))
+    {
         let svg = render_chart(src, &strict()).svg.unwrap();
         let root = &svg[..svg.find('>').unwrap()];
         let plot = numbers(&svg, "data-merlion-plot");

@@ -254,6 +254,16 @@ export interface ChartFillScale {
   label?: string;
 }
 
+/** Small multiples: one panel per value of `field`, every panel on the chart's scales. */
+export interface ChartFacet {
+  /** The field whose value names each row's panel; a row without it draws in no panel. */
+  field: string;
+  /** The most columns, 1 to 8. Default: the square root of the panel count, rounded up. Fewer when a plot would be under 120 px wide. */
+  columns?: number;
+  /** The panel values in panel order, 1 to 24, each once. Default: first appearance in `data`. */
+  domain?: ChartValue[];
+}
+
 interface ChartSpecBase {
   chart: 1;
   /** The chart's accessible name, written into `<title>`; the host draws any visible title. */
@@ -269,8 +279,10 @@ export interface ChartSpec extends ChartSpecBase {
   x: ChartAxis;
   y: ChartAxis;
   marks: ChartMark[];
-  /** Total SVG height in px, 120 to 2000, for charts without a band y axis. */
+  /** Total SVG height in px, 120 to 2000, for charts without a band y axis or `facet`. */
   height?: number;
+  /** Draws the chart once per value of a field, in a grid of up to 24 panels. No `waterfall` or `boxplot` mark. */
+  facet?: ChartFacet;
 }
 
 /** `merlion-chart/1` with one arc mark and no axes; it sets its own height. */

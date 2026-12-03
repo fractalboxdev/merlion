@@ -106,6 +106,8 @@ pub struct Segment {
 pub struct StackTotal {
     /// Index into the category axis.
     pub category: usize,
+    /// The panel the stack draws in, in a faceted chart; `None` for every panel.
+    pub panel: Option<usize>,
     /// The exact sum of the stack's written values.
     pub text: String,
     /// The end of the stack on the side of the total's sign.
@@ -154,6 +156,99 @@ pub struct Resolved {
     /// The axis domains authored in the spec, resolved.
     pub x_domain: Option<(f64, f64)>,
     pub y_domain: Option<(f64, f64)>,
+    /// The panels of a faceted chart.
+    pub panels: Option<Panels>,
+}
+
+/// The panels of a faceted chart (specs/chart.md#facets): one per value of the facet
+/// field, each drawing the rows that hold its value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panels {
+    /// The facet field.
+    pub field: String,
+    /// Each panel's value as written, in drawing order.
+    pub values: Vec<Rc<str>>,
+    /// The panel of each data row; `None` for a row without a facet value.
+    pub rows: Vec<Option<usize>>,
+    /// The most columns, as authored.
+    pub columns: Option<u8>,
+}
+
+impl Panels {
+    /// Whether an item from `row` draws in panel `p`: a row in its own panel only, and a
+    /// constant, which has no row, in every panel.
+    pub fn holds(&self, p: usize, row: Option<usize>) -> bool {
+        row.is_none_or(|r| self.rows.get(r).copied().flatten() == Some(p))
+    }
+
+    /// The panel an item from `row` draws in; `None` for a constant or a row in no panel.
+    pub fn of(&self, row: Option<usize>) -> Option<usize> {
+        row.and_then(|r| self.rows.get(r).copied().flatten())
+    }
+}
+
+/// A row whose facet value has no panel, reported once the spec's other errors are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PanelMiss {
+    /// The value is not in `facet.domain`: the first row with it.
+    Outside(usize),
+    /// The value would be panel number `MAX_PANELS + 1`.
+    Excess(usize),
+}
+
+/// Assigns every row to the panel of its facet value: `facet.domain` in order, else the
+/// values in the order they first appear in `data`. A row without a value has no panel.
+fn assign_panels(spec: &Spec) -> Option<(Panels, Vec<PanelMiss>)> {
+    let f = spec.facet.as_ref()?;
+    let mut values: Vec<Rc<str>> = Vec::new();
+    if let Some(d) = &f.domain {
+        for l in d {
+            if !values.iter().any(|v| v.as_ref() == l.text) {
+                values.push(Rc::from(l.text.as_str()));
+            }
+        }
+    }
+    let explicit = f.domain.is_some();
+    let mut rows = Vec::with_capacity(spec.data.len());
+    let mut misses = Vec::new();
+    let mut outside: Vec<&str> = Vec::new();
+    for (ri, row) in spec.data.iter().enumerate() {
+        let Some((text, _)) = row.get(&f.field).and_then(|(c, ..)| cell_text(c)) else {
+            rows.push(None);
+            continue;
+        };
+        let panel = match values.iter().position(|v| v.as_ref() == text) {
+            Some(p) => Some(p),
+            // Each value outside the domain is reported once, at its first row.
+            None if explicit => {
+                if !outside.contains(&text) {
+                    outside.push(text);
+                    misses.push(PanelMiss::Outside(ri));
+                }
+                None
+            }
+            None if values.len() == super::spec::MAX_PANELS => {
+                if !misses.iter().any(|m| matches!(m, PanelMiss::Excess(_))) {
+                    misses.push(PanelMiss::Excess(ri));
+                }
+                None
+            }
+            None => {
+                values.push(Rc::from(text));
+                Some(values.len() - 1)
+            }
+        };
+        rows.push(panel);
+    }
+    Some((
+        Panels {
+            field: f.field.clone(),
+            values,
+            rows,
+            columns: f.columns,
+        },
+        misses,
+    ))
 }
 
 /// `-?[0-9]+(\.[0-9]+)?`: the decimal grammar of a value written as a string.
@@ -604,6 +699,15 @@ pub fn resolve(
     fuel: &mut Fuel,
 ) -> Result<Option<Resolved>, RenderError> {
     let mut text_bytes = 0usize;
+    // In a faceted chart a row draws only in its panel, and a constant in every panel
+    // (specs/chart.md#facets).
+    let panels = assign_panels(spec);
+    let in_panel = |ri: usize| {
+        panels
+            .as_ref()
+            .is_none_or(|(p, _)| p.rows.get(ri).copied().flatten().is_some())
+    };
+    let copies = panels.as_ref().map_or(1, |(p, _)| p.values.len().max(1));
     for mark in &spec.marks {
         fuel.burn(1)
             .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
@@ -630,13 +734,27 @@ pub fn resolve(
         };
         if row_based(mark) {
             // A waterfall draws every row, or fails.
-            for row in &spec.data {
-                if waterfall || complete_row(mark, row) {
+            for (ri, row) in spec.data.iter().enumerate() {
+                if waterfall || (in_panel(ri) && complete_row(mark, row)) {
                     charge_item(Some(row))?;
                 }
             }
         } else {
-            charge_item(None)?;
+            for _ in 0..copies {
+                charge_item(None)?;
+            }
+        }
+    }
+    // Each panel costs one unit for its axes and title, and draws its value twice: in its
+    // title and in its group's attribute.
+    if let Some((p, _)) = &panels {
+        for v in &p.values {
+            fuel.burn(1)
+                .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
+            text_bytes = text_bytes.saturating_add(v.len().saturating_mul(2));
+            if text_bytes > MAX_DRAWN_TEXT_BYTES {
+                return Err(RenderError::TooLarge { what: "chart text" });
+            }
         }
     }
     // A total's length depends on its sum, so totals draw on what the items leave of the
@@ -645,9 +763,29 @@ pub fn resolve(
         left: (MAX_DRAWN_TEXT_BYTES - text_bytes) as u64,
         exceeded: false,
     };
-    let resolved = resolve_values(src, spec, diags, &mut budget);
+    let resolved = resolve_values(src, spec, diags, &mut budget, panels);
     if budget.exceeded {
         return Err(RenderError::TooLarge { what: "chart text" });
+    }
+    // Every panel holds a tick per band category, and draws their labels where it draws
+    // its tick labels: one unit and the category's bytes per category in each panel.
+    if let Some((r, p)) = resolved
+        .as_ref()
+        .and_then(|r| Some((r, r.panels.as_ref()?)))
+    {
+        let (count, bytes) =
+            r.x.categories
+                .iter()
+                .chain(&r.y.categories)
+                .fold((0u64, 0u64), |(n, b), c| {
+                    (n + 1, b.saturating_add(c.len() as u64))
+                });
+        let copies = p.values.len() as u64;
+        fuel.burn(count.saturating_mul(copies))
+            .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
+        if bytes.saturating_mul(copies) > budget.left {
+            return Err(RenderError::TooLarge { what: "chart text" });
+        }
     }
     Ok(resolved)
 }
@@ -663,12 +801,19 @@ fn resolve_values(
     spec: &Spec,
     diags: &mut Diagnostics,
     budget: &mut TextBudget,
+    panels: Option<(Panels, Vec<PanelMiss>)>,
 ) -> Option<Resolved> {
     let mut cx = Ctx {
         positions: json::Positions::new(src),
         diags,
         errors: 0,
     };
+    // Facet errors are independent of the marks, so they report beside the passes that
+    // stop resolving early.
+    let panels = panels.map(|(p, misses)| {
+        check_panels(&mut cx, spec, &p, &misses);
+        p
+    });
     if spec.x.scale == spec.y.scale && matches!(spec.x.scale, ScaleType::Band | ScaleType::Time) {
         cx.error(
             super::spec::E_SPEC,
@@ -861,7 +1006,13 @@ fn resolve_values(
         let mut skipped = 0usize;
         for ri in 0..count {
             let r = row_based.then(|| (ri, &spec.data[ri]));
-            if r.is_some_and(|(_, row)| !complete_row(m, row)) {
+            // A row without a facet value draws in no panel (specs/chart.md#facets).
+            let placed = |ri: usize| {
+                panels
+                    .as_ref()
+                    .is_none_or(|p| p.rows.get(ri).copied().flatten().is_some())
+            };
+            if r.is_some_and(|(ri, row)| !placed(ri) || !complete_row(m, row)) {
                 skipped += 1;
                 continue;
             }
@@ -1116,7 +1267,15 @@ fn resolve_values(
             } else {
                 bound(1, "y")
             };
-            stack(&mut cx, spec, mi, m, &series, (dom, &bound), budget);
+            stack(
+                &mut cx,
+                spec,
+                mi,
+                m,
+                (&series, panels.as_ref()),
+                (dom, &bound),
+                budget,
+            );
         }
         if m.kind == MarkType::Waterfall {
             super::waterfall::run(&mut cx, spec, mi, m, dom, budget);
@@ -1199,7 +1358,72 @@ fn resolve_values(
         fields,
         x_domain,
         y_domain,
+        panels,
     })
+}
+
+/// Reports what keeps rows from their panels (specs/chart.md#facets): a facet field no row
+/// has, a value listed twice in `facet.domain`, a row value outside it, and a value past
+/// the panel limit.
+fn check_panels(cx: &mut Ctx, spec: &Spec, p: &Panels, misses: &[PanelMiss]) {
+    let Some(f) = spec.facet.as_ref() else {
+        return;
+    };
+    // A field that is null in every row names no panel, so the chart would draw nothing.
+    let present = spec.data.iter().filter_map(|r| r.get(&f.field));
+    let field = crate::diag::excerpt(&f.field);
+    let missing = if present.clone().next().is_none() {
+        Some(alloc::format!(
+            "`/facet/field`: no row has the field `{field}`"
+        ))
+    } else if present.clone().all(|(c, ..)| cell_text(c).is_none()) {
+        Some(alloc::format!(
+            "`/facet/field`: `{field}` is null in every row, so no row has a panel"
+        ))
+    } else {
+        None
+    };
+    if let Some(message) = missing {
+        cx.error(super::spec::E_SPEC, f.field_at.0, f.field_at.1, message);
+    }
+    for (i, l) in f.domain.iter().flatten().enumerate() {
+        let first = f.domain.iter().flatten().position(|o| o.text == l.text);
+        if first != Some(i) {
+            cx.error(
+                super::spec::E_SPEC,
+                l.start,
+                l.end,
+                alloc::format!(
+                    "`/facet/domain/{}`: \"{}\" is listed twice",
+                    i,
+                    crate::diag::excerpt(&l.text)
+                ),
+            );
+        }
+    }
+    for miss in misses {
+        let (PanelMiss::Outside(ri) | PanelMiss::Excess(ri)) = *miss;
+        let Some((cell, s, e)) = spec.data.get(ri).and_then(|r| r.get(&f.field)) else {
+            continue;
+        };
+        let text = cell_text(cell).map_or("", |t| t.0);
+        let path = super::spec::child(&alloc::format!("/data/{}", ri), &f.field);
+        let message = match miss {
+            PanelMiss::Outside(_) => alloc::format!(
+                "`{}`: \"{}\" is not in `/facet/domain`",
+                path,
+                crate::diag::excerpt(text)
+            ),
+            PanelMiss::Excess(_) => alloc::format!(
+                "`{}`: \"{}\" would be panel {}, but a faceted chart draws at most {} panels: fold the smallest values together or split the chart",
+                path,
+                crate::diag::excerpt(text),
+                p.values.len() + 1,
+                super::spec::MAX_PANELS
+            ),
+        };
+        cx.error(E_VALUE, s, e, message);
+    }
 }
 
 /// Stacks a stacked mark's items (specs/chart.md#stacking): per category of a bar, or
@@ -1207,13 +1431,14 @@ fn resolve_values(
 /// negative values down from it. Each extent comes from the exact sum of the written
 /// values before it; every item keeps its own value. A normalised stack places each
 /// extent at its exact share of the stack's total instead
-/// (specs/chart.md#normalised-stacks). `bound` names the domain in diagnostics.
+/// (specs/chart.md#normalised-stacks). `bound` names the domain in diagnostics. In a
+/// faceted chart each panel stacks its own rows (specs/chart.md#facets).
 fn stack(
     cx: &mut Ctx,
     spec: &Spec,
     mi: usize,
     m: &mut MarkData,
-    series: &[Rc<str>],
+    (series, panels): (&[Rc<str>], Option<&Panels>),
     (dom, bound): (Option<(f64, f64)>, &str),
     budget: &mut TextBudget,
 ) {
@@ -1248,6 +1473,12 @@ fn stack(
     };
     let keys: Vec<Option<Val>> = m.items.iter().map(key_of).collect();
     let key_num = |i: usize| keys[i].as_ref().map(|v| v.pos.num());
+    // The panel each item stacks in; every item of a chart without facets shares one.
+    let panel: Vec<Option<usize>> = m
+        .items
+        .iter()
+        .map(|it| panels.and_then(|p| p.of(it.row)))
+        .collect();
     let mut order: Vec<usize> = (0..m.items.len()).filter(|&i| keys[i].is_some()).collect();
     order.sort_by(|&a, &b| {
         let ka = key_num(a).unwrap_or(0.0);
@@ -1257,23 +1488,49 @@ fn stack(
         } else {
             ka.total_cmp(&kb)
         };
-        key_order
+        panel[a]
+            .cmp(&panel[b])
+            .then(key_order)
             .then(m.items[a].series.cmp(&m.items[b].series))
             .then(a.cmp(&b))
     });
     let mut groups: Vec<core::ops::Range<usize>> = Vec::new();
     let mut first = 0;
     for i in 1..=order.len() {
-        if i == order.len() || key_num(order[i]) != key_num(order[first]) {
+        if i == order.len()
+            || key_num(order[i]) != key_num(order[first])
+            || panel[order[i]] != panel[order[first]]
+        {
             groups.push(first..i);
             first = i;
         }
     }
+    // Where a stack sits, quoted: its key, and in a faceted chart its panel.
     let key_text = |i: usize| {
-        keys[i]
+        let key = keys[i]
             .as_ref()
-            .map_or_else(String::new, |v| crate::diag::excerpt(&v.raw))
+            .map_or_else(String::new, |v| crate::diag::excerpt(&v.raw));
+        match panel[i].and_then(|p| panels.and_then(|ps| ps.values.get(p))) {
+            Some(v) => alloc::format!("\"{}\" in panel \"{}\"", key, crate::diag::excerpt(v)),
+            None => alloc::format!("\"{}\"", key),
+        }
     };
+    // The series a stacked area must draw at each x of a panel: every series it draws in
+    // that panel.
+    let mut drawn: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
+    if area {
+        for (i, it) in m.items.iter().enumerate() {
+            let Some(k) = it.series else { continue };
+            match drawn.iter_mut().find(|(p, _)| *p == panel[i]) {
+                Some((_, ks)) if !ks.contains(&k) => ks.push(k),
+                Some(_) => {}
+                None => drawn.push((panel[i], alloc::vec![k])),
+            }
+        }
+        for (_, ks) in &mut drawn {
+            ks.sort_unstable();
+        }
+    }
 
     // One value per series in each stack; an area also needs every series at every x.
     let mut gaps: Vec<(usize, usize, usize)> = Vec::new();
@@ -1288,7 +1545,7 @@ fn stack(
                     s,
                     e,
                     alloc::format!(
-                        "`/data/{}`: series \"{}\" already has a value at \"{}\" in the stacked mark `/marks/{}`",
+                        "`/data/{}`: series \"{}\" already has a value at {} in the stacked mark `/marks/{}`",
                         it.row.unwrap_or(0),
                         crate::diag::excerpt(&name(it.series)),
                         key_text(w[1]),
@@ -1298,7 +1555,11 @@ fn stack(
             }
         }
         if area {
-            for &k in &m.series {
+            let here = drawn
+                .iter()
+                .find(|(p, _)| *p == panel[idx[0]])
+                .map_or(&[][..], |(_, ks)| ks.as_slice());
+            for &k in here {
                 if !idx.iter().any(|&i| m.items[i].series == Some(k)) {
                     match gaps.iter_mut().find(|g| g.0 == k) {
                         Some(gap) => gap.2 += 1,
@@ -1319,7 +1580,7 @@ fn stack(
             mark_span.0,
             mark_span.1,
             alloc::format!(
-                "`/marks/{}`: a stacked area needs a value for every series at every x; series \"{}\" has none at \"{}\"{} (write 0 for none)",
+                "`/marks/{}`: a stacked area needs a value for every series at every x; series \"{}\" has none at {}{} (write 0 for none)",
                 mi,
                 crate::diag::excerpt(&name(Some(k))),
                 key_text(at),
@@ -1403,7 +1664,7 @@ fn stack(
                         s,
                         e,
                         alloc::format!(
-                            "`{}`: the normalised stack at \"{}\" in `/marks/{}` sums to zero, so it has no shares; leave its rows out or give one a value above zero",
+                            "`{}`: the normalised stack at {} in `/marks/{}` sums to zero, so it has no shares; leave its rows out or give one a value above zero",
                             path,
                             key_text(i),
                             mi
@@ -1445,7 +1706,7 @@ fn stack(
                             s,
                             e,
                             alloc::format!(
-                                "`/marks/{}`: the stack at \"{}\" sums past the binary64 range",
+                                "`/marks/{}`: the stack at {} sums past the binary64 range",
                                 mi,
                                 key_text(i)
                             ),
@@ -1461,7 +1722,7 @@ fn stack(
                             s,
                             e,
                             alloc::format!(
-                                "`/marks/{}`: the stack at \"{}\" reaches {} with series \"{}\", outside {}",
+                                "`/marks/{}`: the stack at {} reaches {} with series \"{}\", outside {}",
                                 mi,
                                 key_text(i),
                                 sum_text(&end, places),
@@ -1498,6 +1759,7 @@ fn stack(
             };
             m.totals.push(StackTotal {
                 category,
+                panel: idx.first().and_then(|&i| panel[i]),
                 text: net.to_plain(places),
                 end,
                 negative,

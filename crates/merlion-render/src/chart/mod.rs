@@ -9,6 +9,7 @@ pub mod arc;
 pub mod boxplot;
 pub mod cell;
 pub mod decimal;
+pub mod facet;
 pub mod json;
 pub mod layout;
 pub mod resolve;
