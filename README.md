@@ -123,7 +123,7 @@ pnpm --filter docs build                                # docs/dist/
 pnpm --filter docs run deploy                           # build, then wrangler deploy to Cloudflare Workers
 ```
 
-`docs/scripts/prepare.mjs` runs before every dev server and build: it copies `merlion.wasm` and its glue into `docs/public/` for the playground generates the gallery pages from the test fixtures and the benchmark corpus, and renders the landing page's tiles listed in `docs/src/gallery/landing.json`, charts, layer maps and architecture maps included. Deploying by hand needs `pnpm --filter docs exec wrangler login` or `CLOUDFLARE_API_TOKEN` (Account → Workers Scripts:Edit) with `CLOUDFLARE_ACCOUNT_ID`.
+`docs/scripts/prepare.mjs` runs before every dev server and build: it copies `merlion.wasm` and its glue into `docs/public/` for the playground generates the gallery pages from the test fixtures and the benchmark corpus, renders the landing page's tiles listed in `docs/src/gallery/landing.json` and the examples that open each format guide, listed in `docs/src/gallery/guides.json`, charts, layer maps and architecture maps included. A guide's ```` ```json ```` block that holds a whole chart, layer map or architecture map spec is drawn above the spec when the site builds. Deploying by hand needs `pnpm --filter docs exec wrangler login` or `CLOUDFLARE_API_TOKEN` (Account → Workers Scripts:Edit) with `CLOUDFLARE_ACCOUNT_ID`.
 
 For automatic deployment, connect this repository to the `merlion-docs` Worker in Settings → Builds using these [Workers Builds settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/):
 

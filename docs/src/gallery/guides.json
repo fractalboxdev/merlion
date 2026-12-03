@@ -1,0 +1,156 @@
+{
+  "guides/state-diagrams": [
+    {
+      "kind": "state",
+      "title": "A payment authorisation",
+      "file": "crates/merlion-render/tests/fixtures/state/payment-authorization.mmd",
+      "width": 560
+    },
+    {
+      "kind": "state",
+      "title": "Choice, fork and join",
+      "file": "crates/merlion-render/tests/fixtures/state/choice-fork-join.mmd",
+      "width": 520
+    },
+    {
+      "kind": "state",
+      "title": "A staged deploy rollout",
+      "file": "crates/merlion-render/tests/fixtures/state/deploy-rollout.mmd",
+      "width": 520
+    }
+  ],
+  "guides/gantt-diagrams": [
+    {
+      "kind": "gantt",
+      "title": "A delivery plan with dependencies",
+      "file": "crates/merlion-render/tests/fixtures/gantt/delivery.mmd",
+      "width": 640
+    },
+    {
+      "kind": "gantt",
+      "title": "Working days and release markers",
+      "file": "crates/merlion-render/tests/fixtures/gantt/calendar.mmd",
+      "width": 560
+    },
+    {
+      "kind": "gantt",
+      "title": "Release tasks that link out",
+      "file": "crates/merlion-render/tests/fixtures/gantt/links.mmd",
+      "width": 560
+    }
+  ],
+  "guides/quadrant-charts": [
+    {
+      "kind": "quadrant",
+      "title": "Campaign reach and engagement",
+      "file": "crates/merlion-render/tests/fixtures/quadrant/campaigns.mmd",
+      "width": 520
+    },
+    {
+      "kind": "quadrant",
+      "title": "Task priorities",
+      "file": "crates/merlion-render/tests/fixtures/quadrant/priorities.mmd",
+      "width": 520
+    },
+    {
+      "kind": "quadrant",
+      "title": "Styled points",
+      "file": "crates/merlion-render/tests/fixtures/quadrant/styled.mmd",
+      "width": 520
+    }
+  ],
+  "guides/charts": [
+    {
+      "kind": "chart",
+      "title": "Hours per team, stacked",
+      "file": "crates/merlion-render/tests/fixtures/chart/stacked-bars.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "Daily candles on a time axis",
+      "file": "crates/merlion-render/tests/fixtures/chart/candles-time.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "Run time against input size",
+      "file": "crates/merlion-render/tests/fixtures/chart/log-scatter.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "Users lost per region, ranked",
+      "file": "crates/merlion-render/tests/fixtures/chart/ranked-bars.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "Ranges around a central case",
+      "file": "crates/merlion-render/tests/fixtures/chart/ranges.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "A rate inside its forecast band",
+      "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
+      "width": 560
+    }
+  ],
+  "guides/layer-maps": [
+    {
+      "kind": "layer-map",
+      "title": "A product's layers, column by column",
+      "file": "crates/merlion-render/tests/fixtures/layer-map/platform.json",
+      "width": 720,
+      "size": "wide"
+    },
+    {
+      "kind": "layer-map",
+      "title": "The smallest layer map",
+      "file": "crates/merlion-render/tests/fixtures/layer-map/minimal.json",
+      "width": 480
+    }
+  ],
+  "guides/architecture-maps": [
+    {
+      "kind": "architecture",
+      "title": "A data platform, zone by zone",
+      "file": "crates/merlion-render/tests/fixtures/architecture/ecosystem.json",
+      "width": 960,
+      "size": "wide"
+    },
+    {
+      "kind": "architecture",
+      "title": "An ordering system's containers",
+      "file": "crates/merlion-render/tests/fixtures/architecture/container.json",
+      "width": 720
+    },
+    {
+      "kind": "architecture",
+      "title": "Data infrastructure by stage",
+      "file": "crates/merlion-render/tests/fixtures/architecture/unified.json",
+      "width": 720
+    }
+  ],
+  "guides/rings": [
+    {
+      "kind": "ring",
+      "title": "A PDCA loop",
+      "file": "crates/merlion-render/tests/fixtures/rings/pdca.mmd",
+      "width": 520
+    },
+    {
+      "kind": "ring",
+      "title": "Two flywheels",
+      "file": "crates/merlion-render/tests/fixtures/rings/two-flywheels.mmd",
+      "width": 560
+    },
+    {
+      "kind": "ring",
+      "title": "A growth loop of mixed shapes",
+      "file": "crates/merlion-render/tests/fixtures/rings/shapes.mmd",
+      "width": 480
+    }
+  ]
+}

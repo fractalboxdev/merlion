@@ -4,6 +4,7 @@ import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import merlion from "@fractalboxdev/merlion-astro";
 import starlightLinksValidator from "starlight-links-validator";
+import { specFigures } from "./src/lib/spec-figures.mjs";
 import { specLinks } from "./src/lib/specs.mjs";
 
 export default defineConfig({
@@ -11,8 +12,9 @@ export default defineConfig({
   trailingSlash: "always",
   markdown: {
     // Relative links inside specs/ point at sibling files, as on GitHub; on the site they
-    // point at spec pages (src/lib/specs.mjs).
-    processor: satteri({ hastPlugins: [specLinks] }),
+    // point at spec pages (src/lib/specs.mjs). A ```json block holding a whole chart,
+    // layer map or architecture map spec is drawn above its source (src/lib/spec-figures.mjs).
+    processor: satteri({ hastPlugins: [specLinks, specFigures] }),
   },
   integrations: [
     starlight({
@@ -23,6 +25,8 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/fractalboxdev/merlion/edit/main/docs/" },
       lastUpdated: false,
       customCss: ["./src/styles/starlight.css"],
+      // A format guide opens with rendered examples (src/gallery/guides.json).
+      components: { MarkdownContent: "./src/components/MarkdownContent.astro" },
       head: [
         { tag: "link", attrs: { rel: "alternate", type: "text/plain", href: "/llms.txt", title: "llms.txt" } },
       ],

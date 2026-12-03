@@ -21,22 +21,6 @@
   ],
   "tiles": [
     {
-      "kind": "architecture",
-      "title": "A data platform, zone by zone",
-      "file": "crates/merlion-render/tests/fixtures/architecture/ecosystem.json",
-      "width": 960,
-      "size": "wide",
-      "href": "/guides/architecture-maps/"
-    },
-    {
-      "kind": "chart",
-      "title": "Monthly costs, stacked against a budget",
-      "file": "crates/merlion-render/tests/fixtures/chart/stacked-area.json",
-      "width": 720,
-      "size": "wide",
-      "href": "/guides/charts/#a-stacked-area-with-a-reference-line"
-    },
-    {
       "kind": "flowchart",
       "title": "Microservices in tinted groups",
       "file": "crates/merlion-render/tests/fixtures/flowcharts/microservices.mmd",
@@ -51,11 +35,11 @@
       "href": "/gallery/sequence-diagrams/#checkout-order"
     },
     {
-      "kind": "chart",
-      "title": "Plan against actual, by quarter",
-      "file": "crates/merlion-render/tests/fixtures/chart/grouped-bars.json",
+      "kind": "state",
+      "title": "Media player states",
+      "file": "crates/merlion-render/tests/fixtures/state/media-player.mmd",
       "width": 520,
-      "href": "/guides/charts/"
+      "href": "/gallery/state-diagrams/#media-player"
     },
     {
       "kind": "ring",
@@ -65,39 +49,11 @@
       "href": "/guides/rings/"
     },
     {
-      "kind": "state",
-      "title": "Media player states",
-      "file": "crates/merlion-render/tests/fixtures/state/media-player.mmd",
-      "width": 520,
-      "href": "/gallery/state-diagrams/#media-player"
-    },
-    {
-      "kind": "chart",
-      "title": "Daily candles on a time axis",
-      "file": "crates/merlion-render/tests/fixtures/chart/candles-time.json",
-      "width": 560,
-      "href": "/guides/charts/#candlesticks"
-    },
-    {
       "kind": "quadrant",
       "title": "Campaign reach and engagement",
       "file": "crates/merlion-render/tests/fixtures/quadrant/campaigns.mmd",
       "width": 520,
       "href": "/gallery/quadrant-charts/#campaigns"
-    },
-    {
-      "kind": "layer-map",
-      "title": "A product's layers, column by column",
-      "file": "crates/merlion-render/tests/fixtures/layer-map/platform.json",
-      "width": 640,
-      "href": "/guides/layer-maps/"
-    },
-    {
-      "kind": "chart",
-      "title": "A decade of throughput on a log axis",
-      "file": "crates/merlion-render/tests/fixtures/chart/log-lines.json",
-      "width": 560,
-      "href": "/guides/charts/#a-log-axis"
     },
     {
       "kind": "sequence",
@@ -107,6 +63,13 @@
       "href": "/gallery/sequence-diagrams/#payment-3ds"
     },
     {
+      "kind": "state",
+      "title": "An order's lifecycle",
+      "file": "crates/merlion-render/tests/fixtures/state/order-lifecycle.mmd",
+      "width": 560,
+      "href": "/gallery/state-diagrams/#order-lifecycle"
+    },
+    {
       "kind": "gantt",
       "title": "Working days and release markers",
       "file": "crates/merlion-render/tests/fixtures/gantt/calendar.mmd",
@@ -114,39 +77,11 @@
       "href": "/gallery/gantt-diagrams/#calendar"
     },
     {
-      "kind": "chart",
-      "title": "Scores from January to June",
-      "file": "crates/merlion-render/tests/fixtures/chart/dumbbell.json",
-      "width": 520,
-      "href": "/guides/charts/#a-dumbbell-step-by-step"
-    },
-    {
-      "kind": "architecture",
-      "title": "An ordering system's containers",
-      "file": "crates/merlion-render/tests/fixtures/architecture/container.json",
-      "width": 720,
-      "href": "/guides/architecture-maps/"
-    },
-    {
       "kind": "flowchart",
       "title": "An assurance pipeline with edge labels",
       "file": "crates/merlion-render/tests/fixtures/flowcharts/assurance-pipeline.mmd",
       "width": 560,
       "href": "/gallery/fixtures/#assurance-pipeline"
-    },
-    {
-      "kind": "chart",
-      "title": "Contributions above and below zero",
-      "file": "crates/merlion-render/tests/fixtures/chart/stacked-signs.json",
-      "width": 520,
-      "href": "/guides/charts/#stacks"
-    },
-    {
-      "kind": "chart",
-      "title": "A rate inside its forecast band",
-      "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
-      "width": 520,
-      "href": "/guides/charts/"
     },
     {
       "kind": "ring",
@@ -163,12 +98,83 @@
       "href": "/gallery/fixtures/#git-branching"
     },
     {
+      "kind": "gantt",
+      "title": "A delivery plan with dependencies",
+      "file": "crates/merlion-render/tests/fixtures/gantt/delivery.mmd",
+      "width": 600,
+      "href": "/gallery/gantt-diagrams/#delivery"
+    },
+    {
       "kind": "architecture",
-      "title": "An industry data model, end to end",
-      "file": "crates/merlion-render/tests/fixtures/architecture/industry-model.json",
+      "title": "A data platform, zone by zone",
+      "file": "crates/merlion-render/tests/fixtures/architecture/ecosystem.json",
       "width": 960,
       "size": "wide",
       "href": "/guides/architecture-maps/"
+    },
+    {
+      "kind": "chart",
+      "title": "Plan against actual, by quarter",
+      "file": "crates/merlion-render/tests/fixtures/chart/grouped-bars.json",
+      "width": 520,
+      "href": "/guides/charts/"
+    },
+    {
+      "kind": "chart",
+      "title": "Daily candles on a time axis",
+      "file": "crates/merlion-render/tests/fixtures/chart/candles-time.json",
+      "width": 560,
+      "href": "/guides/charts/#candlesticks"
+    },
+    {
+      "kind": "layer-map",
+      "title": "A product's layers, column by column",
+      "file": "crates/merlion-render/tests/fixtures/layer-map/platform.json",
+      "width": 640,
+      "href": "/guides/layer-maps/"
+    },
+    {
+      "kind": "chart",
+      "title": "Monthly costs, stacked against a budget",
+      "file": "crates/merlion-render/tests/fixtures/chart/stacked-area.json",
+      "width": 720,
+      "size": "wide",
+      "href": "/guides/charts/#a-stacked-area-with-a-reference-line"
+    },
+    {
+      "kind": "chart",
+      "title": "A decade of throughput on a log axis",
+      "file": "crates/merlion-render/tests/fixtures/chart/log-lines.json",
+      "width": 560,
+      "href": "/guides/charts/#a-log-axis"
+    },
+    {
+      "kind": "chart",
+      "title": "Scores from January to June",
+      "file": "crates/merlion-render/tests/fixtures/chart/dumbbell.json",
+      "width": 520,
+      "href": "/guides/charts/#a-dumbbell-step-by-step"
+    },
+    {
+      "kind": "architecture",
+      "title": "An ordering system's containers",
+      "file": "crates/merlion-render/tests/fixtures/architecture/container.json",
+      "width": 720,
+      "href": "/guides/architecture-maps/"
+    },
+    {
+      "kind": "chart",
+      "title": "Contributions above and below zero",
+      "file": "crates/merlion-render/tests/fixtures/chart/stacked-signs.json",
+      "width": 520,
+      "href": "/guides/charts/#stacks"
+    },
+    {
+      "kind": "chart",
+      "title": "A rate inside its forecast band",
+      "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
+      "width": 520,
+      "href": "/guides/charts/"
     }
   ]
 }

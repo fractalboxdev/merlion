@@ -22,8 +22,9 @@
 //      integration like any other page.
 //   3. src/generated/landing.json: the landing page's hero collage and gallery tiles,
 //      src/gallery/landing.json with each fixture rendered to SVG through the WASM
-//      build: Mermaid sources and the chart, layer map and architecture specs that no
-//      Markdown fence renders.
+//      build, Mermaid sources and chart, layer map and architecture specs alike.
+//   4. src/generated/guides.json: the renders that open each format's guide,
+//      src/gallery/guides.json rendered the same way, keyed by the guide's id.
 //
 //   node scripts/prepare.mjs
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -45,6 +46,7 @@ const COMPAT = join(REPO, "bench", "corpus", "compat");
 const ROLES = join(REPO, "bench", "fixtures", "roles");
 const SHOWCASE = join(DOCS, "src", "gallery", "showcase.json");
 const LANDING = join(DOCS, "src", "gallery", "landing.json");
+const GUIDES = join(DOCS, "src", "gallery", "guides.json");
 const GENERATED = join(DOCS, "src", "generated");
 const GALLERY = join(DOCS, "src", "content", "docs", "gallery");
 const PUBLIC = join(DOCS, "public");
@@ -237,41 +239,78 @@ const galleryIndex = (sections) =>
     "",
   ].join("\n");
 
-/** Landing tile kinds: the label on the tile, the filter group and the WASM entry point. */
+/**
+ * Render kinds: the label on a tile, what the author writes (`mermaid` text or a `json`
+ * spec) and the WASM function that draws it.
+ */
 export const KINDS = {
-  flowchart: { label: "Flowchart", group: "diagrams", render: "render" },
-  sequence: { label: "Sequence", group: "diagrams", render: "render" },
-  state: { label: "State", group: "diagrams", render: "render" },
-  gantt: { label: "Gantt", group: "diagrams", render: "render" },
-  quadrant: { label: "Quadrant", group: "diagrams", render: "render" },
-  ring: { label: "Ring", group: "diagrams", render: "render" },
-  chart: { label: "Chart", group: "charts", render: "renderChart" },
-  "layer-map": { label: "Layer map", group: "maps", render: "renderLayerMap" },
-  architecture: { label: "Architecture map", group: "maps", render: "renderArchitecture" },
+  flowchart: { label: "Flowchart", source: "mermaid", render: "render" },
+  sequence: { label: "Sequence", source: "mermaid", render: "render" },
+  state: { label: "State", source: "mermaid", render: "render" },
+  gantt: { label: "Gantt", source: "mermaid", render: "render" },
+  quadrant: { label: "Quadrant", source: "mermaid", render: "render" },
+  ring: { label: "Ring", source: "mermaid", render: "render" },
+  chart: { label: "Chart", source: "json", render: "renderChart" },
+  "layer-map": { label: "Layer map", source: "json", render: "renderLayerMap" },
+  architecture: { label: "Architecture map", source: "json", render: "renderArchitecture" },
+};
+
+/** One manifest entry with its kind checked and its fixture read. */
+const readEntry = (e, where) => {
+  const kind = KINDS[e.kind];
+  if (!kind) throw new Error(`${where}: unknown kind ${JSON.stringify(e.kind)}`);
+  return { ...e, ...kind, kind: e.kind, source: kind.source, text: readFileSync(join(REPO, e.file), "utf8") };
+};
+
+/** Draws one entry; `error` names a failure. */
+const drawEntry = (wasm, e, id) => {
+  const res = wasm[e.render](e.text, { width: e.width ?? 560, idPrefix: id, ...(e.view ? { view: e.view } : {}) });
+  const error = res.svg === null ? `${e.file}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : null;
+  return {
+    kind: e.kind,
+    label: e.label,
+    source: e.source,
+    title: e.title,
+    file: e.file,
+    href: e.href ?? null,
+    size: e.size ?? null,
+    svg: res.svg,
+    error,
+  };
 };
 
 /** The landing manifest, `{ hero, tiles }`, with each entry's source read and its kind checked. */
 export const landingEntries = () => {
   const manifest = JSON.parse(readFileSync(LANDING, "utf8"));
-  const read = (list, part) =>
-    list.map((e, i) => {
-      const kind = KINDS[e.kind];
-      if (!kind) throw new Error(`src/gallery/landing.json/${part}/${i}: unknown kind ${JSON.stringify(e.kind)}`);
-      return { ...e, ...kind, kind: e.kind, source: readFileSync(join(REPO, e.file), "utf8") };
-    });
+  const read = (list, part) => list.map((e, i) => readEntry(e, `src/gallery/landing.json/${part}/${i}`));
   return { hero: read(manifest.hero, "hero"), tiles: read(manifest.tiles, "tiles") };
 };
 
-/** Renders the hero collage and every tile; `error` names each failure. */
+/** Renders the hero collage and every tile. */
 export const renderLanding = (wasm) => {
-  const draw = (e, id) => {
-    const res = wasm[e.render](e.source, { width: e.width ?? 560, idPrefix: id, ...(e.view ? { view: e.view } : {}) });
-    const error = res.svg === null ? `${e.file}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : null;
-    return { kind: e.kind, label: e.label, group: e.group, title: e.title, href: e.href ?? null, size: e.size ?? null, svg: res.svg, error };
-  };
   const { hero, tiles } = landingEntries();
-  return { hero: hero.map((e, i) => draw(e, `hero-${i}`)), tiles: tiles.map((e, i) => draw(e, `landing-${i}`)) };
+  return {
+    hero: hero.map((e, i) => drawEntry(wasm, e, `hero-${i}`)),
+    tiles: tiles.map((e, i) => drawEntry(wasm, e, `landing-${i}`)),
+  };
 };
+
+/** The showcase manifest: guide id to the entries that open that guide. */
+export const showcaseEntries = () => {
+  const manifest = JSON.parse(readFileSync(GUIDES, "utf8"));
+  return Object.fromEntries(
+    Object.entries(manifest).map(([id, list]) => [id, list.map((e, i) => readEntry(e, `src/gallery/guides.json/${id}/${i}`))]),
+  );
+};
+
+/** Renders every guide's showcase. */
+export const renderShowcase = (wasm) =>
+  Object.fromEntries(
+    Object.entries(showcaseEntries()).map(([id, list]) => [
+      id,
+      list.map((e, i) => drawEntry(wasm, e, `${id.split("/").pop()}-show-${i}`)),
+    ]),
+  );
 
 const loadWasm = async () => {
   const file = join(WASM_DIR, "merlion.wasm");
@@ -303,16 +342,22 @@ const main = async () => {
   writeFileSync(join(GALLERY, "index.md"), galleryIndex(sections));
   sections.forEach((s, i) => writeFileSync(join(GALLERY, `${s.slug}.md`), galleryPage(s, i + 1)));
 
-  // Landing tiles, read by src/pages/index.astro.
+  // Landing tiles, read by src/pages/index.astro; guide showcases, read by
+  // src/components/MarkdownContent.astro.
   let failed = 0;
   const landing = renderLanding(wasm);
-  for (const t of [...landing.hero, ...landing.tiles].filter((t) => t.error)) {
+  const showcase = renderShowcase(wasm);
+  for (const t of [...landing.hero, ...landing.tiles, ...Object.values(showcase).flat()].filter((t) => t.error)) {
     failed++;
-    console.error(`prepare: landing: ${t.error}`);
+    console.error(`prepare: ${t.error}`);
   }
   const strip = (list) => list.map(({ error, ...t }) => t);
   mkdirSync(GENERATED, { recursive: true });
   writeFileSync(join(GENERATED, "landing.json"), `${JSON.stringify({ hero: strip(landing.hero), tiles: strip(landing.tiles) })}\n`);
+  writeFileSync(
+    join(GENERATED, "guides.json"),
+    `${JSON.stringify(Object.fromEntries(Object.entries(showcase).map(([id, list]) => [id, strip(list)])))}\n`,
+  );
 
   // Standalone renders: the theme's literals baked in, Inter embedded.
   mkdirSync(join(PUBLIC, "gallery"), { recursive: true });
@@ -335,7 +380,7 @@ const main = async () => {
     }
   }
   const total = sections.reduce((n, s) => n + s.entries.length, 0);
-  console.log(`prepare: public/merlion.wasm, public/merlion-wasm.js; gallery: ${sections.length} pages, ${total} diagrams; landing: ${landing.hero.length} hero, ${landing.tiles.length} tiles`);
+  console.log(`prepare: public/merlion.wasm, public/merlion-wasm.js; gallery: ${sections.length} pages, ${total} diagrams; landing: ${landing.hero.length} hero, ${landing.tiles.length} tiles; showcases: ${Object.keys(showcase).length} guides`);
   return failed ? 1 : 0;
 };
 

@@ -19,6 +19,7 @@ const initial = `flowchart LR
     title: "Playground",
     description:
       "Edit Mermaid and watch Merlion re-render it in the browser through WebAssembly, with diagnostics and stable layout while you type.",
+    template: "splash",
     tableOfContents: false,
     editUrl: false,
   }}
@@ -37,7 +38,7 @@ const initial = `flowchart LR
           Fresh layout
         </button>
       </div>
-      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" rows="16">{initial}</textarea>
+      <textarea wrap="off" id="src" spellcheck="false" autocapitalize="off" autocomplete="off" rows="16">{initial}</textarea>
       <ul id="diagnostics" class="diagnostics" aria-label="Diagnostics"></ul>
     </div>
     <div class="pane">
@@ -170,6 +171,11 @@ const initial = `flowchart LR
 </script>
 
 <style>
+  /* The editor and the preview need the room: the page drops the sidebar (splash) and
+     lifts the content column's cap. */
+  :global(:root) {
+    --sl-content-width: 100%;
+  }
   .panes {
     display: grid;
     grid-template-columns: 1fr;
@@ -178,7 +184,7 @@ const initial = `flowchart LR
   }
   @media (min-width: 72rem) {
     .panes {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
   }
   .pane {
