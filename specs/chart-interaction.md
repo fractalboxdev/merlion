@@ -5,7 +5,8 @@
 - a crosshair reads out every series at one `x`;
 - a tap on a legend key hides or shows that series;
 - a drag across a `time`, `linear` or `log` x axis reports the range in data units;
-- charts that share a `link` attribute move their crosshairs together.
+- charts that share a `link` attribute move their crosshairs together;
+- on a donut or pie, pointing at a slice reads out its value and share ([Arcs](#arcs)).
 
 Interaction is presentation only. The viewer never re-renders. Every class, element and attribute it adds to the SVG is removed when it clears, so `svg.outerHTML` after clearing equals its value before the first interaction. A host that wants the brushed range drawn re-renders the chart with that `domain` itself ([Brush](#brush)).
 
@@ -14,7 +15,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 ## Loading
 
 - `<merlion-view>` imports `./interact-chart.js` the first time it adopts an SVG with the classes `merlion` and `merlion-chart`. It imports `./interact.js` for any other Merlion SVG ([viewer.md](viewer.md#interaction)). `interactive="off"` runs neither module. `import "@fractalboxdev/merlion-view/interact-chart"` loads the chart module eagerly.
-- The chart module activates only for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. A chart SVG without them still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
+- The chart module activates for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. For an arc chart, whose root carries `data-merlion-total` in their place ([chart.md § SVG](chart.md#svg)), it imports `./interact-arc.js` and activates that instead, so a page of axis charts never fetches the arc module. Any other chart SVG still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
 - The model is built the first time it is needed while the SVG is rendered: the first pointer move over the host, key press, tap or linked move. Building it reads each entry's bounding box once, so it costs O(E) for E entries. Adopting an SVG reads only the root's attributes. An SVG that is not rendered (inside an element with `display: none`, such as a closed tab, where every bounding box is empty) builds no model and shows no crosshair; it builds one on the first move after it is rendered.
 - A late extension registration does not restart the module on hosts already on the page, so the crosshair, the hidden series and the brush survive another module loading.
 
@@ -68,6 +69,17 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 - Hidden entries leave the readout. A key whose entries are all hidden leaves the keys, and a crosshair on it hides.
 - While any series is hidden, the host has `data-merlion-hidden`, so the base viewer shows **Show all**. Clicking it (`merlion-show-all`) shows every series.
 
+## Arcs
+
+A donut or pie has no axes, so it has no plot box, crosshair or brush. Each slice (`.merlion-chart-arc > .merlion-chart-item`) is an entry and a key of its own: a series names one slice only ([chart.md § Arcs](chart.md#arcs)).
+
+- **Pointer.** With a mouse or pen pointer on a slice, on a label or leader carrying its `data-merlion-series`, or on its legend key, that slice is lit: it has the class `merlion-lit`, and the host has `data-merlion-state`, under which every other slice dims to `var(--merlion-dim-opacity, .35)`. Moving the pointer off them, or out of the host, clears a slice the pointer lit.
+- **Tap.** A tap on a slice or its label lights the slice and keeps it lit when the pointer leaves, so a touch pointer shows it with a tap. A tap on a legend key toggles the series ([Legend](#legend)). A tap anywhere else clears the slice.
+- **Readout.** The base popover anchors to the lit slice. Its heading, in bold, is the slice's `data-merlion-series`; one row follows: a swatch `■` in the slice's computed `color`, then `{data-merlion-theta} ({data-merlion-share})`, each as written: `■ 10.8 (10.8%)`.
+- **Keyboard.** The keys of [Keyboard](#keyboard) apply, with slices for keys: `ArrowRight` and `ArrowDown` walk the visible slices in document order, which is clockwise from 12 o'clock, and wrap; `ArrowLeft` and `ArrowUp` walk back. A keyboard move announces `{series}. {value} ({share})` through the live region. `Esc` clears the lit slice, or passes to the base viewer when none is lit. Digits toggle series.
+- **Legend.** As for axis charts: a hidden series' slice, label and leader take `merlion-hidden`, its key `merlion-chart-off`, and **Show all** restores them. The other slices keep their angles and shares, so a hidden slice leaves a gap in the ring, as a hidden stack segment does. A lit slice that is hidden clears with its readout.
+- An arc chart joins no `link` group and dispatches no `merlion-brush`.
+
 ## Brush
 
 - A brush is available when `data-merlion-axes` names `x` as `linear`, `log` or `time` and the root carries a valid `data-merlion-x-domain`. A `log` domain is valid when both ends are above zero.
@@ -106,7 +118,7 @@ The module changes only class tokens on SVG elements and attributes on the host,
 | Host | `data-merlion-interactive` | The module is active |
 | Host | `data-merlion-state` | The crosshair shows |
 | Host | `data-merlion-hidden` | A series is hidden; the base shows **Show all** |
-| Entries of the crosshair's key | class `merlion-lit` | Read out |
+| Entries of the crosshair's key, or the lit slice | class `merlion-lit` | Read out |
 | Elements of a hidden series | class `merlion-hidden` | Not drawn |
 | Legend key of a hidden series | class `merlion-chart-off` | Dimmed |
 | SVG | `<line class="merlion-chart-guide">` | The crosshair |
@@ -122,6 +134,12 @@ The rules live in the base element's light-DOM sheet (`MerlionView.style`), whic
 .merlion-chart-guide{stroke:var(--merlion-fg,#1f2328);stroke-opacity:.5}
 .merlion-chart-brush{fill:var(--merlion-highlight,var(--merlion-accent,#0969da));fill-opacity:.12;stroke:var(--merlion-highlight,var(--merlion-accent,#0969da));stroke-opacity:.6}
 .merlion-chart-point.merlion-lit>circle{fill:currentColor;stroke:var(--merlion-bg,#fff);stroke-width:2}
+```
+
+The arc module adds one rule to the same sheet when it loads:
+
+```css
+[data-merlion-state] .merlion-chart-arc>.merlion-chart-item:not(.merlion-lit){opacity:var(--merlion-dim-opacity,.35)}
 ```
 
 - The guide and the brush rect take no pointer events, so the items' native `<title>` tooltips and the snap keep working under them.
@@ -143,6 +161,7 @@ The rules live in the base element's light-DOM sheet (`MerlionView.style`), whic
 | Item | Budget |
 |---|---|
 | `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
+| Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
 | Model | Built once per adopted SVG on first use, O(E) bounding-box reads for E entries |
 | Per pointer move | One screen-transform read, a binary search over the keys, class changes on the previous and the new key's entries, one popover placement |
 | Per linked move | The same, in each follower |
@@ -156,6 +175,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 **Unit (`node --test`, no DOM), on `interact-chart-model.js`:**
 
 - the nearest-key search: empty, one key, ties, and pointer positions before the first key and after the last;
+- the keyboard walk: from no key in either direction, and wrapping at both ends;
 - the conversion from viewBox units to data units: the `k` rule at domain spans from 0.001 to 10⁹, the `g` rule and the conversion in decades on a `log` axis, rounding a `time` range to whole seconds, and the ISO form;
 - reading values on a `log` axis as `log₁₀`, and rejecting zero, negative values and a domain end at or below zero;
 - reading each `time` value form (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS]Z`) as a UTC instant;
@@ -172,6 +192,8 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - A drag across the `log` x axis of `log-scatter` dispatches numbers whose `log₁₀` lies within two viewBox units, in decades, of the dragged positions.
 - Two charts with the same `link` mirror the crosshair. A third with another `link` value does not move.
 - After every interaction is cleared, `svg.outerHTML` equals its value before the first one.
+- On `arc-ownership`, an axis chart page fetches no arc module and the donut page does. Pointing inside a slice reads out its series and `■ {value} ({share})`, lights it alone and dims the other slices to 0.35; its legend key and its outside label light it too; leaving the host clears it. A tap keeps it lit after the pointer leaves, and a tap in the hole clears it. The arrow keys walk the slices clockwise with wrapping and announce each, and `Esc` clears without panning.
+- On `arc-budget`, a legend key hides exactly the elements carrying its series and clears the lit slice; the walk skips the hidden slice; digit `2` toggles the second series; **Show all** restores `svg.outerHTML` byte for byte.
 
 TODO(owner): run axe-core over the acceptance pages once it is recorded in [licensing.md](licensing.md), as [interaction.md](interaction.md#testing) also requires.
 

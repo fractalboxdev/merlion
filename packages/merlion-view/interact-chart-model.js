@@ -41,6 +41,9 @@ export const scaleOf = (plot, axes, domain) => {
 /** The type of the index axis: `y` when it is a band, else `x` (specs/chart-interaction.md#model). */
 export const indexType = (s) => (s.y === "band" ? "band" : s.x);
 
+/** The index `step` (±1) from `at` among `n` entries, wrapping; from none (`at` < 0), the first or the last. */
+export const walk = (n, at, step) => (at < 0 ? (step > 0 ? 0 : n - 1) : (at + step + n) % n);
+
 /** Index of the value in ascending `pos` nearest `v`; ties go to the lower index; -1 when empty. */
 export const nearest = (pos, v) => {
   let lo = 0;

@@ -38,7 +38,7 @@ The diagram model is one tagged enum per diagram type (`Flowchart`, `Sequence`, 
 | `@fractalboxdev/merlion-wasm` | npm | The `.wasm` file plus hand-written JS glue and `.d.ts` |
 | `@fractalboxdev/merlion-rehype` | npm | rehype plugin over `@fractalboxdev/merlion-wasm` |
 | `@fractalboxdev/merlion-astro` | npm | Astro integration registering the rehype plugin |
-| `@fractalboxdev/merlion-view` | npm | `<merlion-view>` web component, independent of the renderer; it loads `interact.js` for Merlion diagrams, layer maps and architecture maps, and `interact-chart.js` for Merlion charts ([viewer.md](viewer.md#interaction)) |
+| `@fractalboxdev/merlion-view` | npm | `<merlion-view>` web component, independent of the renderer; it loads `interact.js` for Merlion diagrams, layer maps and architecture maps, and `interact-chart.js` for Merlion charts, which loads `interact-arc.js` for donuts and pies ([viewer.md](viewer.md#interaction)) |
 | `tools/fontgen` | Rust binary, not published | Generates the committed font metric tables |
 | `bench/` | Not published | Benchmark harness ([benchmark.md](benchmark.md)) |
 

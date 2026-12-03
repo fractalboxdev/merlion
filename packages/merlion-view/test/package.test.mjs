@@ -35,7 +35,7 @@ test("the host reserves a strip above the drawing for the controls", async () =>
 
 test("interact-chart is its own export and loads outside a browser", async () => {
   assert.equal(pkg.exports["./interact-chart"].default, "./interact-chart.js");
-  for (const f of ["interact-chart.js", "interact-chart.d.ts", "interact-chart-model.js"]) assert.ok(pkg.files.includes(f), f);
+  for (const f of ["interact-chart.js", "interact-chart.d.ts", "interact-chart-model.js", "interact-arc.js"]) assert.ok(pkg.files.includes(f), f);
   assert.ok(pkg.sideEffects.includes("./interact-chart.js"));
   const mod = await import("../interact-chart.js");
   assert.equal(typeof mod.chart, "function");

@@ -128,7 +128,7 @@ for (const fullscreen of [false, true]) {
 
 // Charts (specs/chart-interaction.md#testing): fixtures rendered by the CLI, inlined in
 // <merlion-view> hosts on a page that imports only the base element.
-const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js"].map((name) => [
+const chartModules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-model.js", "interact-chart.js", "interact-chart-model.js", "interact-arc.js"].map((name) => [
   `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
 ]));
 const renderChart = (name, prefix) => {
@@ -212,6 +212,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   try {
     assert.ok(fetched.includes("/interact-chart.js"));
     assert.ok(!fetched.includes("/interact.js"), fetched.join(" "));
+    assert.ok(!fetched.includes("/interact-arc.js"), "an axis chart never fetches the arc module");
   } finally { await page.close(); }
 });
 
@@ -480,6 +481,123 @@ test("a late extension registration keeps a chart's hidden series and brush", as
     await t.page.evaluate(() => import("/merlion-view.js").then((m) => m.MerlionView.extend(() => undefined)));
     assert.deepEqual(await svg.evaluate((s) => [s.querySelectorAll(".merlion-hidden").length, !!s.querySelector(".merlion-chart-brush")]), before);
     assert.equal((await t.page.evaluate(() => window.brushes)).length, 1, "no event: the brush is unchanged");
+  } finally { await t.page.close(); }
+});
+
+// Arcs (specs/chart-interaction.md#arcs): each slice is an entry of its own.
+/** A client point well inside the slice of `series` on host `i`: every point 4 px around it hits the same path. */
+const inSlice = (t, series, i = 0) => t.host(i).locator(":scope > svg").evaluate((svg, series) => {
+  const item = [...svg.querySelectorAll(".merlion-chart-arc>.merlion-chart-item")].find((el) => el.dataset.merlionSeries === series);
+  const path = item.querySelector("path");
+  const r = path.getBoundingClientRect();
+  const hits = (x, y) => document.elementFromPoint(x, y) === path;
+  for (let y = r.top + 2; y < r.bottom; y += 2)
+    for (let x = r.left + 2; x < r.right; x += 2)
+      if ([[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].every(([dx, dy]) => hits(x + dx, y + dy))) return [x, y];
+  return null;
+}, series);
+const sliceOf = (svg) => svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-arc>.merlion-chart-item")].map((el) => ({
+  series: el.dataset.merlionSeries,
+  row: `■ ${el.dataset.merlionTheta} (${el.dataset.merlionShare})`,
+})));
+
+test("a donut loads the arc module, and the slice, label or legend key under the pointer reads that slice out", async () => {
+  const t = await openCharts([["arc-ownership"]]);
+  try {
+    assert.ok(t.fetched.includes("/interact-arc.js"));
+    const svg = t.host().locator(":scope > svg");
+    const slices = await sliceOf(svg);
+    assert.equal(slices.length, 4);
+    const lit = () => svg.evaluate((s) => [...s.querySelectorAll(".merlion-lit")].map((el) => el.dataset.merlionSeries));
+    const [x, y] = await inSlice(t, slices[1].series);
+    await t.page.mouse.move(x, y);
+    assert.deepEqual(await t.readout(), [[slices[1].series, slices[1].row]]);
+    assert.deepEqual(await lit(), [slices[1].series]);
+    // The other slices dim while one is lit.
+    const opacity = await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-arc>.merlion-chart-item")].map((el) => getComputedStyle(el).opacity));
+    assert.deepEqual(opacity, ["0.35", "1", "0.35", "0.35"]);
+    // A legend key lights its slice; so does a label outside the ring.
+    await svg.locator(".merlion-chart-key").nth(2).hover();
+    assert.deepEqual(await t.readout(), [[slices[2].series, slices[2].row]]);
+    await svg.locator(`.merlion-chart-label[data-merlion-series="${slices[3].series}"]`).hover();
+    assert.deepEqual(await lit(), [slices[3].series]);
+    // Leaving the host hides what the pointer placed.
+    await t.page.mouse.move(1050, 1300);
+    assert.deepEqual(await t.readout(), [null]);
+    assert.deepEqual(await lit(), []);
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-state")), false);
+    // A tap keeps the slice lit after the pointer leaves; a tap off every slice clears it.
+    await t.page.mouse.click(x, y);
+    await t.page.mouse.move(1050, 1300);
+    assert.deepEqual(await lit(), [slices[1].series]);
+    const centre = await svg.evaluate((s) => {
+      const r = s.querySelector(".merlion-chart-arc").getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    });
+    await t.page.mouse.click(...centre);
+    assert.deepEqual(await lit(), []);
+    assert.deepEqual(await t.readout(), [null]);
+  } finally { await t.page.close(); }
+});
+
+test("the arrow keys walk a donut's slices clockwise and announce each, and Esc clears", async () => {
+  const t = await openCharts([["arc-ownership"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const slices = await sliceOf(svg);
+    const said = () => t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.deepEqual(await t.readout(), [[slices[0].series, slices[0].row]]);
+    assert.equal(await said(), `${slices[0].series}. ${slices[0].row.slice(2)}`);
+    await t.page.keyboard.press("ArrowRight");
+    assert.deepEqual((await t.readout())[0][0], slices[1].series);
+    await t.page.keyboard.press("ArrowLeft");
+    await t.page.keyboard.press("ArrowLeft");
+    assert.deepEqual((await t.readout())[0][0], slices[3].series, "wraps from the first to the last");
+    // The keyboard's slice stays when the pointer leaves the host.
+    await t.page.mouse.move(1050, 1300);
+    assert.deepEqual((await t.readout())[0][0], slices[3].series);
+    const view = await svg.evaluate((s) => s.style.transform);
+    await t.page.keyboard.press("Escape");
+    assert.deepEqual(await t.readout(), [null]);
+    assert.equal(await svg.evaluate((s) => s.style.transform), view, "consumed keys never pan");
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
+  } finally { await t.page.close(); }
+});
+
+test("a legend key hides exactly its slice, label and leader, and Show all restores the markup byte for byte", async () => {
+  const t = await openCharts([["arc-budget"]]);
+  try {
+    const svg = t.host().locator(":scope > svg");
+    const [initial] = await t.page.evaluate(() => window.html());
+    const slices = await sliceOf(svg);
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.deepEqual((await t.readout())[0][0], slices[0].series);
+    await svg.locator(".merlion-chart-key").first().click();
+    const state = await svg.evaluate((s, name) => ({
+      hidden: [...s.querySelectorAll(".merlion-hidden")].map((el) => el.dataset.merlionSeries),
+      expected: [...s.querySelectorAll(".merlion-chart-mark [data-merlion-series],.merlion-chart-labels [data-merlion-series]")].filter((el) => el.dataset.merlionSeries === name).length,
+      off: [...s.querySelectorAll(".merlion-chart-off")].map((k) => k.dataset.merlionSeries),
+    }), slices[0].series);
+    assert.ok(state.expected >= 2, "the slice and its label");
+    assert.equal(state.hidden.length, state.expected);
+    assert.ok(state.hidden.every((s) => s === slices[0].series));
+    assert.deepEqual(state.off, [slices[0].series]);
+    assert.deepEqual(await t.readout(), [null], "hiding the lit slice clears the readout");
+    assert.equal(await t.host().evaluate((h) => h.hasAttribute("data-merlion-hidden")), true);
+    // The walk skips the hidden slice.
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.deepEqual((await t.readout())[0][0], slices[1].series);
+    await t.page.keyboard.press("Escape");
+    // Digit 2 toggles the second key.
+    await t.page.keyboard.press("2");
+    assert.deepEqual(await svg.evaluate((s) => [...s.querySelectorAll(".merlion-chart-off")].map((k) => k.dataset.merlionSeries)), [slices[0].series, slices[1].series]);
+    await t.page.getByRole("button", { name: "Show all" }).click();
+    assert.equal((await t.page.evaluate(() => window.html()))[0], initial);
   } finally { await t.page.close(); }
 });
 
