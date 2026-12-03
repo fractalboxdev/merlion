@@ -279,7 +279,12 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> 
         ),
         rule(
             ".merlion-chart-note",
-            alloc::format!("fill:{};", t.var(Role::Muted, false))
+            alloc::format!(
+                "fill:{};paint-order:stroke;stroke:{};stroke-width:{}px;stroke-linejoin:round;",
+                t.var(Role::Muted, false),
+                t.var(Role::Bg, false),
+                crate::chart::arc::HALO
+            ),
         ),
         rule(
             ".merlion-chart-title",
@@ -372,6 +377,17 @@ fn rules(t: &Table, small: f64, layers: bool, candles: bool) -> Vec<SourceRule> 
 
 fn text(out: &mut String, g: &TextGeom, class: &str, fill: &str) {
     label::push_label(out, &g.label, g.x, g.y, class, fill, fill);
+}
+
+/// The background-coloured stroke drawn under a text's fill, which keeps a note or an
+/// inside label readable over any mark (specs/chart.md#svg).
+fn halo(out: &mut String, bg: &str) {
+    attr(out, "stroke", bg);
+    let _ = write!(
+        out,
+        " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
+        crate::chart::arc::HALO
+    );
 }
 
 fn line(out: &mut String, class: &str, x1: f64, y1: f64, x2: f64, y2: f64, stroke: &str) {
@@ -886,7 +902,10 @@ pub fn draw_chart(
     out.push_str("<g class=\"merlion-chart-labels\">");
     for m in &geom.marks {
         for n in &m.notes {
-            text(&mut out, n, &small("merlion-chart-note"), &muted);
+            let mut attrs = String::new();
+            halo(&mut attrs, &bg);
+            let class = small("merlion-chart-note");
+            label::push_label_with(&mut out, &n.label, n.x, n.y, &class, &muted, &muted, &attrs);
         }
         for it in &m.items {
             let Some(l) = &it.label else { continue };
@@ -1167,12 +1186,7 @@ pub fn draw_arc(
         let mut attrs = String::new();
         attr(&mut attrs, "data-merlion-series", name(s.series));
         let class = if g.inside {
-            attr(&mut attrs, "stroke", &bg);
-            let _ = write!(
-                attrs,
-                " stroke-width=\"{}\" stroke-linejoin=\"round\" paint-order=\"stroke\"",
-                crate::chart::arc::HALO
-            );
+            halo(&mut attrs, &bg);
             "merlion-chart-label merlion-chart-inside merlion-chart-small"
         } else {
             "merlion-chart-label merlion-chart-small"
