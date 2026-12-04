@@ -74,6 +74,7 @@ export const interact = (host, svg) => {
     };
   });
   const adj = adjacency(edges);
+  // Steps repaint idle views only; a pin or preview keeps its popover and announcement.
   const model = { adj, nodes, edges, paint: () => shown() || paint() };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const name = (k) => byId.get(k)?.name ?? k;

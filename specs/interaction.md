@@ -152,7 +152,7 @@ A click commands the diagram only when it is a **tap**: it lands on the drawing 
 
 ### Rendering the highlight
 
-The extension changes only `class` tokens on SVG elements and attributes on the host, and removes every one of them on clear, so `svg.outerHTML` after clearing equals its value before the first pin:
+For highlights, the extension changes only `class` tokens on SVG elements and attributes on the host. Clearing a pin restores the active [step](steps.md); with no step, it removes highlight state. Extension cleanup restores the SVG markup:
 
 | Where | Token | Meaning |
 |---|---|---|
