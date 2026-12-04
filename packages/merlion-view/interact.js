@@ -7,11 +7,13 @@ import { MerlionView } from "./merlion-view.js";
 import { adjacency, focusSet, collapseSets, outOfView, clickAction, lines, nameOf, prefix, outline } from "./interact-model.js";
 
 const V = "[data-merlion-interactive] ";
+// Shared adopted-SVG controllers for the opt-in steps module.
+export const diagrams = new WeakMap();
 // Classes only this module sets need no scope.
 const ACCENT = "var(--merlion-highlight,var(--merlion-accent,#0969da))";
 // Rules for the SVG, added to the base element's light-DOM sheet.
 MerlionView.style(`${V}:is(.merlion-node,.merlion-edge,.merlion-cluster-title){cursor:pointer}
-${V}.merlion-node:hover,.merlion-edge.merlion-lit,.merlion-primary{--merlion-stroke:var(--merlion-highlight-stroke,2.5px)}
+${V}.merlion-node:hover,${V}:has(.merlion-primary) .merlion-edge.merlion-lit,.merlion-primary{--merlion-stroke:var(--merlion-highlight-stroke,2.5px)}
 [data-merlion-state]${V}:is(.merlion-node,.merlion-edge):not(.merlion-lit),.merlion-stub:not(.merlion-lit){opacity:var(--merlion-dim-opacity,.2)}
 .merlion-primary{--merlion-node-border:${ACCENT}}
 .merlion-hidden{display:none}
@@ -72,6 +74,7 @@ export const interact = (host, svg) => {
     };
   });
   const adj = adjacency(edges);
+  const model = { adj, nodes, edges, paint: () => shown() || paint() };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const name = (k) => byId.get(k)?.name ?? k;
   const desc = svg.querySelector(":scope>desc")?.textContent.split("\n") ?? [];
@@ -153,13 +156,14 @@ export const interact = (host, svg) => {
       el.classList.remove("merlion-lit", "merlion-primary", "merlion-active");
     if (active) elOf(active).classList.add("merlion-active");
     const t = shown();
-    host.toggleAttribute("data-merlion-state", !!t);
+    const f = t ? (t.c ? groups.get(t.c) : focusSet(adj, edges, t, t.path)) : model.step;
+    host.toggleAttribute("data-merlion-state", !!f);
     host.tip(t && elOf(t), t && fill(t));
-    if (!t) return;
-    const f = t.c ? groups.get(t.c) : focusSet(adj, edges, t, t.path);
+    if (!f) return;
     // An edge may end on a cluster (`A --> subgraph`): that end has no node group to light.
     for (const k of f.nodes) for (const el of byId.get(k)?.els ?? []) el.classList.add("merlion-lit");
     for (const i of f.edges) edges[i].el.classList.add("merlion-lit");
+    if (!t) return;
     elOf(t).classList.add("merlion-primary");
     // The polite live region reads the target's outline line.
     const ln = (edges[t.e] ?? byId.get(t.n) ?? groups.get(t.c))?.line;
@@ -270,10 +274,13 @@ export const interact = (host, svg) => {
     host[add]("merlion-show-all", showAll);
   };
   on("addEventListener");
+  diagrams.set(host, model);
   apply();
 
   return () => {
     disposed = true;
+    diagrams.delete(host);
+    model.step = null;
     on("removeEventListener");
     pin = active = null;
     showAll();

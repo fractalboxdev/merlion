@@ -63,6 +63,7 @@ export default defineConfig({
             "guides/rings",
             "guides/stable-layout",
             "guides/viewer",
+            "guides/scroll-steps",
             "guides/diagnostics",
             "guides/diagrams-from-models",
           ],
