@@ -111,6 +111,10 @@ Rules cost about 125 raw bytes and 17 gzip bytes per element, linear in V + E; r
 
 ## Viewer layer
 
+[Scroll steps](steps.md) supply a fallback lit set to the same adopted-SVG model
+and painter. Pins and keyboard previews override that set; clearing restores the
+step at the current scroll position. Step changes neither announce nor open a popover.
+
 ### Loading
 
 - `<merlion-view>` imports `./interact.js` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram on a page is interactive with no extra script. A chart loads `./interact-chart.js` instead ([chart-interaction.md](chart-interaction.md)). `<merlion-view interactive="off">` runs no extension and loads nothing. Pages that wrap other renderers' SVGs never fetch the module. `import "@fractalboxdev/merlion-view/interact"` loads it eagerly.
@@ -142,13 +146,13 @@ A click commands the diagram only when it is a **tap**: it lands on the drawing 
 
 | State | Lit set shown | Popover | Host attribute |
 |---|---|---|---|
-| Idle | None; nothing dimmed | Hidden | — |
+| Idle | The active [step](steps.md), if any; otherwise nothing dimmed | Hidden | `data-merlion-state` while a step is active |
 | Pinned | The pinned target's | The pinned target's | `data-merlion-state` |
 | Keyboard preview (nothing pinned) | The current node's | The current node's | `data-merlion-state` |
 
 ### Rendering the highlight
 
-The extension changes only `class` tokens on SVG elements and attributes on the host, and removes every one of them on clear, so `svg.outerHTML` after clearing equals its value before the first pin:
+For highlights, the extension changes only `class` tokens on SVG elements and attributes on the host. Clearing a pin restores the active [step](steps.md); with no step, it removes highlight state. Extension cleanup restores the SVG markup:
 
 | Where | Token | Meaning |
 |---|---|---|
@@ -164,7 +168,7 @@ The rules live in the base element's light-DOM sheet (`MerlionView.style`), a co
 ```css
 [data-merlion-state][data-merlion-interactive] :is(.merlion-node,.merlion-edge):not(.merlion-lit),
 [data-merlion-interactive] .merlion-stub:not(.merlion-lit){opacity:var(--merlion-dim-opacity,.2)}
-[data-merlion-interactive] .merlion-node:hover,.merlion-edge.merlion-lit,.merlion-primary{--merlion-stroke:var(--merlion-highlight-stroke,2.5px)}
+[data-merlion-interactive] .merlion-node:hover,[data-merlion-interactive] :has(.merlion-primary) .merlion-edge.merlion-lit,.merlion-primary{--merlion-stroke:var(--merlion-highlight-stroke,2.5px)}
 .merlion-primary{--merlion-node-border:var(--merlion-highlight,var(--merlion-accent,#0969da))}
 .merlion-active{outline:2px solid var(--merlion-highlight,var(--merlion-accent,#0969da));outline-offset:3px}
 @media (prefers-reduced-motion:no-preference){[data-merlion-interactive] :is(.merlion-node,.merlion-edge){transition:opacity .15s}}

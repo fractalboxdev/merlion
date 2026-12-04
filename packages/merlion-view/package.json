@@ -15,6 +15,7 @@
   "sideEffects": [
     "./merlion-view.js",
     "./interact.js",
+    "./steps.js",
     "./interact-chart.js",
     "./interact-arc.js",
     "./interact-cell.js"
@@ -32,6 +33,10 @@
       "types": "./interact.d.ts",
       "default": "./interact.js"
     },
+    "./steps": {
+      "types": "./steps.d.ts",
+      "default": "./steps.js"
+    },
     "./interact-chart": {
       "types": "./interact-chart.d.ts",
       "default": "./interact-chart.js"
@@ -46,6 +51,8 @@
     "interact.js",
     "interact.d.ts",
     "interact-model.js",
+    "steps.js",
+    "steps.d.ts",
     "interact-details.js",
     "interact-seq.js",
     "interact-state.js",
