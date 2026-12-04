@@ -35,7 +35,7 @@ export default defineConfig({
           errorOnLocalLinks: true,
           exclude: ({ link, slug }) =>
             // Pages outside the docs collection.
-            ["/", "/playground/", "/llms.txt", "/llms-full.txt"].includes(link) ||
+            ["/", "/playground/", "/examples/scroll-steps/", "/llms.txt", "/llms-full.txt"].includes(link) ||
             // The validator keys pages by file name; the two spec indexes are README.md
             // files served at their directory (src/lib/specs.mjs).
             /^\/reference\/specs\/(adr\/)?(#.*)?$/.test(link) ||
