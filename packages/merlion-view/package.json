@@ -1,6 +1,6 @@
 {
   "name": "@fractalboxdev/merlion-view",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "<merlion-view>: pan, zoom and fullscreen for any inline SVG diagram, plus click-to-highlight for Merlion flowcharts, sequence diagrams and state diagrams, a crosshair, legend toggle and brush for Merlion charts, slice readouts for Merlion donuts and pies, and cell readouts for Merlion heatmaps. No dependencies.",
   "license": "MIT",
   "repository": {
@@ -15,6 +15,7 @@
   "sideEffects": [
     "./merlion-view.js",
     "./interact.js",
+    "./steps.js",
     "./interact-chart.js",
     "./interact-arc.js",
     "./interact-cell.js"
@@ -32,6 +33,10 @@
       "types": "./interact.d.ts",
       "default": "./interact.js"
     },
+    "./steps": {
+      "types": "./steps.d.ts",
+      "default": "./steps.js"
+    },
     "./interact-chart": {
       "types": "./interact-chart.d.ts",
       "default": "./interact-chart.js"
@@ -46,6 +51,8 @@
     "interact.js",
     "interact.d.ts",
     "interact-model.js",
+    "steps.js",
+    "steps.d.ts",
     "interact-details.js",
     "interact-seq.js",
     "interact-state.js",
