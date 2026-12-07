@@ -27,6 +27,12 @@ test("files is an allow-list of the shipped entry points", () => {
   }
 });
 
+test("the release WASM omits the name custom section", () => {
+  const bytes = readFileSync(new URL("../merlion.wasm", import.meta.url));
+  const module = new WebAssembly.Module(bytes);
+  assert.equal(WebAssembly.Module.customSections(module, "name").length, 0);
+});
+
 test("merlion.wasmSha256 records a SHA-256, and the release build reproduces it", (t) => {
   // `scripts/build-wasm.sh` writes the hash through `scripts/record-sha256.mjs`, so the committed
   // value is empty until a build records one: the field holds a hash or nothing, never a malformed
