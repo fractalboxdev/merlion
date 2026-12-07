@@ -1,0 +1,50 @@
+---
+import { initSync, render } from "@fractalboxdev/merlion-wasm";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalboxdev/merlion-wasm/merlion.wasm")));
+const source = `flowchart LR
+  accTitle: Request routes
+  client[Client] -->|request| cache[(Cache)]
+  cache -->|hit| response([Response])
+  client -->|request| service[Service]
+  service -->|result| response
+  class client muted
+  class service accent
+`;
+const result = render(source, { idPrefix: "steps-example", width: 640 });
+if (result.error) throw new Error("Scroll-step example fails to render");
+---
+
+<div class="story">
+  <merlion-view id="request-routes" controls="always" set:html={result.svg} />
+  <div>
+    <section data-merlion-step="request-routes: client cache response">
+      <h2>Read from the cache</h2>
+      <p>The client reads a cached response. Only the two edges on that route and their endpoints stay lit.</p>
+    </section>
+    <section data-merlion-step="request-routes: client service response">
+      <h2>Ask the service</h2>
+      <p>The service produces a response through the other route. Scroll backward to restore the cache route.</p>
+    </section>
+    <section data-merlion-step="request-routes: all">
+      <h2>See both routes</h2>
+      <p>Every node and edge is visible. Click any node to pin its connections; Escape returns to the current section.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+  import "@fractalboxdev/merlion-view/steps";
+</script>
+
+<style>
+  .story { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+  merlion-view { position: sticky; top: 6rem; height: 20rem; }
+  section { min-height: 70vh; }
+  @media (max-width: 640px) {
+    .story { grid-template-columns: 1fr; }
+    merlion-view { height: 14rem; z-index: 1; background: var(--sl-color-bg); }
+  }
+</style>

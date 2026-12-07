@@ -33,6 +33,7 @@ Merlion renders Mermaid diagrams to static, themeable, accessible SVG. It is a R
 | [security.md](security.md) | Threat model, output safety, resource bounds, fuzzing |
 | [viewer.md](viewer.md) | `<merlion-view>` pan, zoom, semantic zoom |
 | [interaction.md](interaction.md) | Hover and focus highlighting: CSS rules in the SVG, the viewer's `interact` module, popover, keyboard, touch |
+| [steps.md](steps.md) | Host-bound scroll steps: highlight sets, path mode, sequence reveal and pin precedence |
 | [chart-interaction.md](chart-interaction.md) | The viewer's `interact-chart` module: crosshair readout, legend toggle, brush event, linked hover, keyboard, slice readouts on donuts and pies, and cell readouts on heatmaps |
 | [integrations.md](integrations.md) | CLI, WASM package, rehype plugin, Astro |
 | [supply-chain.md](supply-chain.md) | Dependency policy, release provenance |
