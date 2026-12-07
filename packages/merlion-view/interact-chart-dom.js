@@ -6,7 +6,8 @@
  * The crosshair's keys in `root` (specs/chart-interaction.md#model): each bar, dot and line
  * point is an entry under its key along the index axis (`y` when `onY`), with its series, its
  * readout text and its extent along that axis in viewBox units. A normalised segment's share
- * follows its value, `12.5 (41.3%)`, and a box's quartiles its median, `22.6 (17.7 – 28.35)`.
+ * follows its value, `12.5 (41.3%)`, a box's quartiles its median, `22.6 (17.7 – 28.35)`, and
+ * a bubble's size its `y`, `31.2, size 48.6`.
  * Keys come in document order, `{ k, es }` each.
  */
 export const keysOf = (root, onY) => {
@@ -23,7 +24,8 @@ export const keysOf = (root, onY) => {
         (onY ? v.merlionX : v.merlionY) +
         (v.merlionY2 ? ` – ${v.merlionY2}` : "") +
         (v.merlionShare ? ` (${v.merlionShare})` : "") +
-        (v.merlionQ1 ? ` (${v.merlionQ1} – ${v.merlionQ3})` : ""),
+        (v.merlionQ1 ? ` (${v.merlionQ1} – ${v.merlionQ3})` : "") +
+        (v.merlionSize ? `, size ${v.merlionSize}` : ""),
       lo: onY ? b.y : b.x,
       hi: onY ? b.y + b.height : b.x + b.width,
     };

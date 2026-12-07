@@ -105,6 +105,18 @@ test("a follower matches a band key by text and a continuous key by nearest valu
   assert.equal(follow(days, time, "2026-11-08"), -1, "before the domain");
 });
 
+test("a histogram's bin ranges neither lead nor follow a linked crosshair", () => {
+  const linear = scaleOf("0 0 600 100", "linear linear", "0 100");
+  const bins = ["[0, 25)", "[25, 50)", "[50, 75]"].map((k) => ({ k, n: valueOf(k, "linear") }));
+  assert.ok(bins.every((b) => Number.isNaN(b.n)));
+  assert.equal(follow(bins, linear, "30"), -1, "a value finds no bin");
+  assert.equal(follow(bins, linear, "[25, 50)"), -1, "nor does a range");
+  const points = ["10", "30", "60"].map((k) => ({ k, n: valueOf(k, "linear") }));
+  assert.equal(follow(points, linear, "[25, 50)"), -1, "a range finds no point");
+  assert.equal(follow(points, linear, "31"), 1);
+  assert.equal(follow([], linear, "31"), -1);
+});
+
 const log = (d0, d1, w = 600) => scaleOf(`0 0 ${w} 100`, "log linear", `${d0} ${d1}`);
 
 test("a log axis reads values and its domain as log10, and only above zero", () => {

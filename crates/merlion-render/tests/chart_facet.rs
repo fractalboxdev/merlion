@@ -2,7 +2,7 @@
 
 mod svg_support;
 
-use merlion_render::chart::facet::{wanted_columns, COLUMN_GAP, MIN_PLOT};
+use merlion_render::chart::facet::{bubble_top, wanted_columns, COLUMN_GAP, MIN_PLOT};
 use merlion_render::chart::layout::{ChartGeometry, PanelGeom, Shape};
 use merlion_render::chart::resolve::Resolved;
 use merlion_render::chart::spec::{MarkType, MAX_PANELS};
@@ -106,6 +106,14 @@ fn drawn_text(g: &ChartGeometry) -> Vec<(String, TextGeom)> {
     let mut out = Vec::new();
     for l in &g.legend {
         out.push((format!("legend {}", l.series), l.text.clone()));
+    }
+    if let Some(sizes) = &g.sizes {
+        if let Some(t) = &sizes.title {
+            out.push(("size title".to_string(), t.clone()));
+        }
+        for k in &sizes.keys {
+            out.push((format!("size key {}", k.value), k.text.clone()));
+        }
     }
     for (name, t) in [("x title", &g.x_title), ("y title", &g.y_title)] {
         if let Some(t) = t {
@@ -373,6 +381,86 @@ fn every_line_of_a_wrapped_panel_title_starts_at_the_plot() {
                 p.plot.x
             );
         }
+    }
+}
+
+/// Each panel's column: from halfway into the gap after the previous column's plot to
+/// halfway into the gap before the next column's, or the chart's edges.
+fn column_of(g: &ChartGeometry, i: usize, columns: usize, w: f64) -> (f64, f64) {
+    let col = i % columns;
+    let lo = if col == 0 {
+        0.0
+    } else {
+        let q = &g.panels[i - 1].plot;
+        q.x + q.w + COLUMN_GAP / 2.0
+    };
+    let hi = match g.panels.get(i + 1) {
+        Some(q) if col + 1 < columns => q.plot.x - COLUMN_GAP / 2.0,
+        _ => w,
+    };
+    (lo, hi)
+}
+
+#[test]
+fn bubbles_share_one_size_scale_and_keep_inside_their_panels() {
+    let src = include_str!("fixtures/chart/bubble-software.json").replacen(
+        r#""marks": ["#,
+        r#""facet": {"field": "segment"}, "marks": ["#,
+        1,
+    );
+    for w in [240.0, 320.0, 720.0, 960.0] {
+        let (_, g) = stages(&src, w);
+        let (_, columns) = grid(&g);
+        let top = bubble_top(w, columns);
+        let sizes = g.sizes.as_ref().expect("one size legend above the grid");
+        // The legend's largest circle is the scale's top, the largest bubble drawn.
+        assert!((sizes.keys[0].r - top).abs() < 1e-9, "{w}");
+        let mut by_size: Vec<(f64, f64)> = Vec::new();
+        let mut labelled = 0;
+        for (i, p) in g.panels.iter().enumerate() {
+            let (lo, hi) = column_of(&g, i, columns, w);
+            for it in p.marks.iter().flat_map(|m| &m.items) {
+                let Shape::Bubble { cx, cy, r } = it.shape else {
+                    continue;
+                };
+                // Every circle lies inside its plot: the axes pad by the largest radius.
+                let q = &p.plot;
+                assert!(
+                    cx - r >= q.x - 0.01
+                        && cx + r <= q.x + q.w + 0.01
+                        && cy - r >= q.y - 0.01
+                        && cy + r <= q.y + q.h + 0.01,
+                    "{w}: {} circle at {cx} {cy} r {r} leaves {q:?}",
+                    p.value
+                );
+                let size = it
+                    .data
+                    .iter()
+                    .find(|(k, _)| *k == "data-merlion-size")
+                    .map(|(_, v)| v.parse::<f64>().unwrap())
+                    .unwrap();
+                by_size.push((size, r));
+                if let Some(l) = &it.label {
+                    labelled += 1;
+                    let b = text_box(l);
+                    assert!(
+                        b.0 >= lo - 0.01 && b.2 <= hi + 0.01,
+                        "{w}: {} label {:?} leaves its column {lo}..{hi}",
+                        p.value,
+                        b
+                    );
+                }
+            }
+        }
+        assert_eq!(by_size.len(), 14, "{w}");
+        assert!(labelled > 0, "{w}: some bubble keeps its label");
+        // One scale: a larger size never draws a smaller circle, whichever its panel.
+        by_size.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(
+            by_size.windows(2).all(|p| p[0].1 <= p[1].1),
+            "{w}: {by_size:?}"
+        );
+        assert_clear("bubbles", &g, w);
     }
 }
 
@@ -689,6 +777,11 @@ fn every_invalid_fixture_names_its_json_path() {
             include_str!("fixtures/chart/invalid/facet-boxplot.json"),
             "E021",
             "`/marks/0`: a box summarises every row of its category",
+        ),
+        (
+            include_str!("fixtures/chart/invalid/facet-histogram.json"),
+            "E021",
+            "`/marks/0`: a histogram's bins and their width come from every row",
         ),
         (
             include_str!("fixtures/chart/invalid/facet-height.json"),

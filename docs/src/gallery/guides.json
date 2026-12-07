@@ -140,6 +140,12 @@
     },
     {
       "kind": "chart",
+      "title": "API latency with a long tail, as a histogram",
+      "file": "crates/merlion-render/tests/fixtures/chart/histogram-latency.json",
+      "width": 560
+    },
+    {
+      "kind": "chart",
       "title": "Run time against input size",
       "file": "crates/merlion-render/tests/fixtures/chart/log-scatter.json",
       "width": 560
@@ -179,6 +185,13 @@
       "title": "A rate inside its forecast band",
       "file": "crates/merlion-render/tests/fixtures/chart/area-range.json",
       "width": 560
+    },
+    {
+      "kind": "chart",
+      "title": "Software companies by growth and margin, sized by revenue",
+      "file": "crates/merlion-render/tests/fixtures/chart/bubble-software.json",
+      "width": 720,
+      "size": "wide"
     },
     {
       "kind": "chart",

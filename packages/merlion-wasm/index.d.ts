@@ -164,7 +164,7 @@ export interface ChartAxis {
  * values beyond them as rings, every statistic an exact decimal (specs/chart.md#box-plots).
  */
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "boxplot";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "boxplot" | "histogram";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;
@@ -182,6 +182,11 @@ export interface ChartMark {
   measure?: string;
   /** A field whose value names the series, or a constant series name. */
   series?: ChartChannel;
+  /**
+   * Dot: a field or constant of decimals above zero, each drawn as a circle whose area is
+   * proportional to it (a bubble). Needs a linear, log or time axis for both `x` and `y`.
+   */
+  size?: ChartChannel;
   /** A field whose value is drawn beside each mark, as written. */
   label?: string;
   /** The note of a rule or span. */
@@ -204,6 +209,12 @@ export interface ChartMark {
    * place of its label.
    */
   total?: boolean;
+  /**
+   * Histogram: bins of width `step`, above zero with at most 19 significant digits, with
+   * edges at `anchor + k × step` (`anchor` defaults to 0). Without `step`, the width is a
+   * nice step for ⌈log2 n⌉ + 1 bins over the values, no finer than their last written digit.
+   */
+  bin?: { step?: ChartValue; anchor?: ChartValue };
 }
 
 /**
@@ -274,14 +285,24 @@ interface ChartSpecBase {
   legend?: boolean;
 }
 
+/** A bubble chart's size scale: how dot sizes map to circle area. */
+export interface ChartSizeScale {
+  /** The size legend's title, up to 80 characters. */
+  label?: string;
+  /** The value drawn at the largest radius, a decimal above zero; every size must be at or below it. Default: the largest size. */
+  max?: ChartValue;
+}
+
 /** `merlion-chart/1` on two axes (specs/chart.md). Unknown members are errors. */
 export interface ChartSpec extends ChartSpecBase {
   x: ChartAxis;
   y: ChartAxis;
   marks: ChartMark[];
+  /** Needs a dot mark with `size`. */
+  size?: ChartSizeScale;
   /** Total SVG height in px, 120 to 2000, for charts without a band y axis or `facet`. */
   height?: number;
-  /** Draws the chart once per value of a field, in a grid of up to 24 panels. No `waterfall` or `boxplot` mark. */
+  /** Draws the chart once per value of a field, in a grid of up to 24 panels. No `waterfall`, `boxplot` or `histogram` mark. */
   facet?: ChartFacet;
 }
 

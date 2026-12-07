@@ -1,0 +1,16 @@
+{
+  "chart": 1,
+  "title": "Enterprise deals are larger in every region",
+  "x": { "type": "linear", "label": "Annual contract value ($k)" },
+  "y": { "type": "linear", "label": "Deals" },
+  "facet": { "field": "region" },
+  "data": [
+    { "region": "North", "acv_k": "24.6" },
+    { "region": "North", "acv_k": "40.7" },
+    { "region": "North", "acv_k": "44.7" },
+    { "region": "South", "acv_k": "35.6" },
+    { "region": "South", "acv_k": "66.1" },
+    { "region": "South", "acv_k": "29.3" }
+  ],
+  "marks": [{ "type": "histogram", "x": "acv_k" }]
+}

@@ -11,7 +11,9 @@ use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
 use crate::chart::arc::{ArcData, ArcGeometry};
 use crate::chart::cell::{CellData, CellGeometry, Shading, Side, SHADE_FLOOR, SHADE_FULL};
-use crate::chart::layout::{AxisTick, ChartGeometry, End, ItemGeom, LegendItem, MarkGeom, Shape};
+use crate::chart::layout::{
+    AxisTick, ChartGeometry, End, ItemGeom, LegendItem, MarkGeom, Shape, SizeLegend,
+};
 use crate::chart::resolve::Resolved;
 use crate::chart::spec::{ArcSpec, CellSpec, MarkType, ScaleType, Spec, Tone};
 use crate::chart::waterfall::StepKind;
@@ -38,6 +40,30 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             }
             out.push_str(&plain_label(s));
         }
+        out.push('.');
+    }
+    let bins = r.marks.iter().find_map(|m| m.bins.as_deref());
+    if let Some(b) = bins {
+        let _ = write!(
+            out,
+            " Histogram of {}: {} values in {} bins of {}.",
+            plain_label(&b.field),
+            b.values,
+            b.counts.len(),
+            b.step
+        );
+    }
+    // A chart with sized dots names the size fields and the value at the largest circle.
+    if let Some(size) = &r.size {
+        out.push_str(" Size: ");
+        let fields: Vec<&str> = size_fields(spec);
+        if !fields.is_empty() {
+            let names: Vec<String> = fields.iter().map(|f| plain_label(f)).collect();
+            out.push_str(&names.join(", "));
+            out.push_str(", ");
+        }
+        out.push_str("circle area up to ");
+        out.push_str(&size.max.raw);
         out.push('.');
     }
     if let Some(p) = &r.panels {
@@ -107,11 +133,20 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
         }
     };
     match &r.panels {
+        // A faceted chart holds no histogram or box plot (specs/chart.md#facets).
         None => {
             table(&mut out, &mut (0..spec.data.len()));
+            // A histogram adds its bins and their counts as a table of its own.
+            if let Some(b) = bins {
+                out.push('\n');
+                out.push_str(&plain_label(&b.field));
+                out.push_str(" | count");
+                for (k, n) in b.counts.iter().enumerate() {
+                    let _ = write!(out, "\n{} | {}", b.range(k), n);
+                }
+            }
             push_sums(&mut out, spec, r, None);
-            // Each box plot then adds its boxes as a table of its own; a faceted chart holds
-            // no box plot (specs/chart.md#facets).
+            // Each box plot then adds its boxes as a table of its own.
             for (m, sm) in r.marks.iter().zip(&spec.marks) {
                 if m.kind == MarkType::Boxplot {
                     outline_boxes(&mut out, m, sm, r);
@@ -185,6 +220,19 @@ fn push_sums(out: &mut String, spec: &Spec, r: &Resolved, panel: Option<usize>) 
             out.push_str(&t.text);
         }
     }
+}
+
+/// The fields sized dots read their sizes from, in mark order, each once.
+fn size_fields(spec: &Spec) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for m in &spec.marks {
+        if let Some(crate::chart::spec::Channel::Field(f)) = &m.size {
+            if !out.contains(&f.as_str()) {
+                out.push(f);
+            }
+        }
+    }
+    out
 }
 
 /// A box plot's table in the outline: a header line, then one line per box in drawing
@@ -261,6 +309,7 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
     let mut kinds: Vec<&str> = Vec::new();
     for m in &spec.marks {
         let k = match (m.kind, m.stack, m.normalize) {
+            (MarkType::Dot, ..) if m.size.is_some() => "bubble",
             (MarkType::Bar, true, true) => "100% stacked bar",
             (MarkType::Area, true, true) => "100% stacked area",
             (MarkType::Bar, true, false) => "stacked bar",
@@ -291,6 +340,20 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
     );
     if !r.series.is_empty() {
         let _ = write!(s, ", {} series", r.series.len());
+    }
+    // What a bubble's area shows: the size legend's title, else the size fields.
+    if let Some(size) = &r.size {
+        let what = match &size.label {
+            Some(l) => plain_label(l),
+            None => size_fields(spec)
+                .iter()
+                .map(|f| plain_label(f))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        if !what.is_empty() {
+            let _ = write!(s, ", circle area by {}", what);
+        }
     }
     if let Some(p) = &r.panels {
         let _ = write!(
@@ -360,6 +423,9 @@ fn series_class(k: usize) -> String {
     alloc::format!("merlion-chart-s{}", k % crate::chart::MAX_SERIES + 1)
 }
 
+/// The fill opacity of a bubble: overlapping bubbles show each other's outlines.
+const BUBBLE_OPACITY: &str = "0.6";
+
 /// The colour class and literal of an item of a mark with `tone`.
 fn paint(table: &Table, tone: Tone, kind: MarkType, series: Option<usize>) -> (String, String) {
     match (tone, series) {
@@ -389,15 +455,27 @@ fn direction(table: &Table, rising: bool) -> (String, String) {
     }
 }
 
-fn rules(
-    t: &Table,
-    small: f64,
+/// The marks a chart draws that need rules of their own.
+#[derive(Clone, Copy)]
+struct Kinds {
     layers: bool,
     candles: bool,
     waterfall: bool,
     boxes: bool,
+    bubbles: bool,
+    /// A faceted chart's panel titles.
     panels: bool,
-) -> Vec<SourceRule> {
+}
+
+fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
+    let Kinds {
+        layers,
+        candles,
+        waterfall,
+        boxes,
+        bubbles,
+        panels,
+    } = kinds;
     let mut px = String::new();
     push_num(&mut px, small);
     let rule = |selector: &str, body: String| SourceRule {
@@ -514,6 +592,31 @@ fn rules(
         out.push(rule(
             ".merlion-chart-solid",
             String::from("fill:currentColor;stroke:currentColor;"),
+        ));
+    }
+    // Bubble, halo and size legend rules appear only in a chart with sized dots.
+    if bubbles {
+        out.push(rule(
+            ".merlion-chart-bubble",
+            alloc::format!(
+                "fill:currentColor;fill-opacity:{};stroke:currentColor;stroke-width:1;",
+                BUBBLE_OPACITY
+            ),
+        ));
+        out.push(rule(
+            ".merlion-chart-halo",
+            alloc::format!(
+                "paint-order:stroke;stroke:{};stroke-width:{}px;stroke-linejoin:round;",
+                t.var(Role::Bg, false),
+                crate::chart::arc::HALO
+            ),
+        ));
+        out.push(rule(
+            ".merlion-chart-size-key",
+            alloc::format!(
+                "fill:none;stroke:{};stroke-width:1;",
+                t.var(Role::Muted, false)
+            ),
         ));
     }
     // The connector rule appears only in a chart with a waterfall.
@@ -738,6 +841,16 @@ fn item(
             attr(out, "fill", colour);
             attr(out, "stroke", bg);
             out.push_str(" stroke-width=\"1.5\"/>");
+        }
+        Shape::Bubble { cx, cy, r } => {
+            out.push_str("<circle class=\"merlion-chart-bubble\"");
+            attr_num(out, "cx", *cx);
+            attr_num(out, "cy", *cy);
+            attr_num(out, "r", *r);
+            attr(out, "fill", colour);
+            attr(out, "fill-opacity", BUBBLE_OPACITY);
+            attr(out, "stroke", colour);
+            out.push_str(" stroke-width=\"1\"/>");
         }
         Shape::Segment {
             x1,
@@ -1063,6 +1176,33 @@ fn push_legend(
     out.push_str("</g>\n");
 }
 
+/// The size legend (specs/chart.md#bubbles): its title, then each circle with its value.
+fn push_sizes(out: &mut String, sizes: &SizeLegend, fg: &str, muted: &str) {
+    out.push_str("<g class=\"merlion-chart-legend merlion-chart-sizes\">");
+    if let Some(g) = &sizes.title {
+        text(out, g, "merlion-chart-title merlion-chart-small", muted);
+    }
+    for k in &sizes.keys {
+        out.push_str("<g class=\"merlion-chart-size\"");
+        attr(out, "data-merlion-value", &k.value);
+        out.push_str("><circle class=\"merlion-chart-size-key\"");
+        attr_num(out, "cx", k.cx);
+        attr_num(out, "cy", k.cy);
+        attr_num(out, "r", k.r);
+        out.push_str(" fill=\"none\"");
+        attr(out, "stroke", muted);
+        out.push_str(" stroke-width=\"1\"/>");
+        text(
+            out,
+            &k.text,
+            "merlion-chart-key-text merlion-chart-small",
+            fg,
+        );
+        out.push_str("</g>");
+    }
+    out.push_str("</g>\n");
+}
+
 pub fn draw_chart(
     spec: &Spec,
     r: &Resolved,
@@ -1087,9 +1227,14 @@ pub fn draw_chart(
     let candles = all_marks().any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
     let waterfall = all_marks().any(|m| m.kind == MarkType::Waterfall && !m.items.is_empty());
     let boxes = all_marks().any(|m| m.kind == MarkType::Boxplot && !m.items.is_empty());
+    let bubbles = r.size.is_some();
     let faceted = !geom.panels.is_empty();
     let mut scale = String::new();
     push_scale(&mut scale, spec, geom);
+    // The value at the largest circle, so another chart can draw on the same size scale.
+    if let Some(size) = &r.size {
+        attr(&mut scale, "data-merlion-size-max", &size.max.raw);
+    }
     let desc = match &spec.description {
         Some(d) => d.clone(),
         None => summary(spec, r),
@@ -1107,7 +1252,20 @@ pub fn draw_chart(
             font_size: geom.font_size,
         },
         opts,
-        &|t| rules(t, geom.small, layers, candles, waterfall, boxes, faceted),
+        &|t| {
+            rules(
+                t,
+                geom.small,
+                Kinds {
+                    layers,
+                    candles,
+                    waterfall,
+                    boxes,
+                    bubbles,
+                    panels: faceted,
+                },
+            )
+        },
     );
     let t = &light;
 
@@ -1118,6 +1276,9 @@ pub fn draw_chart(
     push_legend(&mut out, &geom.legend, &r.series, &fg, &|k| {
         paint(t, Tone::Series, MarkType::Bar, Some(k))
     });
+    if let Some(sizes) = &geom.sizes {
+        push_sizes(&mut out, sizes, &fg, &muted);
+    }
     if let Some(g) = &geom.y_title {
         text(
             &mut out,
@@ -1215,9 +1376,12 @@ fn plot_body(out: &mut String, t: &Table, r: &Resolved, b: &Body) {
     let small = |c: &str| alloc::format!("{} merlion-chart-small", c);
     let mark_open = |out: &mut String, m: &crate::chart::layout::MarkGeom| {
         out.push_str("<g");
-        // A waterfall's bars and a box plot's boxes are bars to the viewer's crosshair
-        // (specs/chart-interaction.md).
-        let also = if matches!(m.kind, MarkType::Waterfall | MarkType::Boxplot) {
+        // A waterfall's bars, a box plot's boxes and a histogram's bars are bars to the
+        // viewer's crosshair (specs/chart-interaction.md).
+        let also = if matches!(
+            m.kind,
+            MarkType::Waterfall | MarkType::Boxplot | MarkType::Histogram
+        ) {
             " merlion-chart-bar"
         } else {
             ""
@@ -1348,16 +1512,15 @@ fn plot_body(out: &mut String, t: &Table, r: &Resolved, b: &Body) {
                 push_escaped(&mut attrs, s);
                 attrs.push('"');
             }
-            label::push_label_with(
-                out,
-                &l.label,
-                l.x,
-                l.y,
-                &small("merlion-chart-label"),
-                &fg,
-                &fg,
-                &attrs,
-            );
+            // A bubble's label draws over a halo, so it reads where it crosses another
+            // bubble.
+            let class = if matches!(it.shape, Shape::Bubble { .. }) {
+                halo(&mut attrs, &bg);
+                "merlion-chart-label merlion-chart-halo merlion-chart-small"
+            } else {
+                "merlion-chart-label merlion-chart-small"
+            };
+            label::push_label_with(out, &l.label, l.x, l.y, class, &fg, &fg, &attrs);
         }
         for t in &m.totals {
             text(

@@ -11,8 +11,11 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::decimal::Dec;
 use super::json;
-use super::spec::{Axis, Cell, Channel, Lit, Mark, MarkType, Row, ScaleType, Spec, Tone};
+use super::spec::{
+    Axis, Cell, Channel, Lit, Mark, MarkType, NumberFormat, Row, ScaleType, Spec, Tone,
+};
 use crate::diag::{Diagnostics, Severity};
 use crate::fuel::Fuel;
 use crate::model::gantt::calendar;
@@ -65,6 +68,8 @@ pub struct Item {
     pub y2: Option<Val>,
     /// Index into [`Resolved::series`].
     pub series: Option<usize>,
+    /// A sized dot's size value, above zero (specs/chart.md#bubbles).
+    pub size: Option<Val>,
     pub label: Option<String>,
     /// Where the item sits in its stack, for an item of a stacked mark.
     pub segment: Option<Segment>,
@@ -136,6 +141,8 @@ pub struct MarkData {
     pub totals: Vec<StackTotal>,
     /// A box plot's boxes, in category order and then series order.
     pub boxes: Vec<super::boxplot::Summary>,
+    /// A histogram's edges and counts, once binned; its items are then its bins.
+    pub bins: Option<Box<super::histogram::Bins>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -156,6 +163,8 @@ pub struct Resolved {
     /// The axis domains authored in the spec, resolved.
     pub x_domain: Option<(f64, f64)>,
     pub y_domain: Option<(f64, f64)>,
+    /// The size scale, for a chart with a sized dot.
+    pub size: Option<SizeData>,
     /// The panels of a faceted chart.
     pub panels: Option<Panels>,
 }
@@ -249,6 +258,19 @@ fn assign_panels(spec: &Spec) -> Option<(Panels, Vec<PanelMiss>)> {
         },
         misses,
     ))
+}
+
+/// The size scale of a chart's sized dots (specs/chart.md#bubbles): a circle's area is
+/// proportional to its value, and `max` takes the largest radius.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeData {
+    /// `size.max` as written, or the largest drawn size value.
+    pub max: Val,
+    /// The legend's values, largest first: `max`, then a middle and the smallest drawn
+    /// value when they differ from it.
+    pub legend: Vec<Val>,
+    /// The legend's title, `size.label`.
+    pub label: Option<String>,
 }
 
 /// `-?[0-9]+(\.[0-9]+)?`: the decimal grammar of a value written as a string.
@@ -564,7 +586,14 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 );
             }
         }
-        Dot => {}
+        Dot => {
+            if m.size.is_some() && (xs == ScaleType::Band || ys == ScaleType::Band) {
+                return fail(
+                    cx,
+                    "a sized dot needs a linear, log or time axis for both x and y",
+                );
+            }
+        }
         Interval => {
             let end_axis = if m.x2.is_some() { xs } else { ys };
             if !continuous(end_axis) {
@@ -614,6 +643,26 @@ fn check_roles(cx: &mut Ctx, spec: &Spec, i: usize, m: &Mark) -> bool {
                 );
             }
         }
+        Histogram => {
+            if xs == ScaleType::Log {
+                return fail(
+                    cx,
+                    "a histogram's bins are equal steps of value, which a log axis does not draw at equal widths",
+                );
+            }
+            if xs != ScaleType::Linear || ys != ScaleType::Linear {
+                return fail(
+                    cx,
+                    "a histogram needs a linear x axis, which it bins, and a linear y axis, which counts rows",
+                );
+            }
+            if spec.y.zero == Some(false) {
+                return fail(
+                    cx,
+                    "a histogram's bars stand on zero, so its y axis cannot set `zero: false`",
+                );
+            }
+        }
         Boxplot => {
             let value = |s: ScaleType| matches!(s, ScaleType::Linear | ScaleType::Log);
             if !((xs == ScaleType::Band && value(ys)) || (ys == ScaleType::Band && value(xs))) {
@@ -637,6 +686,7 @@ fn row_based(mark: &Mark) -> bool {
     CHANNELS
         .iter()
         .any(|&c| matches!(channel(mark, c), Some(Channel::Field(_))))
+        || matches!(mark.size, Some(Channel::Field(_)))
 }
 
 fn complete_row(mark: &Mark, row: &Row) -> bool {
@@ -645,10 +695,15 @@ fn complete_row(mark: &Mark, row: &Row) -> bool {
         .iter()
         .all(|&ch| !matches!(channel(mark, ch), Some(Channel::Field(f)) if !present(f)))
         && !matches!(&mark.series, Some(Channel::Field(f)) if !present(f))
+        && !matches!(&mark.size, Some(Channel::Field(f)) if !present(f))
         && mark.label.as_deref().is_none_or(present)
 }
 
 fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
+    // A histogram draws its bins, not its values; each bin is charged as it is built.
+    if mark.kind == MarkType::Histogram {
+        return 0;
+    }
     let channel_bytes = |c: &Channel| match c {
         Channel::Const(l) => l.text.len(),
         Channel::Field(f) => row
@@ -656,21 +711,24 @@ fn item_text_bytes(mark: &Mark, row: Option<&Row>) -> usize {
             .and_then(|(c, ..)| cell_text(c).map(|(t, _)| t.len()))
             .unwrap_or(0),
     };
+    // A size is written twice too, in its attribute and its tooltip.
     let positions_and_series = CHANNELS
         .into_iter()
         .map(|ch| channel(mark, ch))
-        .chain([mark.series.as_ref()])
+        .chain([mark.series.as_ref(), mark.size.as_ref()])
         .flatten()
         .map(channel_bytes)
         .fold(0usize, |sum, bytes| {
             sum.saturating_add(bytes.saturating_mul(2))
         });
+    // A bubble writes its label in its tooltip as well.
     let label = mark
         .label
         .as_ref()
         .and_then(|f| row.and_then(|r| r.get(f)))
         .and_then(|(c, ..)| cell_text(c))
-        .map_or(0, |(t, _)| t.len());
+        .map_or(0, |(t, _)| t.len())
+        .saturating_mul(if mark.size.is_some() { 2 } else { 1 });
     // A normalised segment's share is written twice, attribute and tooltip.
     let share = if mark.normalize {
         2 * MAX_SHARE_BYTES
@@ -712,10 +770,11 @@ pub fn resolve(
         fuel.burn(1)
             .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
         // A stacked item's second unit covers its running sum and its share of the total; a
-        // waterfall bar's covers its running sum. A box plot's value takes one unit per
-        // halving of the rows its mark draws, for its share of the sort.
+        // waterfall bar's covers its running sum; a sized dot's reads its size exactly
+        // against the scale's ends. A box plot's value takes one unit per halving of the
+        // rows its mark draws, for its share of the sort.
         let waterfall = mark.kind == MarkType::Waterfall;
-        let per_item = if mark.stack || waterfall {
+        let per_item = if mark.stack || waterfall || mark.size.is_some() {
             2
         } else if mark.kind == MarkType::Boxplot {
             let drawn = spec.data.iter().filter(|r| complete_row(mark, r)).count();
@@ -787,6 +846,16 @@ pub fn resolve(
             return Err(RenderError::TooLarge { what: "chart text" });
         }
     }
+    // A histogram's bins are known once its values are counted; there are at most
+    // `MAX_BINS` of them.
+    for bins in resolved
+        .iter()
+        .flat_map(|r| r.marks.iter())
+        .filter_map(|m| m.bins.as_deref())
+    {
+        fuel.burn(bins.counts.len() as u64)
+            .map_err(|_| RenderError::TooLarge { what: "fuel" })?;
+    }
     Ok(resolved)
 }
 
@@ -830,6 +899,7 @@ fn resolve_values(
     for (i, m) in spec.marks.iter().enumerate() {
         roles_ok &= check_roles(&mut cx, spec, i, m);
     }
+    roles_ok &= histogram_company(&mut cx, spec);
     if !roles_ok {
         return None;
     }
@@ -843,6 +913,9 @@ fn resolve_values(
             if let Some(Channel::Field(f)) = channel(m, ch) {
                 names.push((ch.name(), f));
             }
+        }
+        if let Some(Channel::Field(f)) = &m.size {
+            names.push(("size", f));
         }
         if let Some(Channel::Field(f)) = &m.series {
             names.push(("series", f));
@@ -866,7 +939,10 @@ fn resolve_values(
                         crate::diag::excerpt(f)
                     ),
                 );
-            } else if !fields.iter().any(|g| g == f) {
+            } else if !fields.iter().any(|g| g == f)
+                && !(m.kind == MarkType::Histogram && member == "x")
+            {
+                // A histogram's values reach the outline through its bins.
                 fields.push(String::from(f));
             }
         }
@@ -955,15 +1031,19 @@ fn resolve_values(
             MarkType::Area => !on_x && m.y2.is_none(),
             _ => false,
         });
-        if baseline && dom.is_some_and(|(lo, hi)| lo > 0.0 || hi < 0.0) {
+        // A histogram shares its chart with rules and spans alone.
+        let counts = !on_x && spec.marks.iter().any(|m| m.kind == MarkType::Histogram);
+        if (baseline || counts) && dom.is_some_and(|(lo, hi)| lo > 0.0 || hi < 0.0) {
+            let message = if counts {
+                "must include zero, where a histogram's bars start"
+            } else {
+                "must include zero for a bar, a waterfall or an area without `y2`"
+            };
             cx.error(
                 E_VALUE,
                 axis.start,
                 axis.end,
-                alloc::format!(
-                    "`/{}/domain`: must include zero for a bar, a waterfall or an area without `y2`",
-                    name
-                ),
+                alloc::format!("`/{}/domain`: {}", name, message),
             );
         }
     }
@@ -996,12 +1076,14 @@ fn resolve_values(
                 normalize: false,
                 totals: Vec::new(),
                 boxes: Vec::new(),
+                bins: None,
             });
             continue;
         }
         let row_based = row_based(m);
         let count = if row_based { spec.data.len() } else { 1 };
         let mut constants: [Option<Option<Val>>; CHANNELS.len()] = core::array::from_fn(|_| None);
+        let mut size_constant: Option<Option<Val>> = None;
         let mut items = Vec::new();
         let mut skipped = 0usize;
         for ri in 0..count {
@@ -1023,6 +1105,7 @@ fn resolve_values(
                 x2: None,
                 y2: None,
                 series: None,
+                size: None,
                 label: None,
                 segment: None,
                 share: None,
@@ -1150,6 +1233,32 @@ fn resolve_values(
                     }
                 }
             }
+            item.size = match (&m.size, r) {
+                (Some(Channel::Const(l)), _) => size_constant
+                    .get_or_insert_with(|| {
+                        size_value(
+                            &mut cx,
+                            &l.text,
+                            l.is_number,
+                            (l.start, l.end),
+                            &alloc::format!("/marks/{}/size/value", mi),
+                        )
+                    })
+                    .clone(),
+                (Some(Channel::Field(f)), Some((ri, row))) => {
+                    row.get(f).and_then(|(cell, s, e)| {
+                        let (t, num) = cell_text(cell)?;
+                        size_value(
+                            &mut cx,
+                            t,
+                            num,
+                            (s, e),
+                            &super::spec::child(&alloc::format!("/data/{}", ri), f),
+                        )
+                    })
+                }
+                _ => None,
+            };
             items.push(item);
         }
         if skipped > 0 {
@@ -1182,8 +1291,10 @@ fn resolve_values(
             normalize: m.normalize,
             totals: Vec::new(),
             boxes: Vec::new(),
+            bins: None,
         });
     }
+    let size = size_scale(&mut cx, spec, &marks, budget);
     if cx.diags.has_errors() {
         return None;
     }
@@ -1259,6 +1370,16 @@ fn resolve_values(
     if cx.diags.has_errors() {
         return None;
     }
+    // Without an `x` domain, a histogram's bins cover the values rules and spans draw on
+    // `x` too.
+    let x_others: Vec<Rc<str>> = marks
+        .iter()
+        .filter(|m| matches!(m.kind, MarkType::Rule | MarkType::Span))
+        .flat_map(|m| m.items.iter())
+        .flat_map(|it| [&it.x, &it.x2])
+        .flatten()
+        .map(|v| v.raw.clone())
+        .collect();
     for (mi, m) in marks.iter_mut().enumerate() {
         let dom = if m.horizontal { x_domain } else { y_domain };
         if m.stack {
@@ -1280,6 +1401,9 @@ fn resolve_values(
         if m.kind == MarkType::Waterfall {
             super::waterfall::run(&mut cx, spec, mi, m, dom, budget);
         }
+        if m.kind == MarkType::Histogram {
+            super::histogram::run(&mut cx, spec, mi, m, &x_others, y_domain, budget);
+        }
         if m.kind == MarkType::Boxplot {
             super::boxplot::run(m, budget);
         }
@@ -1293,8 +1417,11 @@ fn resolve_values(
         let log = log_ends(if on_x { &spec.x } else { &spec.y });
         for (mi, m) in marks.iter().enumerate() {
             // A stack's or waterfall's extents were checked against the value axis as they
-            // were built; a waterfall bar's value is a change, not a position.
-            if (m.stack || m.kind == MarkType::Waterfall) && m.horizontal == on_x {
+            // were built; a waterfall bar's value is a change, not a position. A histogram
+            // checked its values and its counts exactly as it binned them.
+            if ((m.stack || m.kind == MarkType::Waterfall) && m.horizontal == on_x)
+                || m.kind == MarkType::Histogram
+            {
                 continue;
             }
             for it in &m.items {
@@ -1359,6 +1486,7 @@ fn resolve_values(
         x_domain,
         y_domain,
         panels,
+        size,
     })
 }
 
@@ -1424,6 +1552,216 @@ fn check_panels(cx: &mut Ctx, spec: &Spec, p: &Panels, misses: &[PanelMiss]) {
         };
         cx.error(E_VALUE, s, e, message);
     }
+}
+
+/// A chart with a histogram holds that one histogram, and rules and spans beside it: its
+/// `y` axis counts rows, which no other mark draws on (specs/chart.md#histograms).
+fn histogram_company(cx: &mut Ctx, spec: &Spec) -> bool {
+    let Some(first) = spec
+        .marks
+        .iter()
+        .position(|m| m.kind == MarkType::Histogram)
+    else {
+        return true;
+    };
+    let mut ok = true;
+    for (j, m) in spec.marks.iter().enumerate() {
+        let message = match m.kind {
+            MarkType::Histogram if j != first => String::from("a chart holds one histogram"),
+            MarkType::Histogram | MarkType::Rule | MarkType::Span => continue,
+            other => alloc::format!(
+                "a histogram's y axis counts rows, so the chart holds rules and spans beside it, not a {} mark",
+                other.as_str()
+            ),
+        };
+        ok = false;
+        cx.error(
+            super::spec::E_SPEC,
+            m.start,
+            m.end,
+            alloc::format!("`/marks/{}`: {}", j, message),
+        );
+    }
+    ok
+}
+
+/// A linear axis without a domain: how a size value reads ([`size_value`]).
+fn size_axis() -> Axis {
+    Axis {
+        scale: ScaleType::Linear,
+        label: None,
+        domain: None,
+        zero: None,
+        format: NumberFormat::default(),
+        time_format: None,
+        start: 0,
+        end: 0,
+    }
+}
+
+/// Reads a size: a linear value ([`read_value`]) above zero (specs/chart.md#bubbles).
+fn size_value(
+    cx: &mut Ctx,
+    text: &str,
+    is_number: bool,
+    at: (usize, usize),
+    path: &str,
+) -> Option<Val> {
+    let v = read_value(cx, &size_axis(), text, is_number, at, path)?;
+    if v.pos.num() > 0.0 {
+        return Some(v);
+    }
+    cx.error(
+        E_VALUE,
+        at.0,
+        at.1,
+        alloc::format!(
+            "`{}`: a size needs a value greater than zero, found \"{}\"",
+            path,
+            crate::diag::excerpt(text)
+        ),
+    );
+    None
+}
+
+/// The JSON path and source span of item `it`'s size in mark `mi`.
+fn size_at(spec: &Spec, mi: usize, it: &Item) -> (String, usize, usize) {
+    let Some(sm) = spec.marks.get(mi) else {
+        return (String::new(), 0, 0);
+    };
+    match &sm.size {
+        Some(Channel::Const(l)) => (alloc::format!("/marks/{}/size/value", mi), l.start, l.end),
+        Some(Channel::Field(f)) => {
+            let row = it.row.and_then(|r| spec.data.get(r).map(|row| (r, row)));
+            let (s, e) = row
+                .and_then(|(_, row)| row.get(f).map(|(_, s, e)| (s, e)))
+                .unwrap_or((sm.start, sm.end));
+            (
+                super::spec::child(&alloc::format!("/data/{}", it.row.unwrap_or(0)), f),
+                s,
+                e,
+            )
+        }
+        None => (alloc::format!("/marks/{}", mi), sm.start, sm.end),
+    }
+}
+
+/// The size scale of a chart's sized dots (specs/chart.md#bubbles). Its top is
+/// `size.max`, which every size must not exceed, or the largest drawn size; its legend
+/// shows the top, a middle and the smallest drawn size. The ends are found by exact
+/// decimal comparison of the values as written, the first in mark and row order among
+/// equal values. The root attribute and the legend's values are charged to `budget`.
+fn size_scale(
+    cx: &mut Ctx,
+    spec: &Spec,
+    marks: &[MarkData],
+    budget: &mut TextBudget,
+) -> Option<SizeData> {
+    use core::cmp::Ordering;
+    if !spec.marks.iter().any(|m| m.size.is_some()) {
+        return None;
+    }
+    let authored = spec.size.as_ref();
+    let max_lit = authored.and_then(|s| s.max.as_ref());
+    let authored_max =
+        max_lit.and_then(|l| size_value(cx, &l.text, l.is_number, (l.start, l.end), "/size/max"));
+    let ceiling = authored_max
+        .as_ref()
+        .and_then(|v| Dec::parse(&v.raw))
+        .map(|w| w.value);
+    let mut top: Option<(Dec, &Val)> = None;
+    let mut low: Option<(Dec, &Val)> = None;
+    for (mi, m) in marks.iter().enumerate() {
+        let constant = matches!(
+            spec.marks.get(mi).and_then(|sm| sm.size.as_ref()),
+            Some(Channel::Const(_))
+        );
+        let mut reported = false;
+        for it in &m.items {
+            let Some(v) = &it.size else { continue };
+            let Some(d) = Dec::parse(&v.raw).map(|w| w.value) else {
+                continue;
+            };
+            if let (Some(c), Some(l)) = (&ceiling, max_lit) {
+                // A constant is one value, reported once.
+                if d.compare(c) == Ordering::Greater && !(constant && reported) {
+                    reported = true;
+                    let (path, s, e) = size_at(spec, mi, it);
+                    cx.error(
+                        E_VALUE,
+                        s,
+                        e,
+                        alloc::format!(
+                            "`{}`: {} lies above `/size/max`, {}",
+                            path,
+                            crate::diag::excerpt(&v.raw),
+                            crate::diag::excerpt(&l.text)
+                        ),
+                    );
+                }
+            }
+            if top
+                .as_ref()
+                .is_none_or(|(t, _)| d.compare(t) == Ordering::Greater)
+            {
+                top = Some((d.clone(), v));
+            }
+            if low
+                .as_ref()
+                .is_none_or(|(l, _)| d.compare(l) == Ordering::Less)
+            {
+                low = Some((d, v));
+            }
+        }
+    }
+    let label = authored.and_then(|s| s.label.clone());
+    let (max, max_dec) = match (authored_max, ceiling) {
+        (Some(v), Some(d)) => (v, d),
+        _ => {
+            let (d, v) = top?;
+            (v.clone(), d)
+        }
+    };
+    let mut legend = alloc::vec![max.clone()];
+    let smallest = low
+        .filter(|(d, _)| d.compare(&max_dec) == Ordering::Less)
+        .map(|(_, v)| v);
+    if let Some(lv) = smallest {
+        // The middle circle: the drawn size whose radius is nearest the mean of the two
+        // end radii, within a quarter of their difference of it, the first on a tie.
+        let unit = |v: &Val| crate::math::sqrt(v.pos.num() / max.pos.num());
+        let (hi, lo) = (1.0, unit(lv));
+        let target = (hi + lo) / 2.0;
+        let window = (hi - lo) / 4.0;
+        let mut middle: Option<(f64, &Val)> = None;
+        for v in marks
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .filter_map(|it| it.size.as_ref())
+        {
+            let n = v.pos.num();
+            if n <= lv.pos.num() || n >= max.pos.num() {
+                continue;
+            }
+            let off = crate::math::abs(unit(v) - target);
+            if off <= window && middle.is_none_or(|(o, _)| off < o) {
+                middle = Some((off, v));
+            }
+        }
+        legend.extend(middle.map(|(_, v)| v.clone()));
+        legend.push(lv.clone());
+    }
+    // The root writes the top once; each legend value is written in its attribute and its
+    // text.
+    let cost = legend
+        .iter()
+        .fold(max.raw.len() as u64, |c, v| c + 2 * v.raw.len() as u64);
+    if budget.exceeded || cost > budget.left {
+        budget.exceeded = true;
+    } else {
+        budget.left -= cost;
+    }
+    Some(SizeData { max, legend, label })
 }
 
 /// Stacks a stacked mark's items (specs/chart.md#stacking): per category of a bar, or

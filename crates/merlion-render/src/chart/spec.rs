@@ -83,6 +83,8 @@ pub enum MarkType {
     Waterfall,
     /// Each category's values as quartiles, whiskers and outliers (specs/chart.md#box-plots).
     Boxplot,
+    /// Rows binned on a linear `x` axis and counted (specs/chart.md#histograms).
+    Histogram,
 }
 
 impl MarkType {
@@ -98,6 +100,7 @@ impl MarkType {
             MarkType::Candlestick => "candlestick",
             MarkType::Waterfall => "waterfall",
             MarkType::Boxplot => "boxplot",
+            MarkType::Histogram => "histogram",
         }
     }
 }
@@ -122,6 +125,9 @@ pub struct Mark {
     pub low: Option<Channel>,
     pub close: Option<Channel>,
     pub series: Option<Channel>,
+    /// A dot's size: each circle's area is proportional to its value
+    /// (specs/chart.md#bubbles).
+    pub size: Option<Channel>,
     /// A waterfall's field naming each row's role: `relative`, `total` or `absolute`.
     pub measure: Option<String>,
     pub label: Option<String>,
@@ -138,8 +144,18 @@ pub struct Mark {
     /// `total: true` on a stacked bar: each stack's sum is written beyond its end; on a
     /// waterfall, each total and absolute bar's sum is.
     pub total: bool,
+    /// A histogram's bins: `bin.step` and `bin.anchor` as written.
+    pub bin: Option<Bin>,
     pub start: usize,
     pub end: usize,
+}
+
+/// A histogram's `bin` object (specs/chart.md#histograms): the width of every bin and a
+/// value that falls on an edge, each as written; `None` takes the default.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bin {
+    pub step: Option<Lit>,
+    pub anchor: Option<Lit>,
 }
 
 /// One cell of a data row.
@@ -194,6 +210,20 @@ pub struct Spec {
     pub height: Option<f64>,
     /// One panel per value of a field.
     pub facet: Option<Facet>,
+    /// The size scale of sized dots: the top-level `size` object.
+    pub size: Option<SizeScale>,
+}
+
+/// The size scale shared by every sized dot of a chart (specs/chart.md#bubbles).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeScale {
+    /// The legend's title.
+    pub label: Option<String>,
+    /// The value that takes the largest radius, as written; `None` means the largest
+    /// drawn value.
+    pub max: Option<Lit>,
+    pub start: usize,
+    pub end: usize,
 }
 
 /// The one mark of an arc chart (specs/chart.md#arcs). Every channel is a field name.
@@ -305,13 +335,14 @@ pub const MAX_PANELS: usize = 24;
 pub const MAX_COLUMNS: u8 = 8;
 
 /// Every member a mark object can have; each mark type accepts a subset.
-const MARK_MEMBERS: [&str; 18] = [
+const MARK_MEMBERS: [&str; 20] = [
     "type",
     "x",
     "y",
     "x2",
     "y2",
     "series",
+    "size",
     "label",
     "text",
     "tone",
@@ -324,6 +355,7 @@ const MARK_MEMBERS: [&str; 18] = [
     "low",
     "close",
     "measure",
+    "bin",
 ];
 
 struct Reader<'a> {
@@ -683,12 +715,13 @@ impl Reader<'_> {
                 Some("candlestick") => MarkType::Candlestick,
                 Some("waterfall") => MarkType::Waterfall,
                 Some("boxplot") => MarkType::Boxplot,
+                Some("histogram") => MarkType::Histogram,
                 _ => {
                     self.error(
                         t.start,
                         t.end,
                         &child(path, "type"),
-                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"boxplot\", \"arc\" or \"cell\"",
+                        "expected \"bar\", \"line\", \"area\", \"dot\", \"interval\", \"rule\", \"span\", \"candlestick\", \"waterfall\", \"boxplot\", \"histogram\", \"arc\" or \"cell\"",
                     );
                     return None;
                 }
@@ -709,6 +742,7 @@ impl Reader<'_> {
             low: None,
             close: None,
             series: None,
+            size: None,
             measure: None,
             label: None,
             text: None,
@@ -718,6 +752,7 @@ impl Reader<'_> {
             stack: false,
             normalize: false,
             total: false,
+            bin: None,
             start: v.start,
             end: v.end,
         };
@@ -733,6 +768,7 @@ impl Reader<'_> {
                 "low" => mark.low = self.channel(v, &p),
                 "close" => mark.close = self.channel(v, &p),
                 "series" => mark.series = self.channel(v, &p),
+                "size" => mark.size = self.channel(v, &p),
                 "measure" => mark.measure = self.field(v, &p),
                 "label" => mark.label = self.field(v, &p),
                 "text" => mark.text = self.string(v, &p, MAX_LABEL),
@@ -758,6 +794,7 @@ impl Reader<'_> {
                     _ => self.error(v.start, v.end, &p, "expected true, false or \"normalize\""),
                 },
                 "total" => mark.total = self.boolean(v, &p).unwrap_or(false),
+                "bin" => mark.bin = self.bin(v, &p),
                 _ => {}
             }
         }
@@ -785,7 +822,7 @@ impl Reader<'_> {
             ],
             Line => &["type", "x", "y", "series", "label", "tone", "dash"],
             Area => &["type", "x", "y", "y2", "series", "tone", "stack"],
-            Dot => &["type", "x", "y", "series", "label", "tone"],
+            Dot => &["type", "x", "y", "series", "size", "label", "tone"],
             Interval => &[
                 "type",
                 "x",
@@ -805,6 +842,8 @@ impl Reader<'_> {
             Waterfall => &["type", "x", "y", "measure", "label", "total"],
             // A box summarises many rows, so no one row's label belongs beside it.
             Boxplot => &["type", "x", "y", "series", "tone"],
+            // A bin's height is its count of rows, so a histogram reads `x` alone.
+            Histogram => &["type", "x", "bin", "tone"],
         };
         for (k, v) in m {
             if !allowed.contains(&k.as_str()) && MARK_MEMBERS.contains(&k.as_str()) {
@@ -862,6 +901,20 @@ impl Reader<'_> {
                 for (k, v) in m.iter().filter(|(k, _)| k == "x" || k == "y") {
                     if matches!(v.kind, Kind::Obj(_)) {
                         self.error(v.start, v.end, &child(path, k), why);
+                    }
+                }
+            }
+            Histogram => {
+                require(self, "x");
+                // Each row is one value to bin, so a constant has no distribution.
+                if let Some((k, v)) = m.iter().find(|(k, _)| k == "x") {
+                    if matches!(v.kind, Kind::Obj(_)) {
+                        self.error(
+                            v.start,
+                            v.end,
+                            &child(path, k),
+                            "a histogram bins one value per row, so it takes a field name, not a constant",
+                        );
                     }
                 }
             }
@@ -923,6 +976,26 @@ impl Reader<'_> {
                 self.error(v.start, v.end, &child(path, "total"), "needs `stack: true`");
             }
         }
+    }
+
+    /// A histogram's `bin` object: `step` and `anchor`, each a string or a number; their
+    /// values are checked against the `x` axis in [`super::histogram`].
+    fn bin(&mut self, v: &Value, path: &str) -> Option<Bin> {
+        let m = self.members(v, path)?;
+        self.known(m, &["step", "anchor"], path);
+        let mut bin = Bin {
+            step: None,
+            anchor: None,
+        };
+        for (k, v) in m {
+            let p = child(path, k);
+            match k.as_str() {
+                "step" => bin.step = self.lit(v, &p),
+                "anchor" => bin.anchor = self.lit(v, &p),
+                _ => {}
+            }
+        }
+        Some(bin)
     }
 
     /// The arc mark (specs/chart.md#arcs).
@@ -1057,6 +1130,7 @@ impl Reader<'_> {
             m,
             "does not apply to an arc chart: small multiples repeat a chart's axes, and a ring has none",
         );
+        self.no_size(m);
         let (title, description) = self.head(root, m);
         let data = self.rows(root, get("data"));
         let mark = get("marks").and_then(|v| self.arc_marks(v));
@@ -1145,6 +1219,40 @@ impl Reader<'_> {
                 "applies only to a chart with a cell mark",
             );
         }
+    }
+
+    /// `size` outside a chart with axes, which alone draws dots.
+    fn no_size(&mut self, m: &[(String, Value)]) {
+        if let Some((_, v)) = m.iter().find(|(n, _)| n == "size") {
+            self.error(
+                v.start,
+                v.end,
+                "/size",
+                "applies only to a chart with a dot mark that sets `size`",
+            );
+        }
+    }
+
+    /// The top-level `size` object (specs/chart.md#bubbles): the legend's `label` and the
+    /// scale's `max`.
+    fn size_scale(&mut self, v: &Value) -> Option<SizeScale> {
+        let m = self.members(v, "/size")?;
+        self.known(m, &["label", "max"], "/size");
+        let mut size = SizeScale {
+            label: None,
+            max: None,
+            start: v.start,
+            end: v.end,
+        };
+        for (k, v) in m {
+            let p = child("/size", k);
+            match k.as_str() {
+                "label" => size.label = self.string(v, &p, MAX_LABEL),
+                "max" => size.max = self.lit(v, &p),
+                _ => {}
+            }
+        }
+        Some(size)
     }
 
     /// The cell mark (specs/chart.md#heatmaps): `x`, `y` and `fill` name fields, and so
@@ -1303,6 +1411,7 @@ impl Reader<'_> {
             m,
             "does not apply to a cell chart: a heatmap lays out its own matrix of categories, so it is not repeated in panels",
         );
+        self.no_size(m);
         let (title, description) = self.head(root, m);
         let axis = |r: &mut Self, k: &str| match get(k) {
             Some(v) => r.axis(v, &child("", k)),
@@ -1573,6 +1682,7 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             "height",
             "fill",
             "facet",
+            "size",
         ],
         "",
     );
@@ -1613,15 +1723,24 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             Kind::Arr(items) => {
                 for (i, it) in items.iter().enumerate() {
                     if let Some(mk) = r.mark(it, &index("/marks", i)) {
-                        // A waterfall's running sum runs through every row in order, and a
-                        // box summarises every row of its category; split across panels each
-                        // would need one per panel (specs/chart.md#facets).
+                        // A waterfall's running sum runs through every row in order, a
+                        // histogram bins every row, and a box summarises every row of its
+                        // category; split across panels each would need one per panel
+                        // (specs/chart.md#facets).
                         if mk.kind == MarkType::Waterfall && get("facet").is_some() {
                             r.error(
                                 mk.start,
                                 mk.end,
                                 &index("/marks", i),
                                 "a waterfall's running sum runs through every row in order, so a faceted chart cannot hold one: draw one waterfall per panel value",
+                            );
+                        }
+                        if mk.kind == MarkType::Histogram && get("facet").is_some() {
+                            r.error(
+                                mk.start,
+                                mk.end,
+                                &index("/marks", i),
+                                "a histogram's bins and their width come from every row, so a faceted chart cannot hold one: draw one histogram per panel value",
                             );
                         }
                         if mk.kind == MarkType::Boxplot && get("facet").is_some() {
@@ -1675,6 +1794,26 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
         }
         (v, _) => v.and_then(|v| r.number(v, "/height", 120.0, 2_000.0)),
     };
+    let size = get("size").and_then(|v| r.size_scale(v));
+    // A mark that writes `size` has its own error when the channel does not read, so the
+    // scale is judged only against marks that write none.
+    let size_written = match get("marks").map(|v| &v.kind) {
+        Some(Kind::Arr(items)) => items.iter().any(|it| match &it.kind {
+            Kind::Obj(m) => m.iter().any(|(n, _)| n == "size"),
+            _ => false,
+        }),
+        _ => false,
+    };
+    if let Some(s) = &size {
+        if !size_written && !marks.iter().any(|mk| mk.size.is_some()) {
+            r.error(
+                s.start,
+                s.end,
+                "/size",
+                "applies only to a chart with a dot mark that sets `size`",
+            );
+        }
+    }
     if r.diags.has_errors() {
         return None;
     }
@@ -1689,5 +1828,6 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
         legend,
         height,
         facet,
+        size,
     }))
 }

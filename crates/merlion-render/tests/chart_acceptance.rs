@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 31] = [
+const FIXTURES: [(&str, &str); 37] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -83,6 +83,18 @@ const FIXTURES: [(&str, &str); 31] = [
         include_str!("fixtures/chart/normalize-survey.json"),
     ),
     (
+        "bubble-software",
+        include_str!("fixtures/chart/bubble-software.json"),
+    ),
+    (
+        "bubble-countries",
+        include_str!("fixtures/chart/bubble-countries.json"),
+    ),
+    (
+        "slope-margins",
+        include_str!("fixtures/chart/slope-margins.json"),
+    ),
+    (
         "boxplot-multiples",
         include_str!("fixtures/chart/boxplot-multiples.json"),
     ),
@@ -93,6 +105,18 @@ const FIXTURES: [(&str, &str); 31] = [
     (
         "boxplot-salaries",
         include_str!("fixtures/chart/boxplot-salaries.json"),
+    ),
+    (
+        "histogram-deal-sizes",
+        include_str!("fixtures/chart/histogram-deal-sizes.json"),
+    ),
+    (
+        "histogram-latency",
+        include_str!("fixtures/chart/histogram-latency.json"),
+    ),
+    (
+        "histogram-returns",
+        include_str!("fixtures/chart/histogram-returns.json"),
     ),
     (
         "facet-revenue-regions",
@@ -1274,6 +1298,7 @@ fn the_root_carries_the_plot_box_axes_and_x_domain() {
                 "linear time",
                 "time log",
                 "log log",
+                "log linear",
                 "log band",
                 "band band"
             ]

@@ -41,9 +41,9 @@ prefers-color-scheme: dark variant. --strict turns W017-W019 into errors.
 
 `--chart` reads a merlion-chart/1 JSON spec instead of Mermaid source: rows of values
 and marks that draw them (bar, line, area, dot, interval, candlestick, waterfall,
-boxplot, rule, span), or one arc: a donut or pie without axes, or one cell mark: a
-heatmap on two band axes. A `facet` repeats an axis chart in a grid of panels, one per
-value of a field.
+boxplot, histogram, rule, span), or one arc: a donut or pie without axes, or one
+cell mark: a heatmap on two band axes. A `facet` repeats an axis chart in a grid of
+panels, one per value of a field.
 `--layer-map` reads a merlion-layer-map/1 JSON spec: zones of ordered rows of cards in
 stable columns. `--architecture` reads a merlion-architecture/1 JSON spec: zones and
 items placed on a column grid, with flows routed through the gutters; `--view` draws

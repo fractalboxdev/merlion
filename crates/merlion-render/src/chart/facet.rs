@@ -11,9 +11,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::layout::{
-    authored, bar_groups, candle_gap, column_wrap, continuous, continuous_ticks, data_domain,
-    font_sizes, gutters, has_candles, heading, needs_zero, pad_for_candles, place, values_on,
-    zeros, AxisTick, Band, ChartGeometry, Continuous, Frame, Measure, PanelGeom, BAR_SHARE,
+    authored, bar_groups, bubble_max_radius, bubble_padding, candle_gap, column_wrap, continuous,
+    continuous_ticks, data_domain, first_labels, font_sizes, gutters, has_candles, heading,
+    largest_bubble, needs_zero, pad_for_bubbles, pad_for_candles, place, values_on, zeros,
+    AxisTick, Band, ChartGeometry, Continuous, Frame, Measure, PanelGeom, BAR_SHARE, DOT_R,
     LABEL_GAP, MAX_BAR, MIN_ROW, PAD, TICK_GAP,
 };
 use super::resolve::Resolved;
@@ -33,6 +34,10 @@ pub const ROW_GAP: f64 = 12.0;
 pub const MIN_PLOT: f64 = 120.0;
 /// Space between a panel's title and the plot below it.
 pub const TITLE_GAP: f64 = 4.0;
+/// The least space between neighbouring `x` tick labels on a continuous axis.
+pub const TICK_CLEAR: f64 = 4.0;
+/// The strides, in ticks, between the `x` ticks a panel keeps.
+const STRIDES: [usize; 9] = [1, 2, 5, 10, 20, 50, 100, 200, 500];
 
 /// The columns a grid of `panels` asks for: `facet.columns`, else the square root of the
 /// panel count rounded up, and never more than the panels.
@@ -45,12 +50,27 @@ pub fn wanted_columns(panels: usize, authored: Option<u8>) -> usize {
     c.clamp(1, n)
 }
 
+/// The width of a column in a grid of `columns` across `width`.
+fn column_width(width: f64, columns: usize) -> f64 {
+    let gaps = (columns.saturating_sub(1)) as f64 * COLUMN_GAP;
+    (width - 2.0 * PAD - gaps) / columns as f64
+}
+
 /// The height of a plot in a grid of `columns` across `width`: two thirds of a column's
 /// width, from 110 to 260 px.
 fn plot_height(width: f64, columns: usize) -> f64 {
-    let gaps = (columns.saturating_sub(1)) as f64 * COLUMN_GAP;
-    let cell = (width - 2.0 * PAD - gaps) / columns as f64;
-    clamp(round(cell * 2.0 / 3.0), 110.0, 260.0)
+    clamp(
+        round(column_width(width, columns) * 2.0 / 3.0),
+        110.0,
+        260.0,
+    )
+}
+
+/// The radius of a sized dot at the top of the size scale in a grid of `columns`: the
+/// chart's rule applied to a column's width, so every panel draws one scale
+/// (specs/chart.md#facets).
+pub fn bubble_top(width: f64, columns: usize) -> f64 {
+    bubble_max_radius(column_width(width, columns))
 }
 
 /// What sits left of the first column: category labels on a band `y` axis, or the `y`
@@ -84,7 +104,6 @@ pub(super) fn layout(
     let authored_columns = r.panels.as_ref().and_then(|p| p.columns);
     let n = values.len().max(1);
 
-    let (legend, y_title, top) = heading(&mut ms, spec, r, width);
     let line_h = ms.text("0", 1e9).height;
     let horizontal = r.y.scale == ScaleType::Band;
     let x_zero = needs_zero(r, true);
@@ -100,7 +119,13 @@ pub(super) fn layout(
         .as_deref()
         .map(|l| ms.text(l, width - 2.0 * PAD));
     let x_title_h = x_title_label.as_ref().map_or(0.0, |l| l.height + 4.0);
-    let right = max(g.right, 12.0);
+    // Labels of dots in a slope chart's first category go right of their dots in panels, so
+    // the right gutter holds them as well (specs/chart.md#marks).
+    let (first_left, first_label_w) = first_labels(&mut ms, r);
+    let right = match first_left {
+        true => max(max(g.right, first_label_w - DOT_R - LABEL_GAP + 8.0), 12.0),
+        false => max(g.right, 12.0),
+    };
     let groups = bar_groups(r);
 
     // Category labels down a band `y` axis wrap as on a chart without panels.
@@ -124,20 +149,25 @@ pub(super) fn layout(
             };
         }
         let plot_h = plot_height(width, columns);
+        // Ticks span the length left inside the bubbles' padding.
+        let pad = bubble_padding(plot_h, largest_bubble(r, bubble_top(width, columns)));
+        let inner = plot_h - 2.0 * pad;
         let c = continuous(
             spec.y.zero,
             r.y.scale,
             y_authored,
             &ys,
             y_zero,
-            plot_h,
+            inner,
             56.0,
+            false,
         );
         let ticks: Vec<(f64, LabelLayout, String)> =
-            continuous_ticks(&c, &spec.y, plot_h, 56.0, r.y_domain)
+            continuous_ticks(&c, &spec.y, inner, 56.0, r.y_domain)
                 .into_iter()
                 .map(|(v, s)| (v, ms.text(&s, 200.0), s))
                 .collect();
+        let c = pad_for_bubbles(c, plot_h, pad, r.y.scale == ScaleType::Time);
         let tick_w = ticks.iter().fold(0.0f64, |a, t| max(a, t.1.width));
         LeftAxis {
             width: tick_w + 8.0,
@@ -161,6 +191,10 @@ pub(super) fn layout(
     }
     let plot_w = max(plot_width(axis.width, columns), 40.0);
     let plot_h = axis.plot_h;
+    // One size scale for every panel, and its legend above the grid.
+    let top_r = bubble_top(width, columns);
+    let bubble_r = largest_bubble(r, top_r);
+    let (legend, sizes, y_title, top) = heading(&mut ms, spec, r, width, top_r);
     let rows = n.div_ceil(columns);
     // A panel draws its x tick labels when no panel sits below it, and every panel does in
     // a single column, where each panel reads as a chart of its own.
@@ -170,7 +204,16 @@ pub(super) fn layout(
     let candle_share = (has_candles(r) && !horizontal).then(|| match r.x.scale {
         ScaleType::Band => 1.0 / r.x.categories.len().max(1) as f64,
         _ => {
-            let c = continuous(spec.x.zero, r.x.scale, r.x_domain, &xs, x_zero, width, 90.0);
+            let c = continuous(
+                spec.x.zero,
+                r.x.scale,
+                r.x_domain,
+                &xs,
+                x_zero,
+                width,
+                90.0,
+                false,
+            );
             let (c, gap) = pad_for_candles(c, candle_gap(r));
             gap / (c.d1 - c.d0)
         }
@@ -186,23 +229,31 @@ pub(super) fn layout(
             x_labels_text.push((i as f64, ms.text(c, wrap), String::from(c.as_ref())));
         }
     } else {
+        let pad = bubble_padding(plot_w, bubble_r);
+        let inner = plot_w - 2.0 * pad;
         let c = continuous(
             spec.x.zero,
             r.x.scale,
             x_authored,
             &xs,
             x_zero,
-            plot_w,
+            inner,
             90.0,
+            false,
         );
         let c = match candle_share {
             Some(_) => pad_for_candles(c, candle_gap(r)).0,
             None => c,
         };
-        for (v, s) in continuous_ticks(&c, &spec.x, plot_w, 90.0, r.x_domain) {
+        for (v, s) in continuous_ticks(&c, &spec.x, inner, 90.0, r.x_domain) {
             x_labels_text.push((v, ms.text(&s, 200.0), s));
         }
-        x_cont = Some(c);
+        x_cont = Some(pad_for_bubbles(
+            c,
+            plot_w,
+            pad,
+            r.x.scale == ScaleType::Time,
+        ));
     }
     let x_label_h = x_labels_text
         .iter()
@@ -247,6 +298,52 @@ pub(super) fn layout(
     let column_x = |col: usize| {
         PAD + axis.width + g.left + col as f64 * (g.left + plot_w + right + COLUMN_GAP)
     };
+    // Each panel's text stays in its own column: halfway into the gap to the next.
+    let column_edges = |col: usize| {
+        let x = column_x(col);
+        (
+            if col == 0 {
+                0.0
+            } else {
+                x - g.left - COLUMN_GAP / 2.0
+            },
+            if col + 1 == columns {
+                width
+            } else {
+                x + plot_w + right + COLUMN_GAP / 2.0
+            },
+        )
+    };
+    // On a continuous `x` axis a narrow plot keeps every second, fifth, tenth, … tick,
+    // starting from the first: the smallest stride at which neighbouring labels, each moved
+    // inside its column, keep TICK_CLEAR px apart in every column (specs/chart.md#grid).
+    if let Some(c) = x_cont.filter(|_| x_labels_text.len() > 1) {
+        let fits = |stride: usize| {
+            (0..columns).all(|col| {
+                let x = column_x(col);
+                let (lo, hi) = column_edges(col);
+                let spans: Vec<(f64, f64)> = x_labels_text
+                    .iter()
+                    .step_by(stride)
+                    .map(|(v, l, _)| {
+                        let half = l.width / 2.0;
+                        let at = clamp(
+                            scale::map(*v, c.d0, c.d1, x, x + plot_w),
+                            lo + half,
+                            hi - half,
+                        );
+                        (at - half, at + half)
+                    })
+                    .collect();
+                spans.windows(2).all(|w| w[0].1 + TICK_CLEAR <= w[1].0)
+            })
+        };
+        let stride = STRIDES
+            .into_iter()
+            .find(|&k| fits(k))
+            .unwrap_or(x_labels_text.len());
+        x_labels_text = x_labels_text.into_iter().step_by(stride).collect();
+    }
 
     let mut panels = Vec::with_capacity(values.len());
     for (i, (value, title)) in values.iter().zip(titles).enumerate() {
@@ -289,6 +386,8 @@ pub(super) fn layout(
             zero_y,
             candle_spacing: candle_share.map(|s| plot.w * s),
             bounds,
+            bubble_top: top_r,
+            slope_left: false,
         };
         let marks = place(&frame, &mut ms, spec, r, Some(i));
 
@@ -379,8 +478,13 @@ pub(super) fn layout(
         },
         |p| p.plot,
     );
+    // The x title ends at the last column's plot, and starts no further left than the
+    // margin when that plot is narrower than the title.
     let x_title = x_title_label.map(|label| TextGeom {
-        x: column_x(columns - 1) + plot_w - label.width / 2.0,
+        x: max(
+            column_x(columns - 1) + plot_w - label.width / 2.0,
+            PAD + label.width / 2.0,
+        ),
         y: height - PAD - label.height / 2.0,
         label,
     });
@@ -399,6 +503,7 @@ pub(super) fn layout(
         y_title,
         zero: None,
         legend,
+        sizes,
         marks: Vec::new(),
         panels,
     }
