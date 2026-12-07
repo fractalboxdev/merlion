@@ -9,7 +9,8 @@ const file = new URL("../merlion.wasm", import.meta.url);
 let wasm;
 try {
   wasm = readFileSync(file);
-} catch {
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
   console.error("merlion.wasm not found: run sh packages/merlion-wasm/scripts/build-wasm.sh first");
   process.exit(1);
 }
