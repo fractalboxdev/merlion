@@ -17,7 +17,7 @@ use super::waterfall::{self, StepKind};
 use crate::diag::Diagnostics;
 use crate::geometry::gantt::{Rect, TextGeom};
 use crate::layout::LayoutError;
-use crate::math::{ceil, clamp, max, min, round, sqrt};
+use crate::math::{abs, ceil, clamp, floor, max, min, round, sqrt};
 use crate::model::gantt::calendar;
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
@@ -731,6 +731,136 @@ fn first_band_inset(w: f64, n: usize, l: f64) -> Option<f64> {
     (inset <= w / 2.0).then_some(inset)
 }
 
+/// The least space between neighbouring `x` tick labels on a continuous axis.
+pub const TICK_CLEAR: f64 = 4.0;
+/// The strides, in ticks, between the `x` ticks a narrow plot keeps.
+const TICK_STRIDES: [usize; 9] = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+
+/// The smallest stride of 1, 2, 5, 10, … ticks, counting from the first, at which every
+/// plot's kept `x` tick labels keep `clear` px apart: `spans(stride)` gives each plot's
+/// kept labels as horizontal extents in axis order (specs/chart.md#layout). The tick count,
+/// which keeps the first tick alone, when no stride fits.
+pub(super) fn tick_stride(
+    n: usize,
+    clear: f64,
+    spans: impl Fn(usize) -> Vec<Vec<(f64, f64)>>,
+) -> usize {
+    TICK_STRIDES
+        .into_iter()
+        .find(|&k| {
+            spans(k)
+                .iter()
+                .all(|p| p.windows(2).all(|w| w[0].1 + clear <= w[1].0))
+        })
+        .unwrap_or(n.max(1))
+}
+
+/// Whether a log axis position, in decades, is a power of ten or one of its 2× and 5×
+/// subdivisions: its fractional part is 0, `log10(2)` or `log10(5)`.
+fn decade_or_subdivision(at: f64) -> (bool, bool) {
+    let f = at - floor(at);
+    let near = |v: f64| abs(f - v) < 1e-9;
+    let power = near(0.0) || near(1.0);
+    (
+        power,
+        power || near(core::f64::consts::LOG10_2) || near(1.0 - core::f64::consts::LOG10_2),
+    )
+}
+
+/// `ticks` of a continuous `x` axis drawn with domain `c`, as `(value, label, text)`,
+/// thinned to the [`tick_stride`] at which neighbouring labels, each moved inside its
+/// edges, keep [`TICK_CLEAR`] px apart in every plot of `plots`, given as
+/// `(x, width, edges)`. A log axis whose ticks subdivide its decades drops the 2× and 5×
+/// ticks before it drops any power of ten, and then strides over the powers of ten.
+pub(super) fn thin_x_ticks(
+    ticks: Vec<(f64, LabelLayout, String)>,
+    c: &Continuous,
+    plots: &[(f64, f64, (f64, f64))],
+) -> Vec<(f64, LabelLayout, String)> {
+    let stride = x_tick_stride(&ticks, c, plots);
+    if stride == 1 {
+        return ticks;
+    }
+    let kinds: Vec<(bool, bool)> = ticks.iter().map(|t| decade_or_subdivision(t.0)).collect();
+    let subdivided = c.log
+        && kinds.iter().all(|k| k.1)
+        && kinds.iter().any(|k| k.0)
+        && kinds.iter().any(|k| !k.0);
+    if subdivided {
+        let powers: Vec<(f64, LabelLayout, String)> = ticks
+            .into_iter()
+            .zip(kinds)
+            .filter(|(_, k)| k.0)
+            .map(|(t, _)| t)
+            .collect();
+        let stride = x_tick_stride(&powers, c, plots);
+        return powers.into_iter().step_by(stride).collect();
+    }
+    ticks.into_iter().step_by(stride).collect()
+}
+
+/// The [`tick_stride`] of `ticks` on a continuous `x` axis drawn with domain `c`.
+fn x_tick_stride(
+    ticks: &[(f64, LabelLayout, String)],
+    c: &Continuous,
+    plots: &[(f64, f64, (f64, f64))],
+) -> usize {
+    tick_stride(ticks.len(), TICK_CLEAR, |k| {
+        plots
+            .iter()
+            .map(|&(x, w, (lo, hi))| {
+                ticks
+                    .iter()
+                    .step_by(k)
+                    .map(|(v, l, _)| {
+                        let half = l.width / 2.0;
+                        let at = clamp(scale::map(*v, c.d0, c.d1, x, x + w), lo + half, hi - half);
+                        (at - half, at + half)
+                    })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// The [`tick_stride`] at which category labels `labels` of a band `x` axis do not
+/// overlap in any plot of `plots`, given as `(band start, step, edges)`: each label is
+/// centred on its category and moved inside its edges. Each wraps to its step less 4 px,
+/// so only a word wider than that, or an edge, brings two together.
+pub(super) fn band_label_stride(
+    labels: &[&LabelLayout],
+    plots: &[(f64, f64, (f64, f64))],
+) -> usize {
+    tick_stride(labels.len(), 0.0, |k| {
+        plots
+            .iter()
+            .map(|&(start, step, edges)| {
+                labels
+                    .iter()
+                    .enumerate()
+                    .step_by(k)
+                    .map(|(i, l)| {
+                        let at = band_label_x(start + step * (i as f64 + 0.5), l.width, edges);
+                        (at - l.width / 2.0, at + l.width / 2.0)
+                    })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// The centre of a category label `w` px wide at category centre `at`, moved inside
+/// `edges` (specs/chart.md#layout).
+pub(super) fn band_label_x(at: f64, w: f64, (lo, hi): (f64, f64)) -> f64 {
+    clamp(at, lo + w / 2.0, hi - w / 2.0)
+}
+
+/// The centre of an `x` title `w` px wide that ends at `right`, or starts at the left
+/// margin when that end would put its start further left (specs/chart.md#layout).
+pub(super) fn x_title_centre(right: f64, w: f64) -> f64 {
+    max(right - w / 2.0, PAD + w / 2.0)
+}
+
 /// The domain of `c` in data units: on a log axis the authored ends, or the powers of ten
 /// at its whole-decade ends, when both are finite binary64 values above zero.
 pub(super) fn data_domain(c: &Continuous, authored: Option<(f64, f64)>) -> Option<(f64, f64)> {
@@ -1167,9 +1297,12 @@ pub fn layout(
             90.0,
             false,
         );
-        for (v, s) in continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain) {
+        let ticks = continuous_ticks(&c, &spec.x, plot.w, 90.0, r.x_domain)
+            .into_iter()
+            .map(|(v, s)| (v, ms.text(&s, 200.0), s))
+            .collect();
+        for (v, label, s) in thin_x_ticks(ticks, &c, &[(plot.x, plot.w, (0.0, width))]) {
             let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
-            let label = ms.text(&s, 200.0);
             let half = label.width / 2.0;
             x_ticks.push(AxisTick {
                 pos,
@@ -1338,7 +1471,13 @@ pub fn layout(
                 step,
                 width: min(step * BAR_SHARE, MAX_BAR * groups as f64),
             };
-            for (i, label) in x_labels.into_iter().enumerate() {
+            // Category labels that would overlap keep every second, fifth, … label, each
+            // inside the chart.
+            let stride = band_label_stride(
+                &x_labels.iter().collect::<Vec<_>>(),
+                &[(band.start, step, (0.0, width))],
+            );
+            for (i, label) in x_labels.into_iter().enumerate().step_by(stride) {
                 x_ticks.push(AxisTick {
                     pos: band.centre(i),
                     value: r
@@ -1347,7 +1486,7 @@ pub fn layout(
                         .get(i)
                         .map_or_else(String::new, |s| String::from(s.as_ref())),
                     text: TextGeom {
-                        x: band.centre(i),
+                        x: band_label_x(band.centre(i), label.width, (0.0, width)),
                         y: label_top + label.height / 2.0,
                         label,
                     },
@@ -1382,11 +1521,13 @@ pub fn layout(
                 Some(_) => pad_for_candles(c, candle_gap(r)).0,
                 None => c,
             };
-            let ticks = continuous_ticks(&c, &spec.x, inner, 90.0, r.x_domain);
+            let ticks = continuous_ticks(&c, &spec.x, inner, 90.0, r.x_domain)
+                .into_iter()
+                .map(|(v, s)| (v, ms.text(&s, 200.0), s))
+                .collect();
             let c = pad_for_bubbles(c, plot.w, pad, r.x.scale == ScaleType::Time);
-            for (v, s) in ticks {
+            for (v, label, s) in thin_x_ticks(ticks, &c, &[(plot.x, plot.w, (0.0, width))]) {
                 let pos = scale::map(v, c.d0, c.d1, plot.x, plot.x + plot.w);
-                let label = ms.text(&s, 200.0);
                 let half = label.width / 2.0;
                 x_ticks.push(AxisTick {
                     pos,
@@ -1404,7 +1545,7 @@ pub fn layout(
     }
 
     let x_title = x_title_label.map(|label| TextGeom {
-        x: plot.x + plot.w - label.width / 2.0,
+        x: x_title_centre(plot.x + plot.w, label.width),
         y: height - PAD - label.height / 2.0,
         label,
     });
