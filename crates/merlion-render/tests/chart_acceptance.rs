@@ -2,7 +2,7 @@
 
 use merlion_render::{check_chart, render_chart, RenderOptions, Severity};
 
-const FIXTURES: [(&str, &str); 31] = [
+const FIXTURES: [(&str, &str); 34] = [
     (
         "ranked-bars",
         include_str!("fixtures/chart/ranked-bars.json"),
@@ -105,6 +105,18 @@ const FIXTURES: [(&str, &str); 31] = [
     (
         "boxplot-salaries",
         include_str!("fixtures/chart/boxplot-salaries.json"),
+    ),
+    (
+        "histogram-deal-sizes",
+        include_str!("fixtures/chart/histogram-deal-sizes.json"),
+    ),
+    (
+        "histogram-latency",
+        include_str!("fixtures/chart/histogram-latency.json"),
+    ),
+    (
+        "histogram-returns",
+        include_str!("fixtures/chart/histogram-returns.json"),
     ),
 ];
 

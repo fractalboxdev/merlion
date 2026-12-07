@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, waterfall, rule, span, donut, pie and heatmap charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, dot, interval, candlestick, waterfall, histogram, rule, span, donut, pie and heatmap charts from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).
@@ -57,6 +57,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 | `interval` | A segment between two values: ranges, dumbbells, scenario bands |
 | `candlestick` | Open, high, low and close per row: a wick from low to high and a body from open to close |
 | `waterfall` | A bridge: one bar per row, each starting where the previous one ended, with totals from zero |
+| `histogram` | A distribution: rows binned on a linear `x` axis, one bar per bin as tall as its count |
 | `rule` | A reference line across the plot, with an optional note |
 | `span` | A shaded window across the plot, with an optional note |
 | `arc` | A donut or pie of one slice per row, in a chart without axes |
@@ -253,6 +254,62 @@ A bridge from budget to actual, one bar per variance driver. Each bar starts whe
 - A band `x` axis draws the bridge left to right, as the revenue walk in the gallery does; a band `y` axis draws it top to bottom, as here, for long driver names.
 - Hover a bar for `Freight | change -4.6 | sum 50.5`: the change as written and the running sum after it. The outline lists the row as written, `Freight | -4.6 | - | -4.6`, and then every running sum in a `driver | sum` table, where this bar's line is `Freight | 50.5`.
 
+## Histograms
+
+Latency of 30 checkout requests, counted in 25 ms bins, with the response-time target marked:
+
+```json
+{
+  "chart": 1,
+  "title": "23 of 30 checkout requests finish within the 100 ms target; the slowest takes 340 ms",
+  "x": { "type": "linear", "label": "Latency (ms)" },
+  "y": { "type": "linear", "label": "Requests" },
+  "data": [
+    { "ms": 38 },
+    { "ms": 41 },
+    { "ms": 44 },
+    { "ms": 45 },
+    { "ms": 47 },
+    { "ms": 48 },
+    { "ms": 49 },
+    { "ms": 51 },
+    { "ms": 52 },
+    { "ms": 53 },
+    { "ms": 55 },
+    { "ms": 56 },
+    { "ms": 58 },
+    { "ms": 61 },
+    { "ms": 63 },
+    { "ms": 66 },
+    { "ms": 68 },
+    { "ms": 72 },
+    { "ms": 75 },
+    { "ms": 79 },
+    { "ms": 84 },
+    { "ms": 91 },
+    { "ms": 98 },
+    { "ms": 112 },
+    { "ms": 126 },
+    { "ms": 148 },
+    { "ms": 175 },
+    { "ms": 210 },
+    { "ms": 260 },
+    { "ms": 340 }
+  ],
+  "marks": [
+    { "type": "histogram", "x": "ms", "bin": { "step": 25 } },
+    { "type": "rule", "x": { "value": 100 }, "text": "Target", "tone": "accent", "dash": true }
+  ]
+}
+```
+
+- `x` names the field; each row is one value. `bin.step` sets the width of every bin, and edges lie at multiples of it from `bin.anchor`, `0` unless you set it: `"anchor": 5` with a step of `10` gives edges at 5, 15, 25. Leave `bin` out and the step is a round number (1, 2 or 5 × 10^k) for about ⌈log₂ n⌉ + 1 bins over `n` values, never finer than the values are written: whole numbers take whole bins.
+- Each bin holds the values from its lower edge up to, not including, its upper edge: `[75, 100)`. The last bin also holds its upper edge: `[325, 350]`. Values compare as exact decimals, so a request of exactly `100` ms counts in `[100, 125)`, and `"0.3"` sits on the edge `0.3` even though `0.1 + 0.2` is not `0.3` in floating point.
+- The bins cover every value, every rule and span on `x`, and the authored `x` domain when there is one; a value outside an authored domain fails with `E022` at its cell. A missing or `null` value is not counted, and `merlion check` says how many rows it skipped.
+- Bars stand 1 px apart, so two neighbouring bins of similar height still read as two counts. Tick labels sit on bin edges, on every edge when they fit and every 2nd, 5th or 10th edge when they do not; the count axis ticks at whole numbers.
+- A chart holds one histogram, with `rule` and `span` marks for medians, percentiles and targets. To compare two distributions, draw two charts with the same `bin`.
+- Hover a bar for `[75, 100) | count 5`. In [`<merlion-view>`](/guides/viewer/) the crosshair reads out each bin's range and count, and the arrow keys walk the bins. The outline lists every bin in an `ms | count` table, with the number of values counted on its first line.
+
 ## Heatmaps
 
 A matrix of cells on two band axes, each shaded by its value. Cohort retention reads down a column for each month since signup:
@@ -420,6 +477,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 - Two rows with the same series in an `arc` (`E022`), or an `arc` beside another mark or under `x` and `y` (`E021`).
 - A waterfall total whose written value differs from its running sum, a waterfall row without a category or value, or a category out of row order (`E022`).
 - Two rows for the same cell of a heatmap, or a cell value outside `fill.domain` (`E022`); a `cell` mark beside another mark or on an axis that is not `band` (`E021`).
+- A histogram `step` of zero or less, or one that gives more than 200 bins (`E022`): widen the step. A histogram beside a mark other than a rule or span, or on a log axis (`E021`).
 
 `merlion check --chart` and `checkChart` report every problem at once, each with its line and column.
 

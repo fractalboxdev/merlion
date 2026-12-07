@@ -1,0 +1,13 @@
+{
+  "chart": 1,
+  "title": "Every bin edge lies inside the binary64 range",
+  "x": {"type": "linear"},
+  "y": {"type": "linear"},
+  "data": [
+    {"probe": "P-1", "reading": 1.5e308},
+    {"probe": "P-2", "reading": 1.79e308}
+  ],
+  "marks": [
+    {"type": "histogram", "x": "reading", "bin": {"step": 1e307}}
+  ]
+}

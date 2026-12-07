@@ -1,0 +1,19 @@
+{
+  "chart": 1,
+  "title": "A histogram needs a field to bin",
+  "x": {"type": "linear"},
+  "y": {"type": "linear"},
+  "data": [
+    {"deal": "D-1", "acv_k": "12.5"},
+    {"deal": "D-2", "acv_k": "18.0"},
+    {"deal": "D-3", "acv_k": "24.9"},
+    {"deal": "D-4", "acv_k": "31.2"},
+    {"deal": "D-5", "acv_k": "33.0"},
+    {"deal": "D-6", "acv_k": "47.5"},
+    {"deal": "D-7", "acv_k": "52.1"},
+    {"deal": "D-8", "acv_k": "88.4"}
+  ],
+  "marks": [
+    {"type": "histogram"}
+  ]
+}

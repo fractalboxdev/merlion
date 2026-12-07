@@ -223,13 +223,39 @@ pub fn tick_label(t: Tick, step: Step, format: &NumberFormat) -> String {
 /// The label of `units × 10^exponent` under `format`, with `-exponent` fractional digits
 /// unless `format` sets `decimals`.
 fn decimal_label(units: i128, exponent: i32, format: &NumberFormat) -> String {
+    digits_label(
+        units < 0,
+        alloc::format!("{}", units.unsigned_abs()),
+        exponent,
+        format,
+    )
+}
+
+/// The label of a value in plain decimal notation, such as `-12.50`, under `format`: its
+/// digits as written, with as many fractional digits unless `format` sets `decimals`.
+pub fn plain_label(text: &str, format: &NumberFormat) -> String {
+    let (neg, body) = match text.strip_prefix('-') {
+        Some(body) => (true, body),
+        None => (false, text),
+    };
+    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    let mut digits = String::with_capacity(body.len());
+    digits.push_str(int);
+    digits.push_str(frac);
+    let lead = digits.len() - digits.trim_start_matches('0').len();
+    digits.drain(..lead.min(digits.len().saturating_sub(1)));
+    let exponent = i32::try_from(frac.len()).map_or(i32::MIN, |n| -n);
+    digits_label(neg, digits, exponent, format)
+}
+
+/// The label of `digits × 10^exponent`, negated with `neg`, under `format`.
+fn digits_label(neg: bool, mut digits: String, exponent: i32, format: &NumberFormat) -> String {
     let natural = (-exponent).max(0) as u32;
     let decimals = format.decimals.map_or(natural, u32::from);
     // Decimal digits keep the exact integer coefficient even when the expanded
     // value has more than 128 bits or hundreds of fractional places.
-    let mut digits = alloc::format!("{}", units.unsigned_abs());
     let shift = exponent + decimals as i32;
-    if shift >= 0 && units != 0 {
+    if shift >= 0 && digits != "0" {
         for _ in 0..shift {
             digits.push('0');
         }
@@ -265,7 +291,7 @@ fn decimal_label(units: i128, exponent: i32, format: &NumberFormat) -> String {
         digits.insert(0, '0');
     }
     let mut out = String::new();
-    if units < 0 && digits.bytes().any(|b| b != b'0') {
+    if neg && digits.bytes().any(|b| b != b'0') {
         out.push('-');
     }
     out.push_str(&format.prefix);

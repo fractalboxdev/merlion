@@ -164,7 +164,7 @@ export interface ChartAxis {
  * values beyond them as rings, every statistic an exact decimal (specs/chart.md#box-plots).
  */
 export interface ChartMark {
-  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "boxplot";
+  type: "bar" | "line" | "area" | "dot" | "interval" | "rule" | "span" | "candlestick" | "waterfall" | "boxplot" | "histogram";
   x?: ChartChannel;
   y?: ChartChannel;
   x2?: ChartChannel;
@@ -209,6 +209,12 @@ export interface ChartMark {
    * place of its label.
    */
   total?: boolean;
+  /**
+   * Histogram: bins of width `step`, above zero with at most 19 significant digits, with
+   * edges at `anchor + k × step` (`anchor` defaults to 0). Without `step`, the width is a
+   * nice step for ⌈log2 n⌉ + 1 bins over the values, no finer than their last written digit.
+   */
+  bin?: { step?: ChartValue; anchor?: ChartValue };
 }
 
 /**
