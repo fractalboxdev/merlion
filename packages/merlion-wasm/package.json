@@ -37,6 +37,7 @@
   },
   "scripts": {
     "build": "sh scripts/build-wasm.sh",
+    "size": "node scripts/size.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {},
