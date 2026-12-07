@@ -9,11 +9,11 @@ import { chromium } from "playwright";
 
 const repo = new URL("../../", import.meta.url);
 const binary = process.env.MERLION_BIN ?? fileURLToPath(new URL("target/release/merlion", repo));
-const modules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-details.js", "interact-model.js", "interact-seq.js", "interact-state.js"].map((name) => [
+const modules = new Map(["merlion-view.js", "zoom.js", "interact.js", "interact-details.js", "interact-model.js", "interact-seq.js", "interact-state.js", "steps.js"].map((name) => [
   `/${name}`, readFileSync(new URL(`packages/merlion-view/${name}`, repo), "utf8"),
 ]));
-const render = (source) => {
-  const result = JSON.parse(execFileSync(binary, ["render", "--json", "--id-prefix", "viewer-test"], { input: source, encoding: "utf8" }));
+const render = (source, prefix = "viewer-test") => {
+  const result = JSON.parse(execFileSync(binary, ["render", "--json", "--id-prefix", prefix], { input: source, encoding: "utf8" }));
   assert.equal(result.error, null, JSON.stringify(result.diagnostics));
   return result.svg;
 };
@@ -1055,5 +1055,218 @@ test("Gantt task links take their labels as names and are reachable by keyboard"
     await page.locator("merlion-view").focus();
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement?.closest("svg") && document.activeElement.localName), "a", "Tab from the host reaches the first task link");
+  } finally { await page.close(); }
+});
+
+// Scroll steps use real viewport scrolling, with both diagrams fixed beside three sections.
+const openSteps = async ({ late = false, motion = "reduce", width = 1100, invalid = false } = {}) => {
+  const flow = render("flowchart LR\nA[A] --> B[B] --> E[E]\nA --> C[C] --> E", "step-flow");
+  const seq = render("sequenceDiagram\nparticipant A\nparticipant B\nA->>B: First\nactivate B\nB-->>A: Second\nA->>B: Third\ndeactivate B", "step-seq");
+  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: motion });
+  const warnings = [], errors = [], fetched = [];
+  page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    fetched.push(path);
+    if (modules.has(path)) return route.fulfill({ contentType: "application/javascript", body: modules.get(path) });
+    if (path !== "/") return route.abort();
+    return route.fulfill({ contentType: "text/html", body: `<!doctype html>
+      <style>body{margin:0}.drawing{position:fixed;top:0;left:0;display:flex;width:100%;background:white}
+      merlion-view{width:45%;height:300px}.spacer{height:1100px}.pair{height:900px;position:relative}
+      .pair section{position:absolute;top:0;left:0}.pair section+section{left:50%}</style>
+      <div class="drawing"><merlion-view id="flow">${flow}</merlion-view><merlion-view id="seq">${seq}</merlion-view></div>
+      <div class="spacer"></div>
+      ${["A B E", "A C E", "all"].map((s, i) => `<div class="pair" id="section-${i}">
+        <section data-merlion-step="flow: ${s}${invalid && !i ? " missing e999" : ""}">Route ${i}</section>
+        <section data-merlion-step="seq: reveal ${i}">Message ${i}</section></div>`).join("")}
+      ${invalid ? '<section data-merlion-step="missing: A"></section><section data-merlion-step="flow:"></section>' : ""}
+      <div class="spacer"></div><script type="module">import "/${late ? "merlion-view" : "steps"}.js";window.ready=true;</script>` });
+  });
+  await page.goto("http://merlion.test/");
+  await page.waitForFunction(() => window.ready && [...document.querySelectorAll("merlion-view")].every((h) => h.hasAttribute("data-merlion-interactive")));
+  const original = await page.locator("merlion-view > svg").evaluateAll((svgs) => svgs.map((s) => s.outerHTML));
+  const read = () => page.locator("merlion-view").evaluateAll((hosts) => hosts.map((h) => {
+    const key = (g) => g.classList.contains("merlion-node") ? `n:${g.dataset.merlionId}`
+      : g.classList.contains("merlion-edge") ? `e:${g.dataset.merlionIndex ?? `${g.dataset.merlionFrom}>${g.dataset.merlionTo}`}`
+      : g.classList[0];
+    return {
+      lit: [...h.querySelectorAll(".merlion-node.merlion-lit,.merlion-edge.merlion-lit")].map(key).sort(),
+      opacity: [...h.querySelectorAll(".merlion-node,.merlion-edge,.merlion-activation,.merlion-lifeline")].map((g) => [key(g), +getComputedStyle(g).opacity]),
+      transition: [...h.querySelectorAll(".merlion-node,.merlion-edge")].map((g) => getComputedStyle(g).transitionDuration),
+      said: h.shadowRoot.querySelector('[role="status"]').textContent,
+      role: h.querySelector("svg").getAttribute("role"),
+      desc: h.querySelector("desc").textContent,
+    };
+  }));
+  const scroll = async (i, past = 20) => {
+    await page.evaluate(({ i, past }) => {
+      const el = document.getElementById(`section-${i}`);
+      scrollTo(0, scrollY + el.getBoundingClientRect().top - innerHeight * (innerWidth <= 640 ? .75 : .55) + past);
+    }, { i, past });
+    await page.waitForFunction((expected) => {
+      const svg = document.querySelector("#seq svg");
+      return svg.querySelectorAll(".merlion-edge.merlion-lit").length === expected;
+    }, past > 0 ? i + 1 : i);
+  };
+  return { page, read, scroll, original, warnings, errors, fetched };
+};
+
+for (const width of [1100, 600]) test(`scroll steps restore exact flow and sequence sets at ${width}px`, async () => {
+  const t = await openSteps({ width });
+  try {
+    assert.ok(t.fetched.includes("/interact.js"), "the steps extension preserves click-to-pin loading");
+    assert.equal(await t.page.locator("#flow .merlion-node[id],#flow .merlion-edge[id]").count(), 0, "flowchart element ids are unnecessary");
+    assert.ok((await t.read()).every((s) => !s.lit.length && s.opacity.every(([, a]) => a === 1)));
+    await t.scroll(0, -20);
+    assert.ok((await t.read()).every((s) => !s.lit.length), "the section has not reached the trigger line");
+    for (const i of [0, 1, 2, 0]) {
+      await t.scroll(i);
+      const [flow, seq] = await t.read();
+      const expected = [
+        ["n:A", "n:B", "n:E", "e:A>B", "e:B>E"],
+        ["n:A", "n:C", "n:E", "e:A>C", "e:C>E"],
+        ["n:A", "n:B", "n:C", "n:E", "e:A>B", "e:B>E", "e:A>C", "e:C>E"],
+      ][i].sort();
+      assert.deepEqual(flow.lit, expected);
+      for (const [id, opacity] of flow.opacity) assert.equal(opacity, expected.includes(id) ? 1 : .2, id);
+      assert.deepEqual(seq.lit, ["n:A", "n:B", ...Array.from({ length: i + 1 }, (_, k) => `e:${k}`)].sort());
+      for (const [id, opacity] of seq.opacity) assert.equal(opacity, id.startsWith("e:") && +id.slice(2) > i ? 0 : 1, id);
+      for (const s of [flow, seq]) {
+        assert.ok(s.transition.every((d) => d === "0s"));
+        assert.equal(s.said, "");
+        assert.equal(s.role, "img");
+        assert.ok(s.desc.length > 0);
+      }
+    }
+    const widths = await t.page.locator("#flow .merlion-edge-path").evaluateAll((els) => els.map((g) => getComputedStyle(g).strokeWidth));
+    assert.ok(widths.every((w) => w === "1.25px"), "a prose step changes opacity only");
+    assert.deepEqual(await t.page.locator("#seq .merlion-edge").evaluateAll((gs) => gs.map((g) => getComputedStyle(g).pointerEvents)), ["auto", "none", "none"]);
+    await t.scroll(0, -20);
+    assert.ok((await t.read()).every((s) => !s.lit.length && s.opacity.every(([, a]) => a === 1)), "scrolling above the first step restores the static view");
+    await t.page.evaluate(() => document.querySelectorAll("merlion-view").forEach((h) => h.setAttribute("interactive", "off")));
+    assert.deepEqual(await t.page.locator("merlion-view > svg").evaluateAll((svgs) => svgs.map((s) => s.outerHTML)), t.original);
+    assert.deepEqual(t.errors, []);
+  } finally { await t.page.close(); }
+});
+
+test("pins and keyboard previews override steps until cleared without losing scroll state", async () => {
+  const t = await openSteps();
+  try {
+    await t.scroll(0);
+    await t.page.evaluate(() => {
+      window.announcements = [];
+      for (const h of document.querySelectorAll("merlion-view")) {
+        const say = h.say.bind(h);
+        h.say = (text) => { window.announcements.push(text); say(text); };
+      }
+    });
+    await t.page.locator("#flow [data-merlion-id=C]").click();
+    const pin = (await t.read())[0];
+    const announced = await t.page.evaluate(() => window.announcements.length);
+    await t.scroll(2);
+    assert.deepEqual((await t.read())[0].lit, pin.lit, "scrolling never clears a pin");
+    assert.equal(await t.page.evaluate(() => window.announcements.length), announced, "step changes never announce an existing pin again");
+    await t.page.locator("#flow").focus();
+    await t.page.keyboard.press("Escape");
+    assert.equal((await t.read())[0].lit.length, 8, "clearing restores the latest step");
+    await t.scroll(0);
+    await t.page.locator("#seq").focus();
+    await t.page.keyboard.press("ArrowDown");
+    assert.ok((await t.read())[1].opacity.filter(([id]) => id.startsWith("e:")).every(([, a]) => a > 0), "keyboard previews suspend reveal");
+    await t.page.keyboard.press("Escape");
+    assert.equal((await t.read())[1].opacity.find(([id]) => id === "e:2")[1], 0);
+    assert.deepEqual(t.errors, []);
+  } finally { await t.page.close(); }
+});
+
+test("steps load late, warn once, resume after reconnection and replace the adopted SVG", async () => {
+  const t = await openSteps({ late: true, invalid: true });
+  try {
+    assert.ok(!t.fetched.includes("/steps.js"), "the base never fetches steps");
+    await t.page.evaluate(() => scrollTo(0, 1000));
+    await t.page.evaluate(() => import("/steps.js"));
+    await t.page.waitForFunction(() => document.querySelector("#flow .merlion-lit"));
+    const first = (await t.read())[0].lit;
+    assert.equal(t.warnings.length, 3, t.warnings.join("\n"));
+    await t.page.evaluate(() => {
+      const host = document.getElementById("flow");
+      window.savedHost = host;
+      host.remove();
+    });
+    await t.page.evaluate(() => document.querySelector(".drawing").prepend(window.savedHost));
+    await t.page.waitForFunction(() => document.querySelector("#flow .merlion-lit"));
+    assert.deepEqual((await t.read())[0].lit, first);
+    assert.equal(t.warnings.length, 3, "adoption does not repeat an invalid-value warning");
+    await t.page.evaluate(() => {
+      const host = document.getElementById("flow");
+      host.querySelector("svg").replaceWith(host.querySelector("svg").cloneNode(true));
+    });
+    await t.page.waitForFunction(() => document.querySelector("#flow .merlion-lit"));
+    await t.scroll(1);
+    assert.deepEqual((await t.read())[0].lit, ["e:A>C", "e:C>E", "n:A", "n:C", "n:E"].sort());
+    assert.deepEqual(t.errors, []);
+  } finally { await t.page.close(); }
+});
+
+test("scroll-step opacity transitions follow the reader's motion preference", async () => {
+  const t = await openSteps({ motion: "no-preference" });
+  try {
+    await t.scroll(0);
+    assert.ok((await t.read()).every((s) => s.transition.every((d) => d === "0.15s")));
+    await t.page.emulateMedia({ reducedMotion: "reduce" });
+    assert.ok((await t.read()).every((s) => s.transition.every((d) => d === "0s")));
+  } finally { await t.page.close(); }
+});
+
+test("resizing across the narrow viewport boundary recomputes the active section", async () => {
+  const t = await openSteps();
+  try {
+    await t.scroll(0, -80);
+    assert.equal((await t.read())[0].lit.length, 0);
+    await t.page.setViewportSize({ width: 600, height: 800 });
+    await t.page.waitForFunction(() => document.querySelector("#flow .merlion-lit"));
+    assert.deepEqual((await t.read())[0].lit, ["n:A", "n:B", "n:E", "e:A>B", "e:B>E"].sort());
+    await t.page.setViewportSize({ width: 1100, height: 800 });
+    await t.page.waitForFunction(() => !document.querySelector("#flow .merlion-lit"));
+  } finally { await t.page.close(); }
+});
+
+test("literal source ids bind without selectors and invalid reveals bind no step", async () => {
+  const { page } = await open(render("flowchart LR\napi.v2[API] --> path[Path]\npath --> all[All]"));
+  const warnings = [];
+  page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text()); });
+  try {
+    await page.evaluate(async () => {
+      document.querySelector("merlion-view").id = "literal";
+      for (const value of ["literal: nodes api.v2 path", "literal: reveal 0"]) {
+        const section = document.createElement("section");
+        section.setAttribute("data-merlion-step", value);
+        document.body.prepend(section);
+      }
+      await import("/steps.js");
+    });
+    await page.waitForFunction(() => document.querySelector(".merlion-lit"));
+    assert.deepEqual(await page.locator(".merlion-node.merlion-lit").evaluateAll((gs) => gs.map((g) => g.dataset.merlionId).sort()), ["api.v2", "path"]);
+    assert.equal(await page.locator(".merlion-edge.merlion-lit").count(), 1);
+    assert.equal(warnings.length, 1);
+    assert.equal(await page.locator("merlion-view").evaluate((h) => h.hasAttribute("data-merlion-reveal")), false);
+  } finally { await page.close(); }
+});
+
+test("state steps light nested member paths without dimming cluster groups", async () => {
+  const { page } = await open(render("stateDiagram-v2\nstate Outer {\nstate Inner {\nA --> B\n}\nB --> C\n}\nC --> D"));
+  try {
+    await page.evaluate(async () => {
+      const h = document.querySelector("merlion-view");
+      h.id = "states";
+      const section = document.createElement("section");
+      section.setAttribute("data-merlion-step", "states: path A");
+      document.body.prepend(section);
+      await import("/steps.js");
+    });
+    await page.waitForFunction(() => document.querySelector(".merlion-lit"));
+    assert.ok(await page.locator(".merlion-cluster").evaluateAll((gs) => gs.every((g) => getComputedStyle(g).opacity === "1" && !g.classList.contains("merlion-lit"))));
+    assert.ok(await page.locator(".merlion-node,.merlion-edge").evaluateAll((gs) => gs.every((g) => g.classList.contains("merlion-lit"))));
   } finally { await page.close(); }
 });

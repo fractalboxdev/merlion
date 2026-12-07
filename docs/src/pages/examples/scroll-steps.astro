@@ -1,0 +1,28 @@
+---
+import ScrollSteps from "../../components/ScrollSteps.astro";
+import "@fractalboxdev/merlion-themes/merlion-themes.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Scroll steps — Merlion</title>
+    <meta name="description" content="Follow two request routes through one static diagram as each prose section enters the viewport." />
+  </head>
+  <body>
+    <header>
+      <a href="/guides/scroll-steps/">Scroll steps guide</a>
+      <h1>Two request routes</h1>
+      <p>Scroll through the sections to highlight each route.</p>
+    </header>
+    <main><ScrollSteps /></main>
+  </body>
+</html>
+
+<style>
+  body { margin: 0 auto; max-width: 64rem; padding: 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: var(--merlion-bg); color: var(--merlion-fg); }
+  header { min-height: 65vh; }
+  a { color: var(--merlion-accent); }
+</style>

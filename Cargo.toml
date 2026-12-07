@@ -4,7 +4,7 @@ members = ["crates/merlion-render", "crates/merlion-cli", "crates/merlion-wasm",
 default-members = ["crates/merlion-render", "crates/merlion-cli"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/fractalboxdev/merlion"
@@ -16,6 +16,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# Size over speed, and no symbol names: specs/integrations.md#size.
 [profile.release-wasm]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
+strip = true

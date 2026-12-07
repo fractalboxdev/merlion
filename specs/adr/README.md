@@ -27,6 +27,7 @@
 | [0023](0023-heatmap.md) | Heatmaps as a `cell` mark shaded by the opacity of one theme role | Proposed |
 | [0024](0024-bubble-size.md) | Bubbles as a `size` channel on `dot`, with area proportional to the value | Proposed |
 | [0026](0026-box-plot.md) | Box plots as a `boxplot` mark with exact type 7 quartiles and Tukey whiskers | Proposed |
+| [0028](0028-scroll-steps.md) | Scroll steps bind host-page prose to the viewer's existing highlight model | Proposed |
 
 Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 
