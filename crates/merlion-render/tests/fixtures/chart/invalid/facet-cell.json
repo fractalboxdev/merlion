@@ -1,0 +1,14 @@
+{
+  "chart": 1,
+  "title": "Support resolves most tickets within a day in every year",
+  "x": { "type": "band" },
+  "y": { "type": "band" },
+  "facet": { "field": "year" },
+  "data": [
+    { "year": "2025", "region": "Americas", "quarter": "Q1", "resolved": "82.5" },
+    { "year": "2025", "region": "EMEA", "quarter": "Q1", "resolved": "78.0" },
+    { "year": "2026", "region": "Americas", "quarter": "Q1", "resolved": "84.0" },
+    { "year": "2026", "region": "EMEA", "quarter": "Q1", "resolved": "80.5" }
+  ],
+  "marks": [{ "type": "cell", "x": "quarter", "y": "region", "fill": "resolved" }]
+}

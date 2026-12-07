@@ -11,7 +11,9 @@ use super::theme::{Role, Table};
 use super::{attr, attr_num, label, safe_root_id, theme, DrawOutput, Layer};
 use crate::chart::arc::{ArcData, ArcGeometry};
 use crate::chart::cell::{CellData, CellGeometry, Shading, Side, SHADE_FLOOR, SHADE_FULL};
-use crate::chart::layout::{ChartGeometry, End, ItemGeom, LegendItem, Shape, SizeLegend};
+use crate::chart::layout::{
+    AxisTick, ChartGeometry, End, ItemGeom, LegendItem, MarkGeom, Shape, SizeLegend,
+};
 use crate::chart::resolve::Resolved;
 use crate::chart::spec::{ArcSpec, CellSpec, MarkType, ScaleType, Spec, Tone};
 use crate::chart::waterfall::StepKind;
@@ -64,34 +66,51 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
         out.push_str(&size.max.raw);
         out.push('.');
     }
-    if !r.fields.is_empty() {
-        out.push('\n');
-        out.push_str(&r.fields.join(" | "));
-        // Each normalised mark adds a `share` column: a row's share of its stack, or `-`
-        // for a row the mark does not draw.
-        let shares: Vec<Vec<Option<&str>>> = r
-            .marks
-            .iter()
-            .filter(|m| m.normalize)
-            .map(|m| {
-                let mut col = alloc::vec![None; spec.data.len()];
-                for it in &m.items {
-                    if let (Some(row), Some(s)) = (it.row, &it.share) {
-                        if let Some(cell) = col.get_mut(row) {
-                            *cell = Some(s.as_ref());
-                        }
+    if let Some(p) = &r.panels {
+        let _ = write!(out, " Panels by {}: ", plain_label(&p.field));
+        for (i, v) in p.values.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&plain_label(v));
+        }
+        out.push('.');
+    }
+    // Each normalised mark adds a `share` column: a row's share of its stack, or `-` for a
+    // row the mark does not draw.
+    let shares: Vec<Vec<Option<&str>>> = r
+        .marks
+        .iter()
+        .filter(|m| m.normalize)
+        .map(|m| {
+            let mut col = alloc::vec![None; spec.data.len()];
+            for it in &m.items {
+                if let (Some(row), Some(s)) = (it.row, &it.share) {
+                    if let Some(cell) = col.get_mut(row) {
+                        *cell = Some(s.as_ref());
                     }
                 }
-                col
-            })
-            .collect();
+            }
+            col
+        })
+        .collect();
+    // A field a candlestick reads prints after its role, so a candle's row reads
+    // `{x} | open {o} | high {h} | low {l} | close {c}`.
+    let roles: Vec<Option<&str>> = r.fields.iter().map(|f| candle_role(spec, f)).collect();
+    // The header line, then one line per row in `rows`, as written.
+    let table = |out: &mut String, rows: &mut dyn Iterator<Item = usize>| {
+        if r.fields.is_empty() {
+            return;
+        }
+        out.push('\n');
+        out.push_str(&r.fields.join(" | "));
         for _ in &shares {
             out.push_str(" | share");
         }
-        // A field a candlestick reads prints after its role, so a candle's row reads
-        // `{x} | open {o} | high {h} | low {l} | close {c}`.
-        let roles: Vec<Option<&str>> = r.fields.iter().map(|f| candle_role(spec, f)).collect();
-        for (ri, row) in spec.data.iter().enumerate() {
+        for ri in rows {
+            let Some(row) = spec.data.get(ri) else {
+                continue;
+            };
             out.push('\n');
             for (i, f) in r.fields.iter().enumerate() {
                 if i > 0 {
@@ -112,21 +131,59 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
                 out.push_str(col.get(ri).copied().flatten().unwrap_or("-"));
             }
         }
-    }
-    // A histogram adds its bins and their counts as a table of its own.
-    if let Some(b) = bins {
-        out.push('\n');
-        out.push_str(&plain_label(&b.field));
-        out.push_str(" | count");
-        for (k, n) in b.counts.iter().enumerate() {
-            let _ = write!(out, "\n{} | {}", b.range(k), n);
+    };
+    match &r.panels {
+        // A faceted chart holds no histogram or box plot (specs/chart.md#facets).
+        None => {
+            table(&mut out, &mut (0..spec.data.len()));
+            // A histogram adds its bins and their counts as a table of its own.
+            if let Some(b) = bins {
+                out.push('\n');
+                out.push_str(&plain_label(&b.field));
+                out.push_str(" | count");
+                for (k, n) in b.counts.iter().enumerate() {
+                    let _ = write!(out, "\n{} | {}", b.range(k), n);
+                }
+            }
+            push_sums(&mut out, spec, r, None);
+            // Each box plot then adds its boxes as a table of its own.
+            for (m, sm) in r.marks.iter().zip(&spec.marks) {
+                if m.kind == MarkType::Boxplot {
+                    outline_boxes(&mut out, m, sm, r);
+                }
+            }
+        }
+        // One section per panel: its value, its rows in row order, then its stacks' totals.
+        // Rows without a facet value, which no panel draws, end the outline under `-`.
+        Some(p) => {
+            let field = plain_label(&p.field);
+            for (pi, v) in p.values.iter().enumerate() {
+                let _ = write!(out, "\n{}: {}", field, plain_label(v));
+                let mut rows = (0..spec.data.len()).filter(|&ri| p.rows.get(ri) == Some(&Some(pi)));
+                table(&mut out, &mut rows);
+                push_sums(&mut out, spec, r, Some(pi));
+            }
+            let mut loose = (0..spec.data.len()).filter(|&ri| p.rows.get(ri) == Some(&None));
+            if let Some(first) = loose.next() {
+                let _ = write!(out, "\n{}: -", field);
+                table(&mut out, &mut core::iter::once(first).chain(loose));
+            }
         }
     }
-    // Each stacked bar with `total` adds its totals as a table of its own, and each
-    // waterfall its running sums.
+    out
+}
+
+/// The totals of each stacked bar with `total`, as a table of their own, and the running
+/// sums of each waterfall; in a faceted chart, those of `panel`.
+fn push_sums(out: &mut String, spec: &Spec, r: &Resolved, panel: Option<usize>) {
     for (m, sm) in r.marks.iter().zip(&spec.marks) {
         let waterfall = m.kind == MarkType::Waterfall;
-        if m.totals.is_empty() && !waterfall {
+        let totals: Vec<_> = m
+            .totals
+            .iter()
+            .filter(|t| t.panel.is_none() || t.panel == panel)
+            .collect();
+        if totals.is_empty() && !waterfall {
             continue;
         }
         let (axis, channel) = if m.horizontal {
@@ -154,7 +211,7 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             continue;
         }
         out.push_str(" | total");
-        for t in &m.totals {
+        for t in totals {
             out.push('\n');
             out.push_str(&plain_label(
                 axis.categories.get(t.category).map_or("", AsRef::as_ref),
@@ -163,13 +220,6 @@ pub fn outline_chart(spec: &Spec, r: &Resolved) -> String {
             out.push_str(&t.text);
         }
     }
-    // Each box plot then adds its boxes as a table of its own.
-    for (m, sm) in r.marks.iter().zip(&spec.marks) {
-        if m.kind == MarkType::Boxplot {
-            outline_boxes(&mut out, m, sm, r);
-        }
-    }
-    out
 }
 
 /// The fields sized dots read their sizes from, in mark order, each once.
@@ -305,6 +355,14 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
             let _ = write!(s, ", circle area by {}", what);
         }
     }
+    if let Some(p) = &r.panels {
+        let _ = write!(
+            s,
+            ", in {} panels by {}",
+            p.values.len(),
+            plain_label(&p.field)
+        );
+    }
     s.push('.');
     s
 }
@@ -313,17 +371,15 @@ fn summary(spec: &Spec, r: &Resolved) -> String {
 /// (specs/chart.md#svg): the viewer's crosshair and brush read them
 /// (specs/chart-interaction.md).
 fn push_scale(out: &mut String, spec: &Spec, geom: &ChartGeometry) {
-    let p = &geom.plot;
-    out.push_str(" data-merlion-plot=\"");
-    for (i, v) in [p.x, p.y, p.w, p.h].into_iter().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        push_num(out, v);
+    // A faceted chart names its facet field in place of one plot box; each panel group
+    // carries its own (specs/chart.md#facets).
+    match &spec.facet {
+        Some(f) => attr(out, "data-merlion-facet", &f.field),
+        None => push_plot(out, &geom.plot),
     }
     let _ = write!(
         out,
-        "\" data-merlion-axes=\"{} {}\"",
+        " data-merlion-axes=\"{} {}\"",
         spec.x.scale.as_str(),
         spec.y.scale.as_str()
     );
@@ -348,6 +404,19 @@ fn push_scale(out: &mut String, spec: &Spec, geom: &ChartGeometry) {
         }
         out.push('"');
     }
+}
+
+/// `data-merlion-plot`: a plot box in viewBox units, with the same two-decimal numbers as
+/// the geometry.
+fn push_plot(out: &mut String, p: &Rect) {
+    out.push_str(" data-merlion-plot=\"");
+    for (i, v) in [p.x, p.y, p.w, p.h].into_iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        push_num(out, v);
+    }
+    out.push('"');
 }
 
 fn series_class(k: usize) -> String {
@@ -394,6 +463,8 @@ struct Kinds {
     waterfall: bool,
     boxes: bool,
     bubbles: bool,
+    /// A faceted chart's panel titles.
+    panels: bool,
 }
 
 fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
@@ -403,6 +474,7 @@ fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
         waterfall,
         boxes,
         bubbles,
+        panels,
     } = kinds;
     let mut px = String::new();
     push_num(&mut px, small);
@@ -566,6 +638,13 @@ fn rules(t: &Table, small: f64, kinds: Kinds) -> Vec<SourceRule> {
         out.push(rule(
             ".merlion-chart-outlier>circle",
             alloc::format!("fill:{};stroke:currentColor;", t.var(Role::Bg, false)),
+        ));
+    }
+    // The panel title rule appears only in a faceted chart.
+    if panels {
+        out.push(rule(
+            ".merlion-chart-panel-title",
+            alloc::format!("fill:{};", t.var(Role::Fg, false)),
         ));
     }
     for k in 1..=crate::chart::MAX_SERIES as u8 {
@@ -1134,24 +1213,22 @@ pub fn draw_chart(
 ) -> DrawOutput {
     let id = safe_root_id(id);
     let outline = outline_chart(spec, r);
-    let layers = geom.marks.iter().any(|m| {
+    // The marks of the plot, or of every panel.
+    let all_marks = || {
+        geom.marks
+            .iter()
+            .chain(geom.panels.iter().flat_map(|p| p.marks.iter()))
+    };
+    let layers = all_marks().any(|m| {
         m.items
             .iter()
             .any(|it| matches!(it.shape, Shape::Path { stacked: true, .. }))
     });
-    let candles = geom
-        .marks
-        .iter()
-        .any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
-    let waterfall = geom
-        .marks
-        .iter()
-        .any(|m| m.kind == MarkType::Waterfall && !m.items.is_empty());
-    let boxes = geom
-        .marks
-        .iter()
-        .any(|m| m.kind == MarkType::Boxplot && !m.items.is_empty());
+    let candles = all_marks().any(|m| m.kind == MarkType::Candlestick && !m.items.is_empty());
+    let waterfall = all_marks().any(|m| m.kind == MarkType::Waterfall && !m.items.is_empty());
+    let boxes = all_marks().any(|m| m.kind == MarkType::Boxplot && !m.items.is_empty());
     let bubbles = r.size.is_some();
+    let faceted = !geom.panels.is_empty();
     let mut scale = String::new();
     push_scale(&mut scale, spec, geom);
     // The value at the largest circle, so another chart can draw on the same size scale.
@@ -1185,6 +1262,7 @@ pub fn draw_chart(
                     waterfall,
                     boxes,
                     bubbles,
+                    panels: faceted,
                 },
             )
         },
@@ -1192,7 +1270,6 @@ pub fn draw_chart(
     let t = &light;
 
     let muted = t.lit(Role::Muted);
-    let bg = t.lit(Role::Bg);
     let fg = t.lit(Role::Fg);
     let small = |c: &str| alloc::format!("{} merlion-chart-small", c);
 
@@ -1211,6 +1288,92 @@ pub fn draw_chart(
         );
     }
 
+    if geom.panels.is_empty() {
+        plot_body(
+            &mut out,
+            t,
+            r,
+            &Body {
+                marks: &geom.marks,
+                plot: geom.plot,
+                x_ticks: &geom.x_ticks,
+                y_ticks: &geom.y_ticks,
+                grid: (geom.x_grid, geom.y_grid),
+                zero: geom.zero,
+                tick_text: (true, true),
+            },
+        );
+    }
+    // Each panel is a group carrying its facet value and plot box, with its title, axes,
+    // marks and labels (specs/chart.md#facets).
+    for p in &geom.panels {
+        out.push_str("<g class=\"merlion-chart-panel\"");
+        attr(&mut out, "data-merlion-panel", &p.value);
+        push_plot(&mut out, &p.plot);
+        out.push('>');
+        // Every line of a wrapped title starts at the plot's left edge (specs/chart.md#grid).
+        label::push_label_flow(
+            &mut out,
+            &p.title.label,
+            p.title.x,
+            p.title.y,
+            &small("merlion-chart-panel-title"),
+            &fg,
+            &fg,
+            "",
+            &label::Flow {
+                left: true,
+                joins: &[],
+            },
+        );
+        out.push('\n');
+        plot_body(
+            &mut out,
+            t,
+            r,
+            &Body {
+                marks: &p.marks,
+                plot: p.plot,
+                x_ticks: &p.x_ticks,
+                y_ticks: &p.y_ticks,
+                grid: (geom.x_grid, geom.y_grid),
+                zero: p.zero,
+                tick_text: (p.x_labels, p.y_labels),
+            },
+        );
+        out.push_str("</g>\n");
+    }
+    if let Some(g) = &geom.x_title {
+        text(
+            &mut out,
+            g,
+            &small("merlion-chart-title merlion-chart-x-title"),
+            &muted,
+        );
+    }
+    out.push_str("</g>\n</svg>\n");
+    DrawOutput { svg: out, outline }
+}
+
+/// What one plot draws: a chart's only plot, or one panel of a faceted chart.
+struct Body<'a> {
+    marks: &'a [MarkGeom],
+    plot: Rect,
+    x_ticks: &'a [AxisTick],
+    y_ticks: &'a [AxisTick],
+    /// Grid lines from the `x` and the `y` ticks.
+    grid: (bool, bool),
+    zero: Option<(f64, f64, f64, f64)>,
+    /// Whether the `x` and the `y` tick labels are drawn.
+    tick_text: (bool, bool),
+}
+
+/// Spans, axes, marks and labels of one plot, in drawing order.
+fn plot_body(out: &mut String, t: &Table, r: &Resolved, b: &Body) {
+    let muted = t.lit(Role::Muted);
+    let bg = t.lit(Role::Bg);
+    let fg = t.lit(Role::Fg);
+    let small = |c: &str| alloc::format!("{} merlion-chart-small", c);
     let mark_open = |out: &mut String, m: &crate::chart::layout::MarkGeom| {
         out.push_str("<g");
         // A waterfall's bars, a box plot's boxes and a histogram's bars are bars to the
@@ -1235,11 +1398,11 @@ pub fn draw_chart(
         let _ = write!(out, " data-merlion-mark=\"{}\">", m.index);
     };
 
-    for m in geom.marks.iter().filter(|m| m.kind == MarkType::Span) {
-        mark_open(&mut out, m);
+    for m in b.marks.iter().filter(|m| m.kind == MarkType::Span) {
+        mark_open(out, m);
         for it in &m.items {
             item(
-                &mut out,
+                out,
                 it,
                 m.kind,
                 "merlion-chart-span-item",
@@ -1252,12 +1415,12 @@ pub fn draw_chart(
     }
 
     out.push_str("<g class=\"merlion-chart-axes\">");
-    let plot = geom.plot;
+    let plot = b.plot;
     let line_lit = t.lit(Role::Line);
-    if geom.y_grid {
-        for tk in &geom.y_ticks {
+    if b.grid.1 {
+        for tk in b.y_ticks {
             line(
-                &mut out,
+                out,
                 "merlion-chart-grid",
                 plot.x,
                 tk.pos,
@@ -1266,14 +1429,14 @@ pub fn draw_chart(
                 &line_lit,
             );
             out.push_str(" stroke-width=\"1\" opacity=\"0.35\"");
-            attr(&mut out, "data-merlion-value", &tk.value);
+            attr(out, "data-merlion-value", &tk.value);
             out.push_str("/>");
         }
     }
-    if geom.x_grid {
-        for tk in &geom.x_ticks {
+    if b.grid.0 {
+        for tk in b.x_ticks {
             line(
-                &mut out,
+                out,
                 "merlion-chart-grid",
                 tk.pos,
                 plot.y,
@@ -1282,21 +1445,23 @@ pub fn draw_chart(
                 &line_lit,
             );
             out.push_str(" stroke-width=\"1\" opacity=\"0.35\"");
-            attr(&mut out, "data-merlion-value", &tk.value);
+            attr(out, "data-merlion-value", &tk.value);
             out.push_str("/>");
         }
     }
-    if let Some((x1, y1, x2, y2)) = geom.zero {
-        line(&mut out, "merlion-chart-zero", x1, y1, x2, y2, &muted);
+    if let Some((x1, y1, x2, y2)) = b.zero {
+        line(out, "merlion-chart-zero", x1, y1, x2, y2, &muted);
         out.push_str(" stroke-width=\"1\" data-merlion-value=\"0\"/>");
     }
-    for tk in geom.x_ticks.iter().chain(geom.y_ticks.iter()) {
-        text(&mut out, &tk.text, &small("merlion-chart-tick"), &muted);
+    let x_text = b.x_ticks.iter().filter(|_| b.tick_text.0);
+    let y_text = b.y_ticks.iter().filter(|_| b.tick_text.1);
+    for tk in x_text.chain(y_text) {
+        text(out, &tk.text, &small("merlion-chart-tick"), &muted);
     }
     out.push_str("</g>\n");
 
-    for m in geom.marks.iter().filter(|m| m.kind != MarkType::Span) {
-        mark_open(&mut out, m);
+    for m in b.marks.iter().filter(|m| m.kind != MarkType::Span) {
+        mark_open(out, m);
         if !m.connectors.is_empty() {
             let mut d = String::new();
             for &(x1, y1, x2, y2) in &m.connectors {
@@ -1304,9 +1469,9 @@ pub fn draw_chart(
                 pt(&mut d, 'L', x2, y2);
             }
             out.push_str("<path class=\"merlion-chart-connector\"");
-            attr(&mut out, "d", &d);
+            attr(out, "d", &d);
             out.push_str(" fill=\"none\"");
-            attr(&mut out, "stroke", &muted);
+            attr(out, "stroke", &muted);
             out.push_str(" stroke-width=\"1\"/>");
         }
         for it in &m.items {
@@ -1323,18 +1488,18 @@ pub fn draw_chart(
                 Shape::Step { .. } => (String::from("merlion-chart-neutral"), t.lit(Role::Line)),
                 _ => paint(t, m.tone, m.kind, it.series),
             };
-            item(&mut out, it, m.kind, &class, &colour, m.dash, &bg);
+            item(out, it, m.kind, &class, &colour, m.dash, &bg);
         }
         out.push_str("</g>\n");
     }
 
     out.push_str("<g class=\"merlion-chart-labels\">");
-    for m in &geom.marks {
+    for m in b.marks {
         for n in &m.notes {
             let mut attrs = String::new();
             halo(&mut attrs, &bg);
             let class = small("merlion-chart-note");
-            label::push_label_with(&mut out, &n.label, n.x, n.y, &class, &muted, &muted, &attrs);
+            label::push_label_with(out, &n.label, n.x, n.y, &class, &muted, &muted, &attrs);
         }
         for it in &m.items {
             let Some(l) = &it.label else { continue };
@@ -1355,11 +1520,11 @@ pub fn draw_chart(
             } else {
                 "merlion-chart-label merlion-chart-small"
             };
-            label::push_label_with(&mut out, &l.label, l.x, l.y, class, &fg, &fg, &attrs);
+            label::push_label_with(out, &l.label, l.x, l.y, class, &fg, &fg, &attrs);
         }
         for t in &m.totals {
             text(
-                &mut out,
+                out,
                 t,
                 &small("merlion-chart-label merlion-chart-total"),
                 &fg,
@@ -1367,16 +1532,6 @@ pub fn draw_chart(
         }
     }
     out.push_str("</g>\n");
-    if let Some(g) = &geom.x_title {
-        text(
-            &mut out,
-            g,
-            &small("merlion-chart-title merlion-chart-x-title"),
-            &muted,
-        );
-    }
-    out.push_str("</g>\n</svg>\n");
-    DrawOutput { svg: out, outline }
 }
 
 /// The colour class and literal of a slice: its series colour, or the `line` role when

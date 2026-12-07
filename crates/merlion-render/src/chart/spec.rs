@@ -183,6 +183,20 @@ impl Row {
     }
 }
 
+/// Small multiples: one panel per value of a field, every panel on the same scales
+/// (specs/chart.md#facets).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Facet {
+    /// The field whose value names each row's panel.
+    pub field: String,
+    /// The most columns of panels, as authored.
+    pub columns: Option<u8>,
+    /// Panel values in drawing order, as written.
+    pub domain: Option<Vec<Lit>>,
+    /// The span of the `field` member's value.
+    pub field_at: (usize, usize),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
     pub title: String,
@@ -194,6 +208,8 @@ pub struct Spec {
     pub series_domain: Option<Vec<Lit>>,
     pub legend: Option<bool>,
     pub height: Option<f64>,
+    /// One panel per value of a field.
+    pub facet: Option<Facet>,
     /// The size scale of sized dots: the top-level `size` object.
     pub size: Option<SizeScale>,
 }
@@ -313,6 +329,10 @@ pub const MAX_TITLE: usize = 200;
 pub const MAX_DESCRIPTION: usize = 2_000;
 pub const MAX_LABEL: usize = 80;
 pub const MAX_AFFIX: usize = 8;
+/// Panels of a faceted chart (specs/chart.md#facets).
+pub const MAX_PANELS: usize = 24;
+/// The most columns of panels an author can ask for.
+pub const MAX_COLUMNS: u8 = 8;
 
 /// Every member a mark object can have; each mark type accepts a subset.
 const MARK_MEMBERS: [&str; 20] = [
@@ -1106,6 +1126,10 @@ impl Reader<'_> {
             }
         }
         self.no_fill(m);
+        self.no_facet(
+            m,
+            "does not apply to an arc chart: small multiples repeat a chart's axes, and a ring has none",
+        );
         self.no_size(m);
         let (title, description) = self.head(root, m);
         let data = self.rows(root, get("data"));
@@ -1123,6 +1147,66 @@ impl Reader<'_> {
             series_domain,
             legend,
         })
+    }
+
+    /// The `facet` object (specs/chart.md#facets): a field, and optionally the most columns
+    /// and the panel values in order.
+    fn facet(&mut self, v: &Value) -> Option<Facet> {
+        let m = self.members(v, "/facet")?;
+        self.known(m, &["field", "columns", "domain"], "/facet");
+        let mut facet = Facet {
+            field: String::new(),
+            columns: None,
+            domain: None,
+            field_at: (v.start, v.end),
+        };
+        let mut ok = true;
+        for (k, v) in m {
+            let p = child("/facet", k);
+            match k.as_str() {
+                "field" => match self.field(v, &p) {
+                    Some(f) => {
+                        facet.field = f;
+                        facet.field_at = (v.start, v.end);
+                    }
+                    None => ok = false,
+                },
+                "columns" => match &v.kind {
+                    Kind::Num(n)
+                        if n.len() == 1
+                            && (b'1'..=b'0' + MAX_COLUMNS).contains(&n.as_bytes()[0]) =>
+                    {
+                        facet.columns = Some(n.as_bytes()[0] - b'0')
+                    }
+                    _ => {
+                        ok = false;
+                        self.error(
+                            v.start,
+                            v.end,
+                            &p,
+                            &alloc::format!("must be a whole number from 1 to {}", MAX_COLUMNS),
+                        )
+                    }
+                },
+                "domain" => {
+                    facet.domain = self.lits(v, &p, 1, MAX_PANELS);
+                    ok &= facet.domain.is_some();
+                }
+                _ => {}
+            }
+        }
+        if !m.iter().any(|(k, _)| k == "field") {
+            ok = false;
+            self.error(v.start, v.end, "/facet", "missing member `field`");
+        }
+        ok.then_some(facet)
+    }
+
+    /// `facet` on a chart that has no axes to repeat: an arc or a heatmap.
+    fn no_facet(&mut self, m: &[(String, Value)], why: &str) {
+        if let Some((_, v)) = m.iter().find(|(n, _)| n == "facet") {
+            self.error(v.start, v.end, "/facet", why);
+        }
     }
 
     /// `fill` outside a cell chart, which has the only fill scale.
@@ -1323,6 +1407,10 @@ impl Reader<'_> {
                 "does not apply to a cell chart: its rows set its height",
             );
         }
+        self.no_facet(
+            m,
+            "does not apply to a cell chart: a heatmap lays out its own matrix of categories, so it is not repeated in panels",
+        );
         self.no_size(m);
         let (title, description) = self.head(root, m);
         let axis = |r: &mut Self, k: &str| match get(k) {
@@ -1593,6 +1681,7 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             "legend",
             "height",
             "fill",
+            "facet",
             "size",
         ],
         "",
@@ -1621,6 +1710,7 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
         }
     };
     let data = r.rows(&root, get("data"));
+    let facet = get("facet").and_then(|v| r.facet(v));
     let mut marks = Vec::new();
     match get("marks") {
         Some(v) => match &v.kind {
@@ -1633,6 +1723,34 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
             Kind::Arr(items) => {
                 for (i, it) in items.iter().enumerate() {
                     if let Some(mk) = r.mark(it, &index("/marks", i)) {
+                        // A waterfall's running sum runs through every row in order, a
+                        // histogram bins every row, and a box summarises every row of its
+                        // category; split across panels each would need one per panel
+                        // (specs/chart.md#facets).
+                        if mk.kind == MarkType::Waterfall && get("facet").is_some() {
+                            r.error(
+                                mk.start,
+                                mk.end,
+                                &index("/marks", i),
+                                "a waterfall's running sum runs through every row in order, so a faceted chart cannot hold one: draw one waterfall per panel value",
+                            );
+                        }
+                        if mk.kind == MarkType::Histogram && get("facet").is_some() {
+                            r.error(
+                                mk.start,
+                                mk.end,
+                                &index("/marks", i),
+                                "a histogram's bins and their width come from every row, so a faceted chart cannot hold one: draw one histogram per panel value",
+                            );
+                        }
+                        if mk.kind == MarkType::Boxplot && get("facet").is_some() {
+                            r.error(
+                                mk.start,
+                                mk.end,
+                                &index("/marks", i),
+                                "a box summarises every row of its category, so a faceted chart cannot hold a box plot: draw one box plot per panel value, or put the panel field on the band axis or in `series`",
+                            );
+                        }
                         marks.push(mk);
                     }
                 }
@@ -1663,7 +1781,19 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
     }
     let series_domain = get("series").and_then(|v| r.series_domain(v));
     let legend = get("legend").and_then(|v| r.boolean(v, "/legend"));
-    let height = get("height").and_then(|v| r.number(v, "/height", 120.0, 2_000.0));
+    let height = match (get("height"), get("facet")) {
+        // Each panel's height follows the panel's width (specs/chart.md#facets).
+        (Some(v), Some(_)) => {
+            r.error(
+                v.start,
+                v.end,
+                "/height",
+                "does not apply to a faceted chart: each panel's height follows its width",
+            );
+            None
+        }
+        (v, _) => v.and_then(|v| r.number(v, "/height", 120.0, 2_000.0)),
+    };
     let size = get("size").and_then(|v| r.size_scale(v));
     // A mark that writes `size` has its own error when the channel does not read, so the
     // scale is judged only against marks that write none.
@@ -1697,6 +1827,7 @@ pub fn read_chart(src: &str, max_depth: usize, diags: &mut Diagnostics) -> Optio
         series_domain,
         legend,
         height,
+        facet,
         size,
     }))
 }

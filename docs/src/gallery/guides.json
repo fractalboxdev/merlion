@@ -192,6 +192,13 @@
       "file": "crates/merlion-render/tests/fixtures/chart/bubble-software.json",
       "width": 720,
       "size": "wide"
+    },
+    {
+      "kind": "chart",
+      "title": "Quarterly revenue, one panel per region",
+      "file": "crates/merlion-render/tests/fixtures/chart/facet-revenue-regions.json",
+      "width": 720,
+      "size": "wide"
     }
   ],
   "guides/layer-maps": [

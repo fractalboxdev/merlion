@@ -14,9 +14,14 @@ export const BUDGETS = [
   ["merlion-view/interact-details", "../interact-details.js", 1.25 * 1024, []],
   ["merlion-view/interact-seq", "../interact-seq.js", 1.25 * 1024, []],
   ["merlion-view/interact-state", "../interact-state.js", 1.25 * 1024, ["./interact-model.js"]],
-  ["merlion-view/interact-chart", "../interact-chart.js", 4 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js"]],
+  // The chart module holds the crosshair, legend, brush and link for every axis chart, the readout
+  // of every mark kind, and the loaders of the arc, heatmap and facet modules.
+  ["merlion-view/interact-chart", "../interact-chart.js", 4 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js", "./interact-facet.js"]],
   ["merlion-view/interact-arc", "../interact-arc.js", 1.25 * 1024, ["./merlion-view.js"]],
   ["merlion-view/interact-cell", "../interact-cell.js", 1.25 * 1024, ["./merlion-view.js"]],
+  // The facet module shares the model and the crosshair's DOM helpers with interact-chart,
+  // which has loaded and counts them.
+  ["merlion-view/interact-facet", "../interact-facet.js", 1.25 * 1024, ["./merlion-view.js", "./interact-chart-model.js", "./interact-chart-dom.js"]],
 ];
 
 let failed = false;
