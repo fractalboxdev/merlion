@@ -28,13 +28,14 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 | Index axis | `y` when `data-merlion-axes` names `y` as `band`, else `x`. The guide is perpendicular to it: vertical for `x`, horizontal for `y` |
 | Entry | Each item of a `bar` or `dot` mark (`.merlion-chart-bar > .merlion-chart-item`, `.merlion-chart-dot > .merlion-chart-item`), and each `.merlion-chart-point` of a `line` or `area` mark |
 | Key of an entry | The text of its index-axis attribute: `data-merlion-x`, or `data-merlion-y` for index axis `y` |
-| Value of an entry | The text of the other position attribute (`data-merlion-y`, or `data-merlion-x` for index axis `y`), followed by ` – {y2}` when the entry carries `data-merlion-y2`, and by ` ({share})` when it carries `data-merlion-share`, as a segment of a normalised stack does ([chart.md § Normalised stacks](chart.md#normalised-stacks)): `98 (31.4%)` |
+| Value of an entry | The text of the other position attribute (`data-merlion-y`, or `data-merlion-x` for index axis `y`), followed by ` – {y2}` when the entry carries `data-merlion-y2`, and by ` ({share})` when it carries `data-merlion-share`, as a segment of a normalised stack does ([chart.md § Normalised stacks](chart.md#normalised-stacks)): `98 (31.4%)`, and by `, size {size}` when it carries `data-merlion-size`, as a bubble does ([chart.md § Bubbles](chart.md#bubbles)): `36.5, size 31.9` |
 | Series of an entry | `data-merlion-series` of the entry, or of the item that holds the point; absent for a mark without `series` |
 | Key position | The midpoint, along the index axis, of the union of the bounding boxes of the key's visible entries. A category's bars sit centred on the category, and points and dots sit on it, so on a `band` axis this is the category centre and on a continuous axis it is the circle centre |
 | Keys | The distinct keys with at least one visible entry, ordered by position |
 
 - Items of `interval`, `rule` and `span` marks are not entries. They stay drawn under the guide, and the readout never names them.
 - A `waterfall` mark's group also carries `merlion-chart-bar` ([chart.md § SVG](chart.md#svg)), so each waterfall bar is an entry, keyed by its category and valued by its change as written. Its running sum is in `data-merlion-sum`, which the readout does not show, and its connectors are not entries.
+- A bubble, a dot with `size`, is a dot entry, keyed by its `x` value. The readout shows its series, `y` and size, not its label, which its `<title>` carries. The size legend's circles are not entries and never light.
 - A `boxplot` mark's group also carries `merlion-chart-bar` ([chart.md § SVG](chart.md#svg)), so each box is an entry, keyed by its category and valued by its median as printed, followed by ` ({q1} – {q3})` from `data-merlion-q1` and `data-merlion-q3`: `22.6 (17.7 – 28.35)`. Its other statistics are in the box's `<title>` and attributes, which the readout does not show. Its outliers sit inside the box's item, so a hidden series hides them with the box, and they are not entries.
 - A `histogram` mark's group also carries `merlion-chart-bar`, so each bin is an entry, keyed by its range as printed, `[a, b)` or `[a, b]`, and valued by its count. A bin with no value is an entry too, at its bin's centre. The readout is the range and `■ {count}`.
 - Every attribute value is used as text, exactly as written. The readout shows `-2.40` for a value written `"-2.40"`.
@@ -183,7 +184,7 @@ The heatmap module adds two rules when it loads:
 
 | Item | Budget |
 |---|---|
-| `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
+| `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 4 KB, enforced by `scripts/size.mjs`. Every axis chart form reads out through this module, so each one that adds a readout term adds to it |
 | Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
 | Its heatmap module, loaded only for a heatmap | ≤ 1.25 KB, enforced by the same script |
 | Model | Built once per adopted SVG on first use, O(E) bounding-box reads for E entries |
@@ -212,6 +213,7 @@ The render is unchanged as a function: the root's chart attributes depend on the
 - On a line chart with a `time` x axis, hovering at a point's `x` shows one guide and a readout. The readout's heading and rows equal the points' `data-merlion-x` and `{series}: {data-merlion-y}`.
 - On grouped bars, hovering anywhere in a category's step shows that category. On bars with a `band` y axis, the guide is horizontal.
 - On `normalize-revenue-mix`, `normalize-market-share` and `normalize-survey`, the readout rows equal `{series}: {value} ({data-merlion-share})`, and on `normalize-survey` the first key reads out and announces each answer's count and share.
+- On `bubble-software`, on a linear `x` axis, and `bubble-countries`, on a log `x` axis, the readout rows equal `{series}: {y}, size {data-merlion-size}`. On `bubble-software`, `ArrowRight` reads out and announces `3.6. Infrastructure: 22.9, size 31.9`, and no circle of the size legend is lit.
 - `ArrowRight` walks the keys in order and announces each readout. `Esc` hides the crosshair, and a second `Esc` in fullscreen closes the dialog.
 - A tap on a legend key hides exactly the elements carrying its series and dims the key. **Show all** restores `svg.outerHTML` byte for byte. Digit `2` toggles the second series.
 - A drag across a `time` axis dispatches one `merlion-brush` whose range matches the dragged positions to one second. A tap then dispatches `detail: null`. Zoomed in, the same drag pans and dispatches nothing.

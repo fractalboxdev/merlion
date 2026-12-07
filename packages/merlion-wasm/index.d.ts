@@ -182,6 +182,11 @@ export interface ChartMark {
   measure?: string;
   /** A field whose value names the series, or a constant series name. */
   series?: ChartChannel;
+  /**
+   * Dot: a field or constant of decimals above zero, each drawn as a circle whose area is
+   * proportional to it (a bubble). Needs a linear, log or time axis for both `x` and `y`.
+   */
+  size?: ChartChannel;
   /** A field whose value is drawn beside each mark, as written. */
   label?: string;
   /** The note of a rule or span. */
@@ -270,11 +275,21 @@ interface ChartSpecBase {
   legend?: boolean;
 }
 
+/** A bubble chart's size scale: how dot sizes map to circle area. */
+export interface ChartSizeScale {
+  /** The size legend's title, up to 80 characters. */
+  label?: string;
+  /** The value drawn at the largest radius, a decimal above zero; every size must be at or below it. Default: the largest size. */
+  max?: ChartValue;
+}
+
 /** `merlion-chart/1` on two axes (specs/chart.md). Unknown members are errors. */
 export interface ChartSpec extends ChartSpecBase {
   x: ChartAxis;
   y: ChartAxis;
   marks: ChartMark[];
+  /** Needs a dot mark with `size`. */
+  size?: ChartSizeScale;
   /** Total SVG height in px, 120 to 2000, for charts without a band y axis. */
   height?: number;
 }

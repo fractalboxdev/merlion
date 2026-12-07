@@ -201,7 +201,7 @@ const rows = (svg, key, onY = false) => svg.evaluate((svg, [key, onY]) => {
     .filter((el) => (onY ? el.dataset.merlionY : el.dataset.merlionX) === key)
     .map((el) => {
       const d = el.dataset;
-      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "") + (d.merlionShare ? ` (${d.merlionShare})` : "") + (d.merlionQ1 ? ` (${d.merlionQ1} – ${d.merlionQ3})` : "");
+      const v = (onY ? d.merlionX : d.merlionY) + (d.merlionY2 ? ` – ${d.merlionY2}` : "") + (d.merlionShare ? ` (${d.merlionShare})` : "") + (d.merlionQ1 ? ` (${d.merlionQ1} – ${d.merlionQ3})` : "") + (d.merlionSize ? `, size ${d.merlionSize}` : "");
       return [getComputedStyle(el).color, `■ ${d.merlionSeries != null ? `${d.merlionSeries}: ` : ""}${v}`];
     })
     .filter((r) => !seen.has(r.join()) && seen.add(r.join()))
@@ -218,7 +218,7 @@ test("a chart loads the chart module and not the diagram module", async () => {
   } finally { await page.close(); }
 });
 
-for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true], ["boxplot-salaries", false], ["boxplot-multiples", true], ["boxplot-latency", true], ["histogram-deal-sizes", false], ["histogram-returns", false]]) {
+for (const [name, onY] of [["area-range", false], ["grouped-bars", false], ["stacked-area", false], ["dumbbell", true], ["ranked-bars", true], ["waterfall-revenue", false], ["waterfall-budget", true], ["normalize-revenue-mix", false], ["normalize-market-share", false], ["normalize-survey", true], ["boxplot-salaries", false], ["boxplot-multiples", true], ["boxplot-latency", true], ["bubble-software", false], ["bubble-countries", false], ["histogram-deal-sizes", false], ["histogram-returns", false]]) {
   test(`${name}: the crosshair snaps to the nearest key and reads out its entries as written`, async () => {
     const t = await openCharts([[name]]);
     try {
@@ -414,6 +414,22 @@ test("histogram-latency: each bin reads out its range and count, and linked hove
     assert.ok(await t.guide(1), "the dots show their crosshair");
     assert.equal((await t.readout())[1][0], "120");
     assert.equal(await t.guide(0), null, "the histogram does not follow");
+  } finally { await t.page.close(); }
+});
+
+test("a bubble reads out its size as written after its y value, and announces it", async () => {
+  const t = await openCharts([["bubble-software"]]);
+  try {
+    await t.host().focus();
+    await t.page.keyboard.press("ArrowRight");
+    const [shown] = await t.readout();
+    assert.deepEqual(shown, ["3.6", "■ Infrastructure: 22.9, size 31.9"]);
+    const said = await t.host().evaluate((h) => h.shadowRoot.querySelector('[role="status"]').textContent);
+    assert.equal(said, "3.6. Infrastructure: 22.9, size 31.9");
+    // The size legend is not an entry, and its circles never light.
+    await t.page.keyboard.press("ArrowRight");
+    const svg = t.host().locator(":scope > svg");
+    assert.equal(await svg.evaluate((s) => s.querySelectorAll(".merlion-chart-sizes .merlion-lit").length), 0);
   } finally { await t.page.close(); }
 });
 

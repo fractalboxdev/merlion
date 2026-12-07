@@ -1,0 +1,139 @@
+{
+  "chart": 1,
+  "title": "Security vendors grew fastest, while the largest platforms kept the widest margins",
+  "x": {
+    "type": "linear",
+    "label": "Revenue growth, FY2026",
+    "format": {
+      "suffix": "%"
+    }
+  },
+  "y": {
+    "type": "linear",
+    "label": "Operating margin",
+    "format": {
+      "suffix": "%"
+    }
+  },
+  "series": {
+    "domain": [
+      "Infrastructure",
+      "Applications",
+      "Security",
+      "Data"
+    ]
+  },
+  "size": {
+    "label": "Revenue, $bn"
+  },
+  "data": [
+    {
+      "company": "Corvane",
+      "segment": "Infrastructure",
+      "growth": "8.1",
+      "margin": "31.2",
+      "revenue": "48.6"
+    },
+    {
+      "company": "Halden Systems",
+      "segment": "Infrastructure",
+      "growth": "3.6",
+      "margin": "22.9",
+      "revenue": "31.9"
+    },
+    {
+      "company": "Brightwell",
+      "segment": "Infrastructure",
+      "growth": "16.4",
+      "margin": "17.6",
+      "revenue": "9.7"
+    },
+    {
+      "company": "Tessaract",
+      "segment": "Applications",
+      "growth": "14.1",
+      "margin": "27.3",
+      "revenue": "36.4"
+    },
+    {
+      "company": "Lumen Ledger",
+      "segment": "Applications",
+      "growth": "17.5",
+      "margin": "12.1",
+      "revenue": "6.8"
+    },
+    {
+      "company": "Quillstone",
+      "segment": "Applications",
+      "growth": "22.3",
+      "margin": "4.7",
+      "revenue": "3.2"
+    },
+    {
+      "company": "Orrery HR",
+      "segment": "Applications",
+      "growth": "7.2",
+      "margin": "8.6",
+      "revenue": "5.1"
+    },
+    {
+      "company": "Sentinel Grid",
+      "segment": "Security",
+      "growth": "31.6",
+      "margin": "9.4",
+      "revenue": "4.4"
+    },
+    {
+      "company": "Palisade",
+      "segment": "Security",
+      "growth": "27.2",
+      "margin": "16.9",
+      "revenue": "8.9"
+    },
+    {
+      "company": "Vaultline",
+      "segment": "Security",
+      "growth": "38.4",
+      "margin": "-6.2",
+      "revenue": "1.9"
+    },
+    {
+      "company": "Keystone ID",
+      "segment": "Security",
+      "growth": "25.8",
+      "margin": "1.2",
+      "revenue": "2.6"
+    },
+    {
+      "company": "Strata Data",
+      "segment": "Data",
+      "growth": "35.7",
+      "margin": "-11.8",
+      "revenue": "3.8"
+    },
+    {
+      "company": "Meridian Analytics",
+      "segment": "Data",
+      "growth": "19.6",
+      "margin": "7.3",
+      "revenue": "5.9"
+    },
+    {
+      "company": "Quarry DB",
+      "segment": "Data",
+      "growth": "28.9",
+      "margin": "-3.1",
+      "revenue": "2.2"
+    }
+  ],
+  "marks": [
+    {
+      "type": "dot",
+      "x": "growth",
+      "y": "margin",
+      "size": "revenue",
+      "series": "segment",
+      "label": "company"
+    }
+  ]
+}

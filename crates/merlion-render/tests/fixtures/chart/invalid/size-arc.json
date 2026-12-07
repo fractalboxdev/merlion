@@ -1,0 +1,24 @@
+{
+  "chart": 1,
+  "title": "A size scale on a donut is refused",
+  "size": {
+    "label": "Revenue"
+  },
+  "data": [
+    {
+      "segment": "Cloud",
+      "revenue": "48.6"
+    },
+    {
+      "segment": "Licences",
+      "revenue": "9.7"
+    }
+  ],
+  "marks": [
+    {
+      "type": "arc",
+      "theta": "revenue",
+      "series": "segment"
+    }
+  ]
+}

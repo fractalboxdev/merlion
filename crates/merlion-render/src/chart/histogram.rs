@@ -523,6 +523,7 @@ pub(super) fn run(
             }),
             y2: None,
             series: None,
+            size: None,
             label: None,
             segment: None,
             share: None,
