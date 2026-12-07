@@ -11,11 +11,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::layout::{
-    authored, bar_groups, bubble_max_radius, bubble_padding, candle_gap, column_wrap, continuous,
-    continuous_ticks, data_domain, first_labels, font_sizes, gutters, has_candles, heading,
-    largest_bubble, needs_zero, pad_for_bubbles, pad_for_candles, place, values_on, zeros,
-    AxisTick, Band, ChartGeometry, Continuous, Frame, Measure, PanelGeom, BAR_SHARE, DOT_R,
-    LABEL_GAP, MAX_BAR, MIN_ROW, PAD, TICK_GAP,
+    authored, band_label_stride, bar_groups, bubble_max_radius, bubble_padding, candle_gap,
+    column_wrap, continuous, continuous_ticks, data_domain, first_labels, font_sizes, gutters,
+    has_candles, heading, largest_bubble, needs_zero, pad_for_bubbles, pad_for_candles, place,
+    thin_x_ticks, values_on, x_title_centre, zeros, AxisTick, Band, ChartGeometry, Continuous,
+    Frame, Measure, PanelGeom, BAR_SHARE, DOT_R, LABEL_GAP, MAX_BAR, MIN_ROW, PAD, TICK_GAP,
 };
 use super::resolve::Resolved;
 use super::scale;
@@ -34,10 +34,6 @@ pub const ROW_GAP: f64 = 12.0;
 pub const MIN_PLOT: f64 = 120.0;
 /// Space between a panel's title and the plot below it.
 pub const TITLE_GAP: f64 = 4.0;
-/// The least space between neighbouring `x` tick labels on a continuous axis.
-pub const TICK_CLEAR: f64 = 4.0;
-/// The strides, in ticks, between the `x` ticks a panel keeps.
-const STRIDES: [usize; 9] = [1, 2, 5, 10, 20, 50, 100, 200, 500];
 
 /// The columns a grid of `panels` asks for: `facet.columns`, else the square root of the
 /// panel count rounded up, and never more than the panels.
@@ -228,6 +224,10 @@ pub(super) fn layout(
         for (i, c) in r.x.categories.iter().enumerate() {
             x_labels_text.push((i as f64, ms.text(c, wrap), String::from(c.as_ref())));
         }
+        // Category labels too wide for their step keep every second, fifth, … label.
+        let labels: Vec<&LabelLayout> = x_labels_text.iter().map(|t| &t.1).collect();
+        let stride = band_label_stride(&labels, x_step);
+        x_labels_text = x_labels_text.into_iter().step_by(stride).collect();
     } else {
         let pad = bubble_padding(plot_w, bubble_r);
         let inner = plot_w - 2.0 * pad;
@@ -314,35 +314,13 @@ pub(super) fn layout(
             },
         )
     };
-    // On a continuous `x` axis a narrow plot keeps every second, fifth, tenth, … tick,
-    // starting from the first: the smallest stride at which neighbouring labels, each moved
-    // inside its column, keep TICK_CLEAR px apart in every column (specs/chart.md#grid).
-    if let Some(c) = x_cont.filter(|_| x_labels_text.len() > 1) {
-        let fits = |stride: usize| {
-            (0..columns).all(|col| {
-                let x = column_x(col);
-                let (lo, hi) = column_edges(col);
-                let spans: Vec<(f64, f64)> = x_labels_text
-                    .iter()
-                    .step_by(stride)
-                    .map(|(v, l, _)| {
-                        let half = l.width / 2.0;
-                        let at = clamp(
-                            scale::map(*v, c.d0, c.d1, x, x + plot_w),
-                            lo + half,
-                            hi - half,
-                        );
-                        (at - half, at + half)
-                    })
-                    .collect();
-                spans.windows(2).all(|w| w[0].1 + TICK_CLEAR <= w[1].0)
-            })
-        };
-        let stride = STRIDES
-            .into_iter()
-            .find(|&k| fits(k))
-            .unwrap_or(x_labels_text.len());
-        x_labels_text = x_labels_text.into_iter().step_by(stride).collect();
+    // On a continuous `x` axis a narrow plot keeps every second, fifth, tenth, … tick, so
+    // that its labels stay apart in every column (specs/chart.md#layout).
+    if let Some(c) = x_cont {
+        let plots: Vec<(f64, f64, (f64, f64))> = (0..columns)
+            .map(|col| (column_x(col), plot_w, column_edges(col)))
+            .collect();
+        x_labels_text = thin_x_ticks(x_labels_text, &c, &plots);
     }
 
     let mut panels = Vec::with_capacity(values.len());
@@ -481,10 +459,7 @@ pub(super) fn layout(
     // The x title ends at the last column's plot, and starts no further left than the
     // margin when that plot is narrower than the title.
     let x_title = x_title_label.map(|label| TextGeom {
-        x: max(
-            column_x(columns - 1) + plot_w - label.width / 2.0,
-            PAD + label.width / 2.0,
-        ),
+        x: x_title_centre(column_x(columns - 1) + plot_w, label.width),
         y: height - PAD - label.height / 2.0,
         label,
     });

@@ -2380,3 +2380,116 @@ fn log_domains_compare_positions_and_keep_a_length() {
     let near = chart(r#"["1","1.000000000001"]"#, r#""1.0000000000005""#);
     assert_eq!(render_chart(&near, &strict()).error, None);
 }
+
+/// The `x` tick labels of each plot, the `x` title, the chart's width and height, and
+/// whether the tick labels read upward, at `width` px; `None` for a chart without an `x`
+/// axis, a donut or pie.
+type XAxisText = (
+    Vec<Vec<merlion_render::geometry::gantt::TextGeom>>,
+    Option<merlion_render::geometry::gantt::TextGeom>,
+    (f64, f64),
+    bool,
+);
+
+fn x_axis_text(src: &str, width: f64) -> Option<XAxisText> {
+    use merlion_render::chart::spec::Chart;
+    use merlion_render::chart::{cell, layout, resolve, spec};
+    let opts = RenderOptions {
+        target_width: width,
+        ..strict()
+    };
+    let mut diagnostics = merlion_render::Diagnostics::new(true);
+    let mut fuel = merlion_render::fuel::Fuel::new(opts.fuel);
+    let texts = |ticks: &[layout::AxisTick]| ticks.iter().map(|t| t.text.clone()).collect();
+    match spec::read_chart(src, 64, &mut diagnostics).expect("spec") {
+        Chart::Arc(_) => None,
+        Chart::Cell(s) => {
+            let data = cell::resolve(src, &s, &mut diagnostics, &mut fuel)
+                .expect("fuel")
+                .expect("resolved");
+            let g = cell::layout(&s, &data, &opts, &mut diagnostics);
+            Some((
+                vec![texts(&g.x_ticks)],
+                g.x_title,
+                (g.width, g.height),
+                g.upright,
+            ))
+        }
+        Chart::Axes(s) => {
+            let r = resolve::resolve(src, &s, &mut diagnostics, &mut fuel)
+                .expect("fuel")
+                .expect("resolved");
+            let g = layout::layout(&s, &r, &opts, &mut diagnostics).expect("layout");
+            let mut plots: Vec<Vec<_>> = vec![texts(&g.x_ticks)];
+            plots.extend(
+                g.panels
+                    .iter()
+                    .filter(|p| p.x_labels)
+                    .map(|p| texts(&p.x_ticks)),
+            );
+            Some((plots, g.x_title, (g.width, g.height), false))
+        }
+    }
+}
+
+/// At 240 and 320 px, no two `x` tick labels of a plot overlap, and the `x` title lies
+/// inside the SVG, for every fixture with an `x` axis (specs/chart.md#layout). Each box
+/// is the label's glyphs: its line boxes less the leading.
+#[test]
+fn narrow_charts_keep_x_tick_labels_apart_and_the_x_title_inside() {
+    use merlion_render::geometry::gantt::TextGeom;
+    let extent = |t: &TextGeom, upright: bool| {
+        let leading = t.label.lines.first().map_or(0.0, |l| l.height - l.size);
+        let across = if upright {
+            t.label.height - leading
+        } else {
+            t.label.width
+        };
+        (t.x - across / 2.0, t.x + across / 2.0)
+    };
+    let mut checked = 0;
+    for (name, src) in FIXTURES {
+        for w in [240.0, 320.0] {
+            let Some((plots, title, (width, height), upright)) = x_axis_text(src, w) else {
+                continue;
+            };
+            checked += 1;
+            for ticks in plots {
+                let mut spans: Vec<(f64, f64, &str)> = ticks
+                    .iter()
+                    .map(|t| {
+                        let (a, b) = extent(t, upright);
+                        (
+                            a,
+                            b,
+                            t.label
+                                .lines
+                                .first()
+                                .map_or("", |l| l.runs[0].text.as_str()),
+                        )
+                    })
+                    .collect();
+                spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for p in spans.windows(2) {
+                    assert!(
+                        p[0].1 <= p[1].0 + 0.01,
+                        "{name} at {w}: x tick labels {:?} and {:?} overlap",
+                        p[0],
+                        p[1]
+                    );
+                }
+            }
+            if let Some(t) = title {
+                let (a, b) = extent(&t, false);
+                assert!(
+                    a >= -0.01
+                        && b <= width + 0.01
+                        && t.y - t.label.height / 2.0 >= -0.01
+                        && t.y + t.label.height / 2.0 <= height + 0.01,
+                    "{name} at {w}: the x title spans {a}..{b} of a {width} px chart"
+                );
+            }
+        }
+    }
+    assert!(checked >= 2 * (FIXTURES.len() - 3), "{checked}");
+}
