@@ -2432,64 +2432,156 @@ fn x_axis_text(src: &str, width: f64) -> Option<XAxisText> {
     }
 }
 
-/// At 240 and 320 px, no two `x` tick labels of a plot overlap, and the `x` title lies
-/// inside the SVG, for every fixture with an `x` axis (specs/chart.md#layout). Each box
-/// is the label's glyphs: its line boxes less the leading.
+/// Checks that no two `x` tick or category labels of a chart overlap, across panels as
+/// well as within one, that every one lies inside the SVG, and that the `x` title does
+/// (specs/chart.md#layout). Each box is the label's glyphs: its line boxes less the
+/// leading, turned for upright labels.
+fn assert_x_text_clear(name: &str, w: f64, (plots, title, (width, height), upright): XAxisText) {
+    use merlion_render::geometry::gantt::TextGeom;
+    let glyphs = |t: &TextGeom, upright: bool| {
+        let leading = t.label.lines.first().map_or(0.0, |l| l.height - l.size);
+        let (across, down) = if upright {
+            (t.label.height - leading, t.label.width)
+        } else {
+            (t.label.width, t.label.height - leading)
+        };
+        (
+            t.x - across / 2.0,
+            t.y - down / 2.0,
+            t.x + across / 2.0,
+            t.y + down / 2.0,
+        )
+    };
+    let text = |t: &TextGeom| {
+        t.label
+            .lines
+            .first()
+            .and_then(|l| l.runs.first())
+            .map_or(String::new(), |r| r.text.clone())
+    };
+    let labels: Vec<(String, (f64, f64, f64, f64))> = plots
+        .iter()
+        .flatten()
+        .map(|t| (text(t), glyphs(t, upright)))
+        .collect();
+    for (k, (a, ba)) in labels.iter().enumerate() {
+        assert!(
+            ba.0 >= -0.01 && ba.2 <= width + 0.01,
+            "{name} at {w}: the x label {a:?} spans {}..{} of a {width} px chart",
+            ba.0,
+            ba.2
+        );
+        for (b, bb) in &labels[k + 1..] {
+            let apart = ba.2 <= bb.0 + 0.01
+                || bb.2 <= ba.0 + 0.01
+                || ba.3 <= bb.1 + 0.01
+                || bb.3 <= ba.1 + 0.01;
+            assert!(apart, "{name} at {w}: x labels {a:?} and {b:?} overlap");
+        }
+    }
+    if let Some(t) = title {
+        let b = glyphs(&t, false);
+        assert!(
+            b.0 >= -0.01 && b.2 <= width + 0.01 && b.1 >= -0.01 && b.3 <= height + 0.01,
+            "{name} at {w}: the x title spans {}..{} of a {width} px chart",
+            b.0,
+            b.2
+        );
+    }
+}
+
+/// At 240 and 320 px, every fixture with an `x` axis keeps its `x` labels apart and inside
+/// the SVG, and its `x` title inside it; a donut or pie has no `x` axis.
 #[test]
 fn narrow_charts_keep_x_tick_labels_apart_and_the_x_title_inside() {
-    use merlion_render::geometry::gantt::TextGeom;
-    let extent = |t: &TextGeom, upright: bool| {
-        let leading = t.label.lines.first().map_or(0.0, |l| l.height - l.size);
-        let across = if upright {
-            t.label.height - leading
-        } else {
-            t.label.width
-        };
-        (t.x - across / 2.0, t.x + across / 2.0)
-    };
+    let arcs = FIXTURES
+        .iter()
+        .filter(|(_, src)| x_axis_text(src, 720.0).is_none())
+        .count();
+    assert!(arcs > 0);
     let mut checked = 0;
     for (name, src) in FIXTURES {
         for w in [240.0, 320.0] {
-            let Some((plots, title, (width, height), upright)) = x_axis_text(src, w) else {
-                continue;
-            };
-            checked += 1;
-            for ticks in plots {
-                let mut spans: Vec<(f64, f64, &str)> = ticks
-                    .iter()
-                    .map(|t| {
-                        let (a, b) = extent(t, upright);
-                        (
-                            a,
-                            b,
-                            t.label
-                                .lines
-                                .first()
-                                .map_or("", |l| l.runs[0].text.as_str()),
-                        )
-                    })
-                    .collect();
-                spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-                for p in spans.windows(2) {
-                    assert!(
-                        p[0].1 <= p[1].0 + 0.01,
-                        "{name} at {w}: x tick labels {:?} and {:?} overlap",
-                        p[0],
-                        p[1]
-                    );
-                }
-            }
-            if let Some(t) = title {
-                let (a, b) = extent(&t, false);
-                assert!(
-                    a >= -0.01
-                        && b <= width + 0.01
-                        && t.y - t.label.height / 2.0 >= -0.01
-                        && t.y + t.label.height / 2.0 <= height + 0.01,
-                    "{name} at {w}: the x title spans {a}..{b} of a {width} px chart"
-                );
+            if let Some(text) = x_axis_text(src, w) {
+                checked += 1;
+                assert_x_text_clear(name, w, text);
             }
         }
     }
-    assert!(checked >= 2 * (FIXTURES.len() - 3), "{checked}");
+    assert_eq!(checked, 2 * (FIXTURES.len() - arcs));
+}
+
+/// Category labels stay inside the SVG at the ends of a band axis, and inside their
+/// column in a faceted chart: each wraps to its step less 4 px, at least 24 px, breaking a
+/// longer word, and is moved inside its edges (specs/chart.md#layout).
+#[test]
+fn category_labels_stay_inside_the_chart_and_their_column() {
+    // Long words at both ends of a narrow axis, and at the end of each panel.
+    let mut sectors: Vec<String> = (1..10).map(|i| format!("S{i}")).collect();
+    sectors.insert(0, String::from("Telecommunications"));
+    sectors.push(String::from("Pharmaceuticals"));
+    let rows: Vec<String> = sectors
+        .iter()
+        .map(|c| format!(r#"{{"sector": "{c}", "n": "3"}}"#))
+        .collect();
+    let ends = format!(
+        r#"{{"chart": 1, "title": "t", "x": {{"type": "band"}}, "y": {{"type": "linear"}},
+        "data": [{}], "marks": [{{"type": "bar", "x": "sector", "y": "n"}}]}}"#,
+        rows.join(", ")
+    );
+    let rows: Vec<String> = ["North", "South", "East", "West", "Central", "Islands"]
+        .iter()
+        .flat_map(|r| {
+            ["Q1", "Q2", "BusinessProcessOutsourcing"]
+                .map(|q| format!(r#"{{"region": "{r}", "line": "{q}", "v": "4"}}"#))
+        })
+        .collect();
+    let panels = format!(
+        r#"{{"chart": 1, "title": "t", "x": {{"type": "band"}}, "y": {{"type": "linear"}},
+        "facet": {{"field": "region", "columns": 3}},
+        "data": [{}], "marks": [{{"type": "bar", "x": "line", "y": "v"}}]}}"#,
+        rows.join(", ")
+    );
+    for w in [240.0, 320.0, 480.0, 720.0] {
+        assert_x_text_clear("ends", w, x_axis_text(&ends, w).unwrap());
+        assert_x_text_clear("panels", w, x_axis_text(&panels, w).unwrap());
+    }
+}
+
+/// A narrow log `x` axis whose decades are subdivided drops its 2× and 5× ticks before any
+/// power of ten, then strides over the powers (specs/chart.md#layout).
+#[test]
+fn a_narrow_log_x_axis_keeps_its_powers_of_ten() {
+    let spec = |domain: &str| {
+        format!(
+            r#"{{"chart": 1, "title": "t",
+            "x": {{"type": "log", "domain": {domain}, "format": {{"prefix": "$", "suffix": " req/sec"}}}},
+            "y": {{"type": "linear"}},
+            "data": [{{"a": "1500000", "b": "1"}}, {{"a": "9000000", "b": "2"}}],
+            "marks": [{{"type": "dot", "x": "a", "y": "b"}}]}}"#
+        )
+    };
+    let values = |src: &str, w: f64| -> Vec<String> {
+        geometry(src, w)
+            .x_ticks
+            .iter()
+            .map(|t| t.value.clone())
+            .collect()
+    };
+    // Wide, every subdivision fits; narrower, only the two powers of ten stay, where a
+    // stride over the whole list would keep 1,000,000 and 5,000,000.
+    let one = spec("[1000000, 10000000]");
+    assert_eq!(
+        values(&one, 960.0),
+        [
+            "$1,000,000 req/sec",
+            "$2,000,000 req/sec",
+            "$5,000,000 req/sec",
+            "$10,000,000 req/sec"
+        ]
+    );
+    assert_eq!(
+        values(&one, 480.0),
+        ["$1,000,000 req/sec", "$10,000,000 req/sec"]
+    );
 }
