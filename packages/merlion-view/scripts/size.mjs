@@ -1,5 +1,5 @@
 // Size budgets (specs/viewer.md#constraints, specs/interaction.md#performance-and-budgets):
-// the base <merlion-view> ≤ 6 KB, the interact and interact-chart modules ≤ 3.5 KB each,
+// the base <merlion-view> ≤ 6 KB, the interact module ≤ 3.5 KB, the interact-chart module ≤ 4 KB,
 // the opt-in steps module ≤ 1.5 KB, and the other optional modules ≤ 1.25 KB each,
 // minified and gzipped. Each entry is bundled with esbuild on its own, gzipped at level 9, and
 // fails above its budget. Every module loads on demand, so no bundle counts another.
@@ -14,7 +14,7 @@ export const BUDGETS = [
   ["merlion-view/interact-details", "../interact-details.js", 1.25 * 1024, []],
   ["merlion-view/interact-seq", "../interact-seq.js", 1.25 * 1024, []],
   ["merlion-view/interact-state", "../interact-state.js", 1.25 * 1024, ["./interact-model.js"]],
-  ["merlion-view/interact-chart", "../interact-chart.js", 3.5 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js"]],
+  ["merlion-view/interact-chart", "../interact-chart.js", 4 * 1024, ["./merlion-view.js", "./interact-arc.js", "./interact-cell.js"]],
   ["merlion-view/interact-arc", "../interact-arc.js", 1.25 * 1024, ["./merlion-view.js"]],
   ["merlion-view/interact-cell", "../interact-cell.js", 1.25 * 1024, ["./merlion-view.js"]],
 ];

@@ -1,0 +1,93 @@
+{
+  "chart": 1,
+  "title": "Services was the one segment whose gross margin fell from 2023 to 2026",
+  "description": "Slope chart of gross margin by segment in 2023 and 2026.",
+  "x": {
+    "type": "band"
+  },
+  "y": {
+    "type": "linear",
+    "label": "Gross margin",
+    "format": {
+      "suffix": "%"
+    }
+  },
+  "legend": false,
+  "data": [
+    {
+      "year": "2023",
+      "segment": "Applications",
+      "margin": "72.4",
+      "note": "Applications 72.4%"
+    },
+    {
+      "year": "2023",
+      "segment": "Security",
+      "margin": "66.0",
+      "note": "Security 66.0%"
+    },
+    {
+      "year": "2023",
+      "segment": "Infrastructure",
+      "margin": "61.2",
+      "note": "Infrastructure 61.2%"
+    },
+    {
+      "year": "2023",
+      "segment": "Data",
+      "margin": "53.3",
+      "note": "Data 53.3%"
+    },
+    {
+      "year": "2023",
+      "segment": "Services",
+      "margin": "34.6",
+      "note": "Services 34.6%"
+    },
+    {
+      "year": "2026",
+      "segment": "Applications",
+      "margin": "76.8",
+      "note": "76.8%"
+    },
+    {
+      "year": "2026",
+      "segment": "Security",
+      "margin": "70.2",
+      "note": "70.2%"
+    },
+    {
+      "year": "2026",
+      "segment": "Infrastructure",
+      "margin": "64.1",
+      "note": "64.1%"
+    },
+    {
+      "year": "2026",
+      "segment": "Data",
+      "margin": "58.7",
+      "note": "58.7%"
+    },
+    {
+      "year": "2026",
+      "segment": "Services",
+      "margin": "31.2",
+      "note": "31.2%"
+    }
+  ],
+  "marks": [
+    {
+      "type": "line",
+      "x": "year",
+      "y": "margin",
+      "series": "segment"
+    },
+    {
+      "type": "dot",
+      "x": "year",
+      "y": "margin",
+      "series": "segment",
+      "label": "note"
+    }
+  ]
+}

@@ -53,7 +53,7 @@ const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 |---|---|
 | `bar` | A bar from zero on one band and one linear axis; several series sit side by side, or stack with `stack` |
 | `line`, `area` | A series through its rows in `x` order; an area fills to zero or to `y2`, or stacks with `stack` |
-| `dot` | A point on any axes |
+| `dot` | A point on any axes, or with `size` a bubble whose area shows a third value |
 | `interval` | A segment between two values: ranges, dumbbells, scenario bands |
 | `candlestick` | Open, high, low and close per row: a wick from low to high and a body from open to close |
 | `waterfall` | A bridge: one bar per row, each starting where the previous one ended, with totals from zero |
@@ -289,6 +289,39 @@ A matrix of cells on two band axes, each shaded by its value. Cohort retention r
 - The legend above the plot is a strip with the scale's ends as printed, and a diverging scale's midpoint. Ends too long to share a line take two. `legend: false` hides it.
 - When a column label does not fit its column, every column label turns upright. When the columns are narrower than an upright label, every second, third or later column keeps its label, starting from the first.
 - Hover a cell, or read the outline, for `Jun 2026 | Month 3 | 52.5`: the row, the column and the value as written.
+
+## Bubbles
+
+A scatter whose circles carry a third value in their area. A market map plots growth against margin and sizes each company by revenue:
+
+```json
+{
+  "chart": 1,
+  "title": "The largest platforms kept the widest margins",
+  "x": { "type": "linear", "label": "Revenue growth", "format": { "suffix": "%" } },
+  "y": { "type": "linear", "label": "Operating margin", "format": { "suffix": "%" } },
+  "series": { "domain": ["Infrastructure", "Applications", "Security"] },
+  "size": { "label": "Revenue, $bn" },
+  "data": [
+    { "company": "Corvane", "segment": "Infrastructure", "growth": "9.4", "margin": "31.2", "revenue": "48.6" },
+    { "company": "Tessaract", "segment": "Applications", "growth": "11.2", "margin": "24.6", "revenue": "36.4" },
+    { "company": "Lumen Ledger", "segment": "Applications", "growth": "17.5", "margin": "12.1", "revenue": "6.8" },
+    { "company": "Palisade", "segment": "Security", "growth": "27.2", "margin": "16.9", "revenue": "8.9" },
+    { "company": "Vaultline", "segment": "Security", "growth": "38.4", "margin": "-6.2", "revenue": "1.9" }
+  ],
+  "marks": [
+    { "type": "dot", "x": "growth", "y": "margin", "size": "revenue", "series": "segment", "label": "company" }
+  ]
+}
+```
+
+- `size` names a field, or `{ "value": … }`, whose values are above zero. A circle's area is proportional to its size, so a company with four times the revenue draws twice the radius. The smallest circles keep a 3 px radius.
+- Both axes must be linear, log or time. Each axis pads by the largest radius, so every circle stays inside the plot.
+- The top-level `size` sets the scale: `label` titles the size legend, and `max` fixes the size drawn at the largest radius, so two charts can share a scale. A size above `max` fails with `E022`.
+- The size legend under the series legend shows the largest size, a middle one and the smallest, each as written. `legend: false` hides it with the series legend.
+- Within a mark, larger circles draw first, and each is translucent with an outline, so overlapping circles stay readable.
+- A label sits beside its circle where it clears every circle and every other label; where it cannot, it is not drawn. Hover a bubble for `Corvane | Infrastructure: 9.4, 31.2, size 48.6`.
+- A zero, negative or missing size fails or skips the row as other values do, and every bad size is reported at once.
 
 ## Box plots
 

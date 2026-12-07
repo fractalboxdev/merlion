@@ -193,6 +193,7 @@ pub(super) fn items(cx: &mut Ctx, spec: &Spec, mi: usize, m: &Mark, horizontal: 
             x2: None,
             y2: None,
             series: None,
+            size: None,
             label,
             segment: None,
             share: None,
