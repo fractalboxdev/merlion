@@ -107,6 +107,23 @@ interface RenderResult {
   - serialises calls: `render` is not re-entrant on one instance.
 - The package's `dependencies` field is empty and it has no install scripts. `package.json` records the `.wasm` file's SHA-256 under `merlion.wasmSha256`. That value sits in the same tarball as the file, so it proves nothing by itself; it is the value to compare against the release's build attestation and published checksums ([supply-chain.md](supply-chain.md#releases)).
 
+### Size
+
+A browser downloads and compiles `merlion.wasm` before its first render, so its build profile, `release-wasm`, favours size over speed: `opt-level = "z"` and `strip = true`, on top of the release profile's LTO, single codegen unit and `panic = "abort"`.
+
+| Build | Raw | gzip -9 | brotli 11 | Render p50 / p95 |
+|---|---|---|---|---|
+| `opt-level = "s"`, unstripped | 2,852,348 B | 867,325 B | 681,277 B | 0.13 / 0.46 ms |
+| `opt-level = "s"`, `strip = true` | 2,174,375 B | 790,790 B | 622,971 B | 0.13 / 0.47 ms |
+| `opt-level = "z"`, `strip = true` | 1,788,279 B | 655,376 B | 528,968 B | 0.22 / 0.69 ms |
+
+Render times are per diagram, the best of five runs in Node over the 787 diagrams of `compat`, `compat-sequence`, `compat-state` and `compat-gantt` at 720 px.
+
+- `strip = true` removes the `name` custom section: the function names a debugger or a stack trace shows, 677,715 B of the unstripped build. A trap still returns `E001`; a stack trace names functions by index.
+- `opt-level = "z"` makes the gzipped module 135 KB smaller and adds about 0.09 ms to a median render. Over a 10 Mbit/s link, 135 KB takes about 110 ms, the added render time of some 1,200 diagrams.
+- The profile changes no output. Rust keeps IEEE 754 semantics at every optimisation level, and the determinism gate holds the WASM build byte-identical to the native one ([benchmark.md](benchmark.md)).
+- `pnpm size` fails when `merlion.wasm` exceeds 720 KiB gzipped at level 9 (`packages/merlion-wasm/scripts/size.mjs`), the same check the viewer modules have ([viewer.md](viewer.md#constraints)). CI runs it after `build-wasm.sh`.
+
 ## `@fractalboxdev/merlion-rehype`
 
 ```ts

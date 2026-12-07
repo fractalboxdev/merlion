@@ -16,6 +16,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# Size over speed, and no symbol names: specs/integrations.md#size.
 [profile.release-wasm]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
+strip = true
