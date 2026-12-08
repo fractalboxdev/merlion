@@ -89,12 +89,12 @@ test("the alignment check passes on the repository and fails on a drifted README
   const dir = mkdtempSync(join(tmpdir(), "merlion-align-"));
   const readme = join(dir, "README.md");
   const drifted = readFileSync(join(root, "README.md"), "utf8")
-    .replace("cargo build --release -p merlion-cli\necho", "cargo build -p merlion-cli\necho")
+    .replace("cargo install --locked --git https://github.com/fractalboxdev/merlion merlion-cli\necho", "cargo install --git https://github.com/fractalboxdev/merlion merlion-cli\necho")
     .replace("(specs/roadmap.md)", "(specs/missing.md)")
     .replace("| Fit | Layout takes", "| Fit | The layout takes");
   writeFileSync(readme, drifted);
   const problems = check(readme, gs, overview);
-  assert.ok(problems.some((p) => /Quick start block "cargo build -p merlion-cli"/.test(p)), problems.join("\n"));
+  assert.ok(problems.some((p) => /Quick start block "cargo install --git https:\/\/github\.com\/fractalboxdev\/merlion merlion-cli"/.test(p)), problems.join("\n"));
   assert.ok(problems.some((p) => /missing file specs\/missing\.md/.test(p)), problems.join("\n"));
   assert.ok(problems.some((p) => /Guarantees table differs/.test(p)), problems.join("\n"));
   assert.ok(!existsSync(join(dir, "specs")));
