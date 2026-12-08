@@ -1,5 +1,5 @@
 {
-  "name": "@fractalboxdev/merlion-wasm",
+  "name": "@fractalbox/merlion-wasm",
   "version": "0.5.0",
   "description": "Merlion's Mermaid-to-SVG renderer as WebAssembly, with hand-written glue and no dependencies.",
   "license": "MIT",
@@ -9,7 +9,9 @@
     "directory": "packages/merlion-wasm"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://registry.npmjs.org/",
+    "access": "public",
+    "provenance": true
   },
   "type": "module",
   "main": "./index.js",

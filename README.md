@@ -18,17 +18,17 @@ Documentation: <https://merlion.fractalbox.dev/> (source in [docs/](docs/)). Des
 
 ## Status
 
-Pre-1.0 ([roadmap](specs/roadmap.md)). Flowcharts, sequence diagrams, state diagrams, [Gantt schedules](docs/src/content/docs/guides/gantt-diagrams.md) and [quadrant charts](docs/src/content/docs/guides/quadrant-charts.md); any other header returns `E003`. A flowchart cycle that makes up a whole subgraph, or a whole group of connected nodes, is drawn as a [ring](docs/src/content/docs/guides/rings.md). [Charts](docs/src/content/docs/guides/charts.md) render from a `merlion-chart/1` JSON spec ([specs/chart.md](specs/chart.md)); inside `<merlion-view>` they get a crosshair readout, a legend toggle, a brush event and linked crosshairs ([specs/chart-interaction.md](specs/chart-interaction.md)). [Layer maps](docs/src/content/docs/guides/layer-maps.md) — zones of ordered rows of cards in aligned columns — render from a `merlion-layer-map/1` JSON spec ([specs/layer-map.md](specs/layer-map.md)). [Architecture maps](docs/src/content/docs/guides/architecture-maps.md) — stage columns of nested zones and icon items, with flows routed through the gutters and highlighted-path views — render from a `merlion-architecture/1` JSON spec ([specs/architecture-map.md](specs/architecture-map.md)). The npm packages publish to GitHub Packages and require [registry authentication](specs/supply-chain.md#releases). Over the 390 flowcharts of the mermaid 12.0.0 corpus, Merlion renders 384, fits 98.2% of them in 720 px (mermaid-dagre 81.0%, mermaid-elk 82.3%) and moves surviving nodes less after a one-line edit than either (mean 0.054, p95 0.253), per [bench/results/2026-09-22-round2.md](bench/results/2026-09-22-round2.md) at commit `5392e69`.
+Pre-1.0 ([roadmap](specs/roadmap.md)). Flowcharts, sequence diagrams, state diagrams, [Gantt schedules](docs/src/content/docs/guides/gantt-diagrams.md) and [quadrant charts](docs/src/content/docs/guides/quadrant-charts.md); any other header returns `E003`. A flowchart cycle that makes up a whole subgraph, or a whole group of connected nodes, is drawn as a [ring](docs/src/content/docs/guides/rings.md). [Charts](docs/src/content/docs/guides/charts.md) render from a `merlion-chart/1` JSON spec ([specs/chart.md](specs/chart.md)); inside `<merlion-view>` they get a crosshair readout, a legend toggle, a brush event and linked crosshairs ([specs/chart-interaction.md](specs/chart-interaction.md)). [Layer maps](docs/src/content/docs/guides/layer-maps.md) — zones of ordered rows of cards in aligned columns — render from a `merlion-layer-map/1` JSON spec ([specs/layer-map.md](specs/layer-map.md)). [Architecture maps](docs/src/content/docs/guides/architecture-maps.md) — stage columns of nested zones and icon items, with flows routed through the gutters and highlighted-path views — render from a `merlion-architecture/1` JSON spec ([specs/architecture-map.md](specs/architecture-map.md)). The npm packages publish to npm as `@fractalbox/merlion-*` ([releases](specs/supply-chain.md#releases)). Over the 390 flowcharts of the mermaid 12.0.0 corpus, Merlion renders 384, fits 98.2% of them in 720 px (mermaid-dagre 81.0%, mermaid-elk 82.3%) and moves surviving nodes less after a one-line edit than either (mean 0.054, p95 0.253), per [bench/results/2026-09-22-round2.md](bench/results/2026-09-22-round2.md) at commit `5392e69`.
 
 | Package | Path |
 |---|---|
 | `merlion-render` (core) | `crates/merlion-render` |
 | `merlion` CLI | `crates/merlion-cli` |
-| `@fractalboxdev/merlion-wasm` | `crates/merlion-wasm`, `packages/merlion-wasm` |
-| `@fractalboxdev/merlion-rehype` | `packages/merlion-rehype` |
-| `@fractalboxdev/merlion-astro` | `packages/merlion-astro` |
-| `@fractalboxdev/merlion-view` (`<merlion-view>` pan and zoom) | `packages/merlion-view` |
-| `@fractalboxdev/merlion-themes` | `packages/merlion-themes` |
+| `@fractalbox/merlion-wasm` | `crates/merlion-wasm`, `packages/merlion-wasm` |
+| `@fractalbox/merlion-rehype` | `packages/merlion-rehype` |
+| `@fractalbox/merlion-astro` | `packages/merlion-astro` |
+| `@fractalbox/merlion-view` (`<merlion-view>` pan and zoom) | `packages/merlion-view` |
+| `@fractalbox/merlion-themes` | `packages/merlion-themes` |
 
 ## Quick start
 
@@ -64,9 +64,9 @@ sh packages/merlion-wasm/scripts/build-wasm.sh          # writes packages/merlio
 
 ```js
 import { readFileSync } from "node:fs";
-import { initSync, render } from "@fractalboxdev/merlion-wasm";
+import { initSync, render } from "@fractalbox/merlion-wasm";
 
-initSync(readFileSync(new URL("./node_modules/@fractalboxdev/merlion-wasm/merlion.wasm", import.meta.url)));
+initSync(readFileSync(new URL("./node_modules/@fractalbox/merlion-wasm/merlion.wasm", import.meta.url)));
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
@@ -77,7 +77,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import rehypeMerlion from "@fractalboxdev/merlion-rehype";
+import rehypeMerlion from "@fractalbox/merlion-rehype";
 
 const html = await unified()
   .use(remarkParse)
@@ -92,7 +92,7 @@ const html = await unified()
 ```js
 // astro.config.mjs
 import { defineConfig } from "astro/config";
-import merlion from "@fractalboxdev/merlion-astro";
+import merlion from "@fractalbox/merlion-astro";
 
 export default defineConfig({
   integrations: [merlion({ stylesheet: "src/styles/diagrams.css" })],

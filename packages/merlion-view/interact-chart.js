@@ -1,4 +1,4 @@
-// @fractalboxdev/merlion-view/interact-chart: a crosshair with a value readout, a legend that
+// @fractalbox/merlion-view/interact-chart: a crosshair with a value readout, a legend that
 // hides series, a brush that reports an x range and linked crosshairs for merlion-chart/1
 // SVGs in <merlion-view> (specs/chart-interaction.md). The logic lives in
 // interact-chart-model.js and the DOM helpers it shares with interact-facet.js in

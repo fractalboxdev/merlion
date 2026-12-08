@@ -1,9 +1,9 @@
 ---
-import { initSync, render } from "@fractalboxdev/merlion-wasm";
+import { initSync, render } from "@fractalbox/merlion-wasm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalboxdev/merlion-wasm/merlion.wasm")));
+initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalbox/merlion-wasm/merlion.wasm")));
 const source = `flowchart LR
   accTitle: Request routes
   client[Client] -->|request| cache[(Cache)]
@@ -36,7 +36,7 @@ if (result.error) throw new Error("Scroll-step example fails to render");
 </div>
 
 <script>
-  import "@fractalboxdev/merlion-view/steps";
+  import "@fractalbox/merlion-view/steps";
 </script>
 
 <style>

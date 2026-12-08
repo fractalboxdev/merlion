@@ -62,7 +62,7 @@ test("every rendered corpus diagram converts to elements an HTML parser agrees w
 
 test("every chart fixture converts to elements an HTML parser agrees with", async () => {
   await loadWasmRender();
-  const { renderChart } = await import("@fractalboxdev/merlion-wasm");
+  const { renderChart } = await import("@fractalbox/merlion-wasm");
   const dir = join(REPO, "crates/merlion-render/tests/fixtures/chart");
   const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
   for (const f of files) {

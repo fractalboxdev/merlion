@@ -9,7 +9,7 @@ layout, source, renderer output and the SVG's embedded style stay unchanged.
 ## Host syntax
 
 ```html
-<script type="module">import "@fractalboxdev/merlion-view/steps";</script>
+<script type="module">import "@fractalbox/merlion-view/steps";</script>
 <merlion-view id="exchange"><!-- pre-rendered inline Merlion SVG --></merlion-view>
 <section data-merlion-step="exchange: client x25519 kdf">The first branch.</section>
 <section data-merlion-step="exchange: path kdf">The complete path through KDF.</section>
@@ -88,7 +88,7 @@ layout, source, renderer output and the SVG's embedded style stay unchanged.
 
 ## Loading and limits
 
-The page explicitly imports `@fractalboxdev/merlion-view/steps`. The base element
+The page explicitly imports `@fractalbox/merlion-view/steps`. The base element
 must not fetch it automatically. Without the import, before it runs, with JavaScript
 off, or with `interactive="off"`, the full static diagram remains visible.
 

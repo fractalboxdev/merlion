@@ -41,7 +41,7 @@ merlion render --chart teams.json -o teams.svg
 ```
 
 ```js
-import { initSync, renderChart } from "@fractalboxdev/merlion-wasm";
+import { initSync, renderChart } from "@fractalbox/merlion-wasm";
 const { svg, outline, diagnostics } = renderChart(spec, { width: 640 });
 ```
 
@@ -529,7 +529,7 @@ A chart that draws a wrong number is worse than one that does not draw. These fa
 Every item carries a `<title>` tooltip, but a tooltip shows one point at a time. Comparing two series in one month, or narrowing a year to a quarter, would otherwise mean replacing the SVG with a canvas chart. Inside [`<merlion-view>`](/guides/viewer/), a chart can be read and narrowed without that. The viewer reads the values the SVG already carries and never re-renders it:
 
 ```html
-<script type="module">import "@fractalboxdev/merlion-view";</script>
+<script type="module">import "@fractalbox/merlion-view";</script>
 
 <merlion-view link="costs">
   <svg class="merlion merlion-chart" …>…</svg>  <!-- renderChart(costs) -->
