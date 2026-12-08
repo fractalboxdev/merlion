@@ -1,9 +1,9 @@
 ---
 title: Getting started
-description: Render Mermaid flowcharts with the merlion CLI, the WebAssembly module, the rehype plugin or the Astro integration, from a checkout of the repository.
+description: Install Merlion from npm, or the merlion CLI with Cargo, and render Mermaid with the CLI, the WebAssembly module, the rehype plugin or the Astro integration.
 ---
 
-Merlion ships four ways in, all over the same core and all producing the same bytes for the same input: the `merlion` CLI, the `@fractalbox/merlion-wasm` module, the `@fractalbox/merlion-rehype` plugin and the `@fractalbox/merlion-astro` integration. The npm packages publish to the public npm registry ([releases](/reference/specs/supply-chain/#releases)). Every command below runs from a checkout, where the packages link through the workspace.
+Merlion ships four ways in, all over the same core and all producing the same bytes for the same input: the `merlion` CLI, the `@fractalbox/merlion-wasm` module, the `@fractalbox/merlion-rehype` plugin and the `@fractalbox/merlion-astro` integration. The JavaScript packages install from npm, each version with provenance ([releases](/reference/specs/supply-chain/#releases)); the CLI installs with Cargo.
 
 ```mermaid
 flowchart LR
@@ -38,12 +38,12 @@ Any other header returns `E003`.
 ## CLI
 
 ```sh
-cargo build --release -p merlion-cli
+cargo install --locked --git https://github.com/fractalboxdev/merlion merlion-cli
 echo 'flowchart LR
-  a[Source] --> b{Valid?} -->|yes| c[Render]' | target/release/merlion render > diagram.svg
-target/release/merlion render docs/page.md -o out/      # every ```mermaid block of a Markdown file
-target/release/merlion check diagram.mmd --fix          # apply the parser's repairs to the file
-target/release/merlion render diagram.mmd --json        # {svg, outline, diagnostics, fuel_used, error}
+  a[Source] --> b{Valid?} -->|yes| c[Render]' | merlion render > diagram.svg
+merlion render docs/page.md -o out/      # every ```mermaid block of a Markdown file
+merlion check diagram.mmd --fix          # apply the parser's repairs to the file
+merlion render diagram.mmd --json        # {svg, outline, diagnostics, fuel_used, error}
 ```
 
 The first render writes this diagram:
@@ -61,8 +61,8 @@ flowchart LR
 ## Stylesheet
 
 ```sh
-target/release/merlion css site.css -o site.compiled.css  # page CSS: literal values, fixed selector shapes
-target/release/merlion render d.mmd --css site.css --theme dark -o d.svg  # bake one theme into a standalone SVG
+merlion css site.css -o site.compiled.css  # page CSS: literal values, fixed selector shapes
+merlion render d.mmd --css site.css --theme dark -o d.svg  # bake one theme into a standalone SVG
 ```
 
 A stylesheet is a CSS subset that sets `--merlion-*` tokens for themes and roles. A page links only the compiled CSS; a standalone SVG carries the theme's literals baked in, so GitHub image embeds and librsvg draw it too. [Roles and stylesheets](/guides/roles-and-stylesheets/) covers the subset, and [the stylesheet flow](/how-it-works/stylesheet/) shows the compile and bake paths.
@@ -70,20 +70,24 @@ A stylesheet is a CSS subset that sets `--merlion-*` tokens for themes and roles
 ## WebAssembly
 
 ```sh
-sh packages/merlion-wasm/scripts/build-wasm.sh          # writes packages/merlion-wasm/merlion.wasm
+npm install @fractalbox/merlion-wasm
 ```
 
 ```js
 import { readFileSync } from "node:fs";
 import { initSync, render } from "@fractalbox/merlion-wasm";
 
-initSync(readFileSync(new URL("./node_modules/@fractalbox/merlion-wasm/merlion.wasm", import.meta.url)));
+initSync(readFileSync(new URL(import.meta.resolve("@fractalbox/merlion-wasm/merlion.wasm"))));
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
-In a browser, `await init()` fetches `merlion.wasm` next to the module. `render` is synchronous after initialisation and bounded by fuel, not by a clock; for source the page does not control, run it in a Web Worker through the package's `worker.js`. Options and result shapes are in `packages/merlion-wasm/index.d.ts`, the JavaScript contract every package follows. The [playground](/playground/) runs this module in the page.
+In a browser, `await init()` fetches `merlion.wasm` next to the module. `render` is synchronous after initialisation and bounded by fuel, not by a clock; for source the page does not control, run it in a Web Worker through the package's `worker.js`. Options and result shapes are in the package's `index.d.ts`, the JavaScript contract every package follows. The [playground](/playground/) runs this module in the page. In a checkout of the repository, `sh packages/merlion-wasm/scripts/build-wasm.sh` builds `merlion.wasm` in place, and the workspace links every package.
 
 ## rehype
+
+```sh
+npm install @fractalbox/merlion-rehype @fractalbox/merlion-wasm
+```
 
 ```js
 import { unified } from "unified";
@@ -103,6 +107,12 @@ const html = await unified()
 Each ```` ```mermaid ```` block becomes a `<figure>` holding the inline SVG inside `<merlion-view>`, a `<figcaption>` from `accTitle` or the front-matter `title`, and the source in a collapsed `<details>`. A block that fails to parse stays a code block and its diagnostics land on the vfile. `width=<px>` after the language in the fence (```` ```mermaid width=1600 ````) sets that block's container width. `cacheDir` keeps each block's previous render as its layout hint; the stored SVG is never inlined. With `stylesheet: "diagram.css"` the plugin compiles the stylesheet once per build and exposes the page CSS as `file.data.merlion.css`.
 
 ## Astro
+
+```sh
+npm install @fractalbox/merlion-astro @fractalbox/merlion-rehype @fractalbox/merlion-themes @fractalbox/merlion-view @fractalbox/merlion-wasm
+```
+
+The integration names the other four packages as peers at exactly its own version, so they install together.
 
 ```js
 // astro.config.mjs
