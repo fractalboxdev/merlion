@@ -10,7 +10,7 @@ A `candlestick` mark ([chart.md](../chart.md#candlesticks)) draws open, high, lo
 - Colour never carries meaning alone ([chart.md](../chart.md#series-and-colour); WCAG 2.2 success criterion 1.4.1, Use of Color). The most familiar direction colours, green and red, are the pair that readers with deuteranopia or protanopia confuse most.
 - Every chart colour is a theme token with a literal fallback ([ADR-0005](0005-css-variable-theming.md)), so light, dark and named themes restyle a chart by CSS alone.
 
-The tokens `--merlion-ok` (`#1a7f37`) and `--merlion-danger` (`#cf222e`) already exist, with values in every theme `@fractalboxdev/merlion-themes` ships, light and dark.
+The tokens `--merlion-ok` (`#1a7f37`) and `--merlion-danger` (`#cf222e`) already exist, with values in every theme `@fractalbox/merlion-themes` ships, light and dark.
 
 ## Decision
 

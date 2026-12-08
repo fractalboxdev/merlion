@@ -1,4 +1,4 @@
-# Publishes the npm packages to GitHub Packages and the attested merlion.wasm for a signed
+# Publishes the npm packages to npm with provenance and the attested merlion.wasm for a signed
 # v* tag (specs/supply-chain.md#releases). Tag pushes are the only trigger; only the publish
 # job, gated by the protected `release` environment, holds write permissions. No caches.
 name: Release
@@ -69,8 +69,7 @@ jobs:
     environment: release
     permissions:
       contents: write # the GitHub release
-      packages: write # GitHub Packages
-      id-token: write # build attestations
+      id-token: write # build attestations and npm provenance
       attestations: write
     env:
       MERLION_RELEASE: "1"
@@ -81,8 +80,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          registry-url: https://npm.pkg.github.com
-          scope: "@fractalboxdev"
+          registry-url: https://registry.npmjs.org
+          scope: "@fractalbox"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: wasm-*
@@ -110,10 +109,10 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/dist/*.tgz
-      - name: Publish to GitHub Packages
-        # GitHub Packages takes no npm --provenance; the tarballs carry the attestation above.
+      - name: Publish to npm
+        # publishConfig sets public access and provenance; the flags repeat them for the tarballs.
         env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version=${TAG#v}
           case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
@@ -124,7 +123,7 @@ jobs:
               continue
             fi
             tarball="$RUNNER_TEMP/dist/$(echo "$name" | tr -d @ | tr / -)-$version.tgz"
-            npm publish "$tarball" --tag "$dist_tag"
+            npm publish "$tarball" --tag "$dist_tag" --access public --provenance
           done
       - name: GitHub release with merlion.wasm and its checksum
         env:

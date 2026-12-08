@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { svgToHast } from "@fractalboxdev/merlion-rehype/svg-hast";
-import * as merlion from "@fractalboxdev/merlion-wasm";
+import { svgToHast } from "@fractalbox/merlion-rehype/svg-hast";
+import * as merlion from "@fractalbox/merlion-wasm";
 
 /** A spec's version key, and the WASM function that draws it. */
 export const SPEC_FORMATS = /** @type {const} */ ([
@@ -26,7 +26,7 @@ let ready = false;
 /** The WASM package, initialised on first use. */
 const wasm = () => {
   if (!ready) {
-    merlion.initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalboxdev/merlion-wasm/merlion.wasm")));
+    merlion.initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalbox/merlion-wasm/merlion.wasm")));
     ready = true;
   }
   return /** @type {Record<string, Function>} */ (/** @type {unknown} */ (merlion));

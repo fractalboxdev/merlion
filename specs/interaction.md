@@ -6,7 +6,7 @@ Two layers deliver it ([ADR-0010](adr/0010-hover-interaction.md)):
 
 | Layer | Where it lives | What it does |
 |---|---|---|
-| **Viewer layer** | `@fractalboxdev/merlion-view/interact`, loaded by `<merlion-view>` for every Merlion SVG | Click to pin a highlight (neighbourhood or transitive path), click to collapse clusters and hide nodes, a detail popover, keyboard traversal with screen-reader announcements, a hover preview. Reads only the `data-merlion-*` attributes and text the SVG already carries |
+| **Viewer layer** | `@fractalbox/merlion-view/interact`, loaded by `<merlion-view>` for every Merlion SVG | Click to pin a highlight (neighbourhood or transitive path), click to collapse clusters and hide nodes, a detail popover, keyboard traversal with screen-reader announcements, a hover preview. Reads only the `data-merlion-*` attributes and text the SVG already carries |
 | **CSS layer** (Proposed, core) | Rules in the SVG's embedded `<style>`, for diagrams of at most 128 nodes plus edges | Hover preview with JavaScript off: dims the rest and keeps the hovered element's neighbourhood at full opacity. No pinning, popover or keyboard |
 
 Both layers compute the same highlight set; the acceptance tests hold them to it ([Testing](#testing)). This spec extends [svg-output.md](svg-output.md) (data attributes, embedded rules) and [viewer.md](viewer.md) (gestures, extension hook). It reads "node" and "edge" as the classes an element carries, so a sequence diagram's participants and messages, a state diagram's states and transitions, a layer map's cards, and an architecture map's items and flows, are interactive under exactly these rules ([sequence.md](sequence.md#interaction), [state.md](state.md#interaction), [layer-map.md](layer-map.md#viewer), [architecture-map.md](architecture-map.md#viewer)).
@@ -117,7 +117,7 @@ step at the current scroll position. Step changes neither announce nor open a po
 
 ### Loading
 
-- `<merlion-view>` imports `./interact.js` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram on a page is interactive with no extra script. A chart loads `./interact-chart.js` instead ([chart-interaction.md](chart-interaction.md)). `<merlion-view interactive="off">` runs no extension and loads nothing. Pages that wrap other renderers' SVGs never fetch the module. `import "@fractalboxdev/merlion-view/interact"` loads it eagerly.
+- `<merlion-view>` imports `./interact.js` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram on a page is interactive with no extra script. A chart loads `./interact-chart.js` instead ([chart-interaction.md](chart-interaction.md)). `<merlion-view interactive="off">` runs no extension and loads nothing. Pages that wrap other renderers' SVGs never fetch the module. `import "@fractalbox/merlion-view/interact"` loads it eagerly.
 - `interact.js` imports `./interact-seq.js` for an SVG that also carries `merlion-sequence` and `./interact-state.js` for one that carries `merlion-state`, and repaints when the module arrives. Each fills in the model `interact` has already read — a sequence's activation bars, each message's outline line, the messages at the end of the keyboard's walk, and a lit set for every fragment and box ([sequence.md](sequence.md#interaction)); a state machine's label-less state names, the walk in declaration order with each composite ahead of the states it holds, each note joined to its state, and a lit set for every composite state ([state.md](state.md#interaction)) — so the interaction module holds the extension points and no rule of either diagram type, and a page of flowcharts fetches neither the rules nor their bytes.
 - The module registers through the base element's extension hook, `MerlionView.extend(fn)`: `fn(host, svg)` runs whenever a host adopts an SVG and returns a cleanup function, called when the SVG changes, the host disconnects or `interactive` becomes `"off"`. A `view` method on the returned function runs after every view change.
 - The base element provides the viewer chrome that extensions share ([viewer.md](viewer.md#extension-hook)): `tip(el, build)` (the popover), `say(text)` (the live region), `tap(e)` (click qualification) and `MerlionView.style(css)` (rules for the slotted SVG).
@@ -283,7 +283,7 @@ The popover never overlaps `E`. Every view change (zoom, pan, fullscreen, resize
 
 | Item | Budget |
 |---|---|
-| `@fractalboxdev/merlion-view/interact`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
+| `@fractalbox/merlion-view/interact`, minified + gzip | ≤ 3.5 KB, enforced by `scripts/size.mjs` |
 | Its detail module, loaded only for authored details | ≤ 1.25 KB, enforced by the same script |
 | Its sequence module, loaded only for a sequence diagram | ≤ 1.25 KB (984 B), enforced by the same script |
 | Its state module, loaded only for a state diagram | ≤ 1.25 KB (1,055 B), enforced by the same script |

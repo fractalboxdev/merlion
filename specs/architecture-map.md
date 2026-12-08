@@ -292,7 +292,7 @@ Ordering API → Email service [Sends mail]
 
 ## Viewer
 
-`<merlion-view>` loads `@fractalboxdev/merlion-view/interact` for an architecture map as for any Merlion SVG ([viewer.md](viewer.md#interaction)), and the module applies to it without change: the root has class `merlion` and no `merlion-chart`, and every `.merlion-edge` carries `data-merlion-from` and `data-merlion-to`.
+`<merlion-view>` loads `@fractalbox/merlion-view/interact` for an architecture map as for any Merlion SVG ([viewer.md](viewer.md#interaction)), and the module applies to it without change: the root has class `merlion` and no `merlion-chart`, and every `.merlion-edge` carries `data-merlion-from` and `data-merlion-to`.
 
 - **Pin.** A tap on an item pins it: the item, its flows and their other items stay lit and the rest dims. A flow to a zone or a column lights no item at that end. Shift+tap lights the transitive path upstream and downstream. A second tap, a background tap or Esc clears the pin.
 - **Popover.** The heading is the item's label, with a list item's entries; the body is its detail lines, its zone path, and its flows with their labels.

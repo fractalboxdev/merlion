@@ -14,7 +14,7 @@ Render a flowchart, sequence or state diagram to inline SVG at build time, then 
 it in a named `<merlion-view>`. Import the steps entry in the page's JavaScript bundle:
 
 ```js
-import "@fractalboxdev/merlion-view/steps";
+import "@fractalbox/merlion-view/steps";
 ```
 
 The example uses two request routes. The Mermaid source is ordinary Mermaid:
