@@ -1,6 +1,6 @@
 {
   "name": "@fractalbox/merlion-rehype",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "rehype plugin rendering Mermaid code blocks to static, themeable, accessible SVG at build time.",
   "license": "MIT",
   "repository": {
@@ -50,7 +50,7 @@
   },
   "dependencies": {},
   "peerDependencies": {
-    "@fractalbox/merlion-wasm": "0.5.0"
+    "@fractalbox/merlion-wasm": "0.6.0"
   },
   "peerDependenciesMeta": {
     "@fractalbox/merlion-wasm": {
