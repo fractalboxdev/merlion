@@ -60,7 +60,11 @@ The mixed roles live inside `@supports (color: color-mix(in oklab, #000, #fff))`
 | `[data-theme="harbour"]` | Warm paper with navy ink and a brick accent |
 | `[data-theme="lantern"]` | Plum night with parchment text and an amber accent |
 
-Link it once per page, before any stylesheet of your own:
+Install it, then link it once per page, before any stylesheet of your own:
+
+```sh
+npm install @fractalbox/merlion-themes
+```
 
 ```html
 <link rel="stylesheet" href="/node_modules/@fractalbox/merlion-themes/merlion-themes.css" />

@@ -37,12 +37,12 @@ The same commands, with what each produces, are in [Getting started](docs/src/co
 ### CLI
 
 ```sh
-cargo build --release -p merlion-cli
+cargo install --locked --git https://github.com/fractalboxdev/merlion merlion-cli
 echo 'flowchart LR
-  a[Source] --> b{Valid?} -->|yes| c[Render]' | target/release/merlion render > diagram.svg
-target/release/merlion render docs/page.md -o out/      # every ```mermaid block of a Markdown file
-target/release/merlion check diagram.mmd --fix          # apply the parser's repairs to the file
-target/release/merlion render diagram.mmd --json        # {svg, outline, diagnostics, fuel_used, error}
+  a[Source] --> b{Valid?} -->|yes| c[Render]' | merlion render > diagram.svg
+merlion render docs/page.md -o out/      # every ```mermaid block of a Markdown file
+merlion check diagram.mmd --fix          # apply the parser's repairs to the file
+merlion render diagram.mmd --json        # {svg, outline, diagnostics, fuel_used, error}
 ```
 
 Re-rendering onto an existing output file uses it as the layout hint, so nodes keep their positions across edits. `--font embed` inlines an Inter subset for standalone files. Exit codes: `0` rendered, `1` failed, `2` usage error, `3` input over a limit.
@@ -52,25 +52,29 @@ Diagrams are coloured by default: decisions take `warn`, stores `store`, termina
 ### Stylesheet
 
 ```sh
-target/release/merlion css site.css -o site.compiled.css  # page CSS: literal values, fixed selector shapes
-target/release/merlion render d.mmd --css site.css --theme dark -o d.svg  # bake one theme into a standalone SVG
+merlion css site.css -o site.compiled.css  # page CSS: literal values, fixed selector shapes
+merlion render d.mmd --css site.css --theme dark -o d.svg  # bake one theme into a standalone SVG
 ```
 
 ### WebAssembly
 
 ```sh
-sh packages/merlion-wasm/scripts/build-wasm.sh          # writes packages/merlion-wasm/merlion.wasm
+npm install @fractalbox/merlion-wasm
 ```
 
 ```js
 import { readFileSync } from "node:fs";
 import { initSync, render } from "@fractalbox/merlion-wasm";
 
-initSync(readFileSync(new URL("./node_modules/@fractalbox/merlion-wasm/merlion.wasm", import.meta.url)));
+initSync(readFileSync(new URL(import.meta.resolve("@fractalbox/merlion-wasm/merlion.wasm"))));
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
 ### rehype
+
+```sh
+npm install @fractalbox/merlion-rehype @fractalbox/merlion-wasm
+```
 
 ```js
 import { unified } from "unified";
@@ -88,6 +92,10 @@ const html = await unified()
 ```
 
 ### Astro
+
+```sh
+npm install @fractalbox/merlion-astro @fractalbox/merlion-rehype @fractalbox/merlion-themes @fractalbox/merlion-view @fractalbox/merlion-wasm
+```
 
 ```js
 // astro.config.mjs

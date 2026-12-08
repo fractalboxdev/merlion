@@ -5,6 +5,10 @@ description: "<merlion-view> adds pan, zoom, fullscreen and semantic zoom to any
 
 `<merlion-view>` is a custom element from `@fractalbox/merlion-view` that adds pan, zoom and fullscreen to the SVG inside it. It is optional: without JavaScript, or before the element upgrades, the SVG renders as a normal static diagram. It is independent of the renderer and wraps any inline SVG, mermaid's included.
 
+```sh
+npm install @fractalbox/merlion-view
+```
+
 ```html
 <script type="module">import "@fractalbox/merlion-view";</script>
 
