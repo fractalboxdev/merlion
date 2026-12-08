@@ -6,7 +6,7 @@ An Astro integration that draws your Markdown's Mermaid blocks as static, themea
 npm install @fractalbox/merlion-astro @fractalbox/merlion-rehype @fractalbox/merlion-themes @fractalbox/merlion-view @fractalbox/merlion-wasm
 ```
 
-The integration names the other four packages as peers at exactly its own version, so they install together.
+The integration's peers are the rehype plugin, the themes and the viewer, and the plugin's peer is the WebAssembly module, each at exactly the same version, so the five install together.
 
 ```js
 // astro.config.mjs
