@@ -58,8 +58,8 @@ const initial = `flowchart LR
 <script>
   // scripts/prepare.mjs copies the glue and WASM side by side so init() can resolve
   // the module relative to the glue's URL at runtime.
-  import type { Diagnostic, RenderResult } from "@fractalbox/merlion-wasm";
-  type Wasm = typeof import("@fractalbox/merlion-wasm");
+  import type { Diagnostic, RenderResult } from "@fractalboxdev/merlion-wasm";
+  type Wasm = typeof import("@fractalboxdev/merlion-wasm");
 
   const $ = <T extends HTMLElement>(sel: string): T => {
     const el = document.querySelector<T>(sel);

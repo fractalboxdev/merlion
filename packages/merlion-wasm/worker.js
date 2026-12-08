@@ -1,7 +1,7 @@
 // Web Worker entry: runs `render`/`check`/`renderChart`/`checkChart`/`renderLayerMap`/
 // `checkLayerMap`/`renderArchitecture`/`checkArchitecture`/`compileStylesheet` off the main
 // thread
-// (specs/integrations.md#fractalboxmerlion-wasm).
+// (specs/integrations.md#fractalboxdevmerlion-wasm).
 //
 // Request:  { id, type: "render" | "check" | "renderChart" | "checkChart" |
 //             "renderLayerMap" | "checkLayerMap" | "renderArchitecture" | "checkArchitecture" |

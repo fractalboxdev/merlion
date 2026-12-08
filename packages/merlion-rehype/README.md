@@ -1,9 +1,9 @@
-# @fractalbox/merlion-rehype
+# @fractalboxdev/merlion-rehype
 
 A rehype plugin that renders every ```` ```mermaid ```` block to inline SVG at build time, so no Mermaid runtime ships to the page. Works with `unified()` and with Astro's Sätteri processor.
 
 ```sh
-npm install @fractalbox/merlion-rehype @fractalbox/merlion-wasm
+npm install @fractalboxdev/merlion-rehype @fractalboxdev/merlion-wasm
 ```
 
 ```js
@@ -11,7 +11,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import rehypeMerlion from "@fractalbox/merlion-rehype";
+import rehypeMerlion from "@fractalboxdev/merlion-rehype";
 
 const html = await unified()
   .use(remarkParse)

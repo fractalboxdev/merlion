@@ -1,13 +1,13 @@
-# @fractalbox/merlion-view
+# @fractalboxdev/merlion-view
 
 `<merlion-view>` adds pan, zoom and fullscreen to any inline SVG diagram, Mermaid's included. On Merlion's own output it also highlights what you click, and gives charts a crosshair, legend toggle and brush. No dependencies, at most 6 KB gzipped.
 
 ```sh
-npm install @fractalbox/merlion-view
+npm install @fractalboxdev/merlion-view
 ```
 
 ```html
-<script type="module">import "@fractalbox/merlion-view";</script>
+<script type="module">import "@fractalboxdev/merlion-view";</script>
 
 <merlion-view>
   <svg class="merlion merlion-flowchart" viewBox="0 0 …">…</svg>

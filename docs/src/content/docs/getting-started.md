@@ -3,7 +3,7 @@ title: Getting started
 description: Install Merlion from npm, or the merlion CLI with Cargo, and render Mermaid with the CLI, the WebAssembly module, the rehype plugin or the Astro integration.
 ---
 
-Merlion ships four ways in, all over the same core and all producing the same bytes for the same input: the `merlion` CLI, the `@fractalbox/merlion-wasm` module, the `@fractalbox/merlion-rehype` plugin and the `@fractalbox/merlion-astro` integration. The JavaScript packages install from npm, each version with provenance ([releases](/reference/specs/supply-chain/#releases)); the CLI installs with Cargo.
+Merlion ships four ways in, all over the same core and all producing the same bytes for the same input: the `merlion` CLI, the `@fractalboxdev/merlion-wasm` module, the `@fractalboxdev/merlion-rehype` plugin and the `@fractalboxdev/merlion-astro` integration. The JavaScript packages install from npm, each version with provenance ([releases](/reference/specs/supply-chain/#releases)); the CLI installs with Cargo.
 
 ```mermaid
 flowchart LR
@@ -70,14 +70,14 @@ A stylesheet is a CSS subset that sets `--merlion-*` tokens for themes and roles
 ## WebAssembly
 
 ```sh
-npm install @fractalbox/merlion-wasm
+npm install @fractalboxdev/merlion-wasm
 ```
 
 ```js
 import { readFileSync } from "node:fs";
-import { initSync, render } from "@fractalbox/merlion-wasm";
+import { initSync, render } from "@fractalboxdev/merlion-wasm";
 
-initSync(readFileSync(new URL(import.meta.resolve("@fractalbox/merlion-wasm/merlion.wasm"))));
+initSync(readFileSync(new URL(import.meta.resolve("@fractalboxdev/merlion-wasm/merlion.wasm"))));
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
@@ -86,7 +86,7 @@ In a browser, `await init()` fetches `merlion.wasm` next to the module. `render`
 ## rehype
 
 ```sh
-npm install @fractalbox/merlion-rehype @fractalbox/merlion-wasm
+npm install @fractalboxdev/merlion-rehype @fractalboxdev/merlion-wasm
 ```
 
 ```js
@@ -94,7 +94,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import rehypeMerlion from "@fractalbox/merlion-rehype";
+import rehypeMerlion from "@fractalboxdev/merlion-rehype";
 
 const html = await unified()
   .use(remarkParse)
@@ -109,7 +109,7 @@ Each ```` ```mermaid ```` block becomes a `<figure>` holding the inline SVG insi
 ## Astro
 
 ```sh
-npm install @fractalbox/merlion-astro @fractalbox/merlion-rehype @fractalbox/merlion-themes @fractalbox/merlion-view @fractalbox/merlion-wasm
+npm install @fractalboxdev/merlion-astro @fractalboxdev/merlion-rehype @fractalboxdev/merlion-themes @fractalboxdev/merlion-view @fractalboxdev/merlion-wasm
 ```
 
 The integration's peers are the rehype plugin, the themes and the viewer, and the plugin's peer is the WebAssembly module, each at exactly the same version, so the five install together.
@@ -117,7 +117,7 @@ The integration's peers are the rehype plugin, the themes and the viewer, and th
 ```js
 // astro.config.mjs
 import { defineConfig } from "astro/config";
-import merlion from "@fractalbox/merlion-astro";
+import merlion from "@fractalboxdev/merlion-astro";
 
 export default defineConfig({
   integrations: [merlion({ stylesheet: "src/styles/diagrams.css" })],

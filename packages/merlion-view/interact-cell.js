@@ -1,4 +1,4 @@
-// Heatmap support for @fractalbox/merlion-view/interact-chart (specs/chart-interaction.md#heatmaps).
+// Heatmap support for @fractalboxdev/merlion-view/interact-chart (specs/chart-interaction.md#heatmaps).
 // `interact-chart` imports this on demand, for a chart whose root carries `data-merlion-fill-type`
 // only, so a page of other charts never fetches it. A heatmap has two band axes and no series:
 // each cell is an entry of its own. Pointing at a cell or its label outlines the cell, reads it
