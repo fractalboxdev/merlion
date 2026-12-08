@@ -37,7 +37,7 @@ Three passes. Pass 1 is mandatory; passes 2 and 3 are optional and stop when the
 
 1. **Layer sweeps.** Alternate downward and upward sweeps ordering each layer by the median of its neighbours' positions, with the barycenter as the tie-breaker, and stop after 24 sweeps or after 4 sweeps without improvement. Transpose adjacent nodes greedily after each sweep.
 2. **Exact refinement.** For each adjacent pair of layers with at most `k = 8` crossings between them, solve one-sided crossing minimisation exactly (the other layer fixed) by branch and bound over the pairwise crossing matrix, and keep the result if it lowers the total. One-sided crossing minimisation is fixed-parameter tractable in the number of crossings k, in O(φ^k · n²) time with φ the golden ratio (Dujmović and Whitesides, 2004); at k ≤ 8 the search stays small, and it draws fuel like every other pass. The engine refines one pair at a time and never solves more than two layers jointly: exact multi-layer minimisation has no subexponential algorithm for 5 or more layers unless the Exponential Time Hypothesis fails (Fomin et al., SODA 2026). The `k` threshold is a default to be tuned by the benchmark.
-3. **Local objective.** Reorder to lower the maximum number of crossings on any single edge without raising the total, using the median heuristic with the tie-breaking rule of Giannopoulos et al. (2025), which is a 3-approximation for the one-sided local objective.
+3. **Local objective.** Keep an allowed adjacent-node swap when it lowers the maximum crossings on a single segment across the affected layer gaps and preserves the total. [ADR-0029](adr/0029-local-crossing-minimisation.md) records the choice of adjacent swaps.
 
 ### 4. Coordinate assignment
 
@@ -137,7 +137,6 @@ Sequence, gantt, timeline, pie, XY, packet and kanban do no graph layout. Each h
 - P. Eades, X. Lin, W. F. Smyth. *A Fast and Effective Heuristic for the Feedback Arc Set Problem.* IPL, 1993.
 - V. Dujmović, S. Whitesides. *An Efficient Fixed Parameter Tractable Algorithm for 1-Sided Crossing Minimization.* Algorithmica 40:15–31, 2004. [doi:10.1007/s00453-004-1093-2](https://link.springer.com/article/10.1007/s00453-004-1093-2)
 - F. V. Fomin et al. *Tight Parameterized (In)tractability of Layered Crossing Minimization: Subexponential Algorithms and Kernelization.* SODA 2026. [arXiv:2510.13335](https://arxiv.org/abs/2510.13335)
-- P. Giannopoulos et al. *One-Sided Local Crossing Minimization.* [arXiv:2510.00331](https://arxiv.org/abs/2510.00331)
 - P. Schaad, T. Ben-Nun, T. Hoefler. *VEIL: Reading Control Flow Graphs Like Code.* [arXiv:2511.05066](https://arxiv.org/abs/2511.05066)
 - Z. Alsuwaykit et al. *ARCOL: Aspect Ratio Constrained Orthogonal Layout.* [arXiv:2603.29618](https://arxiv.org/abs/2603.29618)
 - L. Nachmanson, X. Chen. *Browsing Large Graphs with Tile Pyramids and Sleeve Routing in the Browser.* [arXiv:2605.17498](https://arxiv.org/abs/2605.17498)
