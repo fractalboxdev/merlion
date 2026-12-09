@@ -18,7 +18,7 @@ export default defineConfig({
 });
 ```
 
-It loads the theme and font stylesheets on every page and the `<merlion-view>` element only on pages with a diagram. Diagnostics go to the Astro logger with the file's line and column. `.mdx` pages work too.
+It loads the theme and font stylesheets on every page and the `<merlion-view>` element only on pages with a diagram. Diagnostics go to the Astro logger with the file's line and column. `.mdx` pages work too. `playground: "<url>"` puts an "Edit in playground" link beside each diagram's source.
 
 - [Getting started](https://merlion.fractalbox.dev/getting-started/#astro)
 - [Source](https://github.com/fractalboxdev/merlion/tree/main/packages/merlion-astro)

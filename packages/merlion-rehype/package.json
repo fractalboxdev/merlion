@@ -26,6 +26,14 @@
     "./svg-hast": {
       "types": "./svg-hast.d.ts",
       "default": "./svg-hast.js"
+    },
+    "./playground-link": {
+      "types": "./playground-link.d.ts",
+      "default": "./playground-link.js"
+    },
+    "./playground-read": {
+      "types": "./playground-read.d.ts",
+      "default": "./playground-read.js"
     }
   },
   "types": "./index.d.ts",
@@ -37,6 +45,10 @@
     "session.js",
     "svg-hast.js",
     "svg-hast.d.ts",
+    "playground-link.js",
+    "playground-link.d.ts",
+    "playground-read.js",
+    "playground-read.d.ts",
     "fnv.js",
     "cache.js",
     "stylesheet.js",

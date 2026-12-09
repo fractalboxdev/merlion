@@ -30,6 +30,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { playgroundHref } from "@fractalboxdev/merlion-rehype/playground-link";
 
 const DOCS = fileURLToPath(new URL("..", import.meta.url));
 const REPO = join(DOCS, "..");
@@ -50,6 +51,9 @@ const GUIDES = join(DOCS, "src", "gallery", "guides.json");
 const GENERATED = join(DOCS, "src", "generated");
 const GALLERY = join(DOCS, "src", "content", "docs", "gallery");
 const PUBLIC = join(DOCS, "public");
+
+/** The playground page; diagrams link to it with their source (astro.config.mjs). */
+export const PLAYGROUND = "/playground/";
 
 /** The roles fixture shown in the roles section. */
 export const ROLE_FIXTURES = ["two-tier-roles"];
@@ -262,9 +266,14 @@ const readEntry = (e, where) => {
   return { ...e, ...kind, kind: e.kind, source: kind.source, text: readFileSync(join(REPO, e.file), "utf8") };
 };
 
+/** The playground link for a manifest entry: Mermaid only, at the tile's width; else null. */
+export const playgroundOf = (e) =>
+  e.source === "mermaid" && !e.view ? playgroundHref(PLAYGROUND, { source: e.text, width: e.width ?? 560 }) : null;
+
 /** Draws one entry; `error` names a failure. */
 const drawEntry = (wasm, e, id) => {
-  const res = wasm[e.render](e.text, { width: e.width ?? 560, idPrefix: id, ...(e.view ? { view: e.view } : {}) });
+  const width = e.width ?? 560;
+  const res = wasm[e.render](e.text, { width, idPrefix: id, ...(e.view ? { view: e.view } : {}) });
   const error = res.svg === null ? `${e.file}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : null;
   return {
     kind: e.kind,
@@ -273,6 +282,7 @@ const drawEntry = (wasm, e, id) => {
     title: e.title,
     file: e.file,
     href: e.href ?? null,
+    playground: playgroundOf(e),
     size: e.size ?? null,
     svg: res.svg,
     error,

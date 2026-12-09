@@ -7,8 +7,9 @@ import { cacheKey, contentHash, idPrefix } from "./fnv.js";
 import { CacheRefused, openCache, readEntry, writeEntry } from "./cache.js";
 import { readStylesheet, StylesheetRefused } from "./stylesheet.js";
 import { svgToHast } from "./svg-hast.js";
+import { playgroundHref } from "./playground-link.js";
 
-const DEFAULTS = { width: 720, strict: false, source: "details", viewer: true, fontCss: false };
+const DEFAULTS = { width: 720, strict: false, source: "details", viewer: true, fontCss: false, playground: false };
 
 const text = (value) => ({ type: "text", value });
 const el = (tagName, properties, children) => ({ type: "element", tagName, properties, children });
@@ -104,6 +105,10 @@ export const normalise = (options) => {
   }
   if (o.source !== "details" && o.source !== "none") {
     throw new TypeError('merlion-rehype: `source` must be "details" or "none"');
+  }
+  o.playground ??= false;
+  if (o.playground !== false && !(typeof o.playground === "string" && o.playground.length > 0)) {
+    throw new TypeError("merlion-rehype: `playground` must be the playground's URL or false");
   }
   if (o.render !== undefined && typeof o.render !== "function") throw new TypeError("merlion-rehype: `render` must be a function");
   if (o.stylesheet !== undefined && typeof o.stylesheet !== "string") {
@@ -336,13 +341,23 @@ export const createSession = (options) => {
           const children = [o.viewer ? el("merlion-view", {}, [graphic]) : graphic];
           const title = diagramTitle(source);
           if (title) children.push(el("figcaption", {}, [text(title)]));
+          const sourceRow = [];
           if (o.source === "details") {
-            children.push(
+            sourceRow.push(
               el("details", {}, [
                 el("summary", {}, [text("Diagram source")]),
                 el("pre", {}, [el("code", { className: ["language-mermaid"] }, [text(source)])]),
               ]),
             );
+          }
+          if (o.playground) {
+            // Beside the <summary>, not inside it: a link in a summary nests one control in
+            // another and toggles the <details> when followed.
+            const href = playgroundHref(o.playground, { source, width, direction: o.direction });
+            sourceRow.push(el("a", { className: ["merlion-playground"], href }, [text("Edit in playground")]));
+            children.push(el("div", { className: ["merlion-source"] }, sourceRow));
+          } else {
+            children.push(...sourceRow);
           }
           return { node: el("figure", { id: `diagram-${n}`, className: ["merlion-figure"] }, children), messages };
         },

@@ -106,6 +106,11 @@ test("markdown with mermaid fences renders figures and escapes caption and sourc
     html,
   );
   assert.ok(html.includes('<code class="language-js">'), "other fences stay");
+  const linked = String(await pipeline({ render, playground: "/playground/" }).process(new VFile({ value: md, path: "/site/docs/x.md", cwd: "/site" })));
+  assert.match(
+    linked,
+    /<div class="merlion-source"><details><summary>Diagram source<\/summary><pre><code class="language-mermaid">flowchart LR\n[\s\S]*?<\/details><a class="merlion-playground" href="\/playground\/#src=[A-Za-z0-9_-]+&#x26;width=720">Edit in playground<\/a><\/div><\/figure>/,
+  );
   // The broken block stays a code block and its diagnostic points into the file.
   assert.ok(html.includes('<pre><code class="language-mermaid">flowchart LR\n  a -->> BROKEN\n</code></pre>'), html);
   const [m] = file.messages;

@@ -104,7 +104,7 @@ const html = await unified()
   .process("```mermaid\nflowchart LR\n  a --> b\n```\n");
 ```
 
-Each ```` ```mermaid ```` block becomes a `<figure>` holding the inline SVG inside `<merlion-view>`, a `<figcaption>` from `accTitle` or the front-matter `title`, and the source in a collapsed `<details>`. A block that fails to parse stays a code block and its diagnostics land on the vfile. `width=<px>` after the language in the fence (```` ```mermaid width=1600 ````) sets that block's container width. `cacheDir` keeps each block's previous render as its layout hint; the stored SVG is never inlined. With `stylesheet: "diagram.css"` the plugin compiles the stylesheet once per build and exposes the page CSS as `file.data.merlion.css`.
+Each ```` ```mermaid ```` block becomes a `<figure>` holding the inline SVG inside `<merlion-view>`, a `<figcaption>` from `accTitle` or the front-matter `title`, and the source in a collapsed `<details>`. A block that fails to parse stays a code block and its diagnostics land on the vfile. `width=<px>` after the language in the fence (```` ```mermaid width=1600 ````) sets that block's container width. `cacheDir` keeps each block's previous render as its layout hint; the stored SVG is never inlined. With `stylesheet: "diagram.css"` the plugin compiles the stylesheet once per build and exposes the page CSS as `file.data.merlion.css`. With `playground: "/playground/"` each figure also gets an **Edit in playground** link beside its source; the URL fragment carries the source and the block's width ([playground links](/reference/specs/integrations/#playground-links)).
 
 ## Astro
 
@@ -128,7 +128,7 @@ The integration registers the plugin with the configured Markdown processor: Ast
 
 `.mdx` pages work the same way: `@astrojs/mdx` inherits the plugin from `markdown.rehypePlugins`. Passing `rehypePlugins` to `mdx()` replaces that inherited list, so a config that sets it lists `rehypeMerlion` itself: `mdx({ rehypePlugins: [[rehypeMerlion, { fontCss: true }], ...] })`.
 
-This site is built that way. `docs/astro.config.mjs` registers the integration after Starlight with `stylesheet: "src/styles/diagrams.css"`, which maps Merlion's roles onto Starlight's colours; every diagram on the site, [the specs](/reference/specs/) included, is a ```` ```mermaid ```` block rendered at build time.
+This site is built that way. `docs/astro.config.mjs` registers the integration after Starlight with `stylesheet: "src/styles/diagrams.css"`, which maps Merlion's roles onto Starlight's colours, and `playground: "/playground/"`, which links each diagram to the [playground](/playground/); every diagram on the site, [the specs](/reference/specs/) included, is a ```` ```mermaid ```` block rendered at build time.
 
 ## Next
 

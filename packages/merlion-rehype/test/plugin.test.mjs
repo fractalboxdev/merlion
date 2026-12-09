@@ -4,6 +4,7 @@ import { VFile } from "vfile";
 import { loadWasmRender } from "../wasm.js";
 import rehypeMerlion, { diagramTitle } from "../index.js";
 import { idPrefix } from "../fnv.js";
+import { readPlaygroundHash } from "../playground-read.js";
 import { el, text, root, mermaidBlock, fakeRender } from "./helpers.mjs";
 
 const SRC = "flowchart LR\n  a --> b\n";
@@ -206,6 +207,8 @@ test("rejects invalid options", () => {
   assert.throws(() => rehypeMerlion({ direction: "up" }), /direction/);
   assert.throws(() => rehypeMerlion({ source: "inline" }), /source/);
   assert.throws(() => rehypeMerlion({ width: -1 }), /width/);
+  assert.throws(() => rehypeMerlion({ playground: "" }), /playground/);
+  assert.throws(() => rehypeMerlion({ playground: true }), /playground/);
 });
 
 // A fence's info string after the language (```mermaid width=1600) sets that block's
@@ -234,4 +237,49 @@ test("an invalid width in the fence meta is reported and the block renders at th
   const meta = file.messages.filter((m) => m.ruleId === "fence-meta");
   assert.equal(meta.length, 2);
   assert.match(meta[0].reason, /width=wide/);
+});
+
+test("`playground` puts an edit link beside the source, carrying the source and the block's width", async () => {
+  const { render } = fakeRender();
+  const { tree } = await run(root(withMeta(SRC, "width=1600"), mermaidBlock(SRC)), {
+    render,
+    width: 640,
+    direction: "source",
+    playground: "/playground/",
+  });
+  const links = [];
+  for (const figure of tree.children) {
+    const row = figure.children.at(-1);
+    assert.deepEqual(row.properties, { className: ["merlion-source"] });
+    const [details, a] = row.children;
+    assert.equal(details.tagName, "details");
+    assert.equal(a.tagName, "a");
+    assert.deepEqual(a.properties.className, ["merlion-playground"]);
+    assert.deepEqual(a.children, [text("Edit in playground")]);
+    assert.ok(a.properties.href.startsWith("/playground/#src="), a.properties.href);
+    links.push(await readPlaygroundHash(new URL(a.properties.href, "https://x.test").hash));
+  }
+  assert.deepEqual(links, [
+    { source: SRC, width: 1600, direction: "source" },
+    { source: SRC, width: 640, direction: "source" },
+  ]);
+});
+
+test("with `source: \"none\"` the source row holds only the playground link", async () => {
+  const { render } = fakeRender();
+  const { tree } = await run(root(mermaidBlock(SRC)), { render, source: "none", playground: "/playground/" });
+  const row = tree.children[0].children.at(-1);
+  assert.deepEqual(
+    row.children.map((c) => c.tagName),
+    ["a"],
+  );
+});
+
+test("without `playground` the figure has no link and no source row", async () => {
+  const { render } = fakeRender();
+  const { tree } = await run(root(mermaidBlock(SRC)), { render });
+  assert.deepEqual(
+    tree.children[0].children.map((c) => c.tagName),
+    ["merlion-view", "details"],
+  );
 });

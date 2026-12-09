@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries, showcaseEntries } from "../scripts/prepare.mjs";
+import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries, playgroundOf, showcaseEntries } from "../scripts/prepare.mjs";
+import { readPlaygroundHash } from "@fractalboxdev/merlion-rehype/playground-read";
 import { formatOf } from "../src/lib/spec-figures.mjs";
 import { check } from "../../scripts/check-docs-alignment.mjs";
 import { headingAndLead, specHref, specId, SPECS_BASE } from "../src/lib/specs.mjs";
@@ -177,4 +178,19 @@ test("the JSON guides' spec examples are whole specs that render", () => {
   }
   assert.equal(formatOf('{ "x": 1 }'), null);
   assert.equal(formatOf("not json"), null);
+});
+
+test("each Mermaid showcase tile links to the playground with its fixture and width; JSON tiles do not", async () => {
+  let mermaid = 0;
+  for (const e of Object.values(showcaseEntries()).flat()) {
+    const href = playgroundOf(e);
+    if (e.source !== "mermaid") {
+      assert.equal(href, null, e.file);
+      continue;
+    }
+    mermaid++;
+    assert.ok(href.startsWith("/playground/#"), href);
+    assert.deepEqual(await readPlaygroundHash(href.slice(href.indexOf("#"))), { source: e.text, width: e.width ?? 560 }, e.file);
+  }
+  assert.ok(mermaid >= 12, `${mermaid} Mermaid tiles`);
 });

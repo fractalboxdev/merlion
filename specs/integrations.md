@@ -137,6 +137,7 @@ unified().use(remarkParse).use(remarkRehype).use(rehypeMerlion, {
   viewer: true,        // wrap each SVG in <merlion-view>
   fontCss: true,       // the page loads @fractalboxdev/merlion-themes/merlion-font.css; silences the font warning
   stylesheet: "diagram.css", // compiled once per build; never passed to inline renders
+  playground: "/playground/", // or false (the default): an "Edit in playground" link beside the source
 });
 ```
 
@@ -150,6 +151,8 @@ unified().use(remarkParse).use(remarkRehype).use(rehypeMerlion, {
   </figure>
   ```
 
+  With `playground` set, the source row is a `<div class="merlion-source">` holding the `<details>` (absent under `source: "none"`) and `<a class="merlion-playground" href="{playground link}">Edit in playground</a>`. The link sits beside `<summary>`, not inside it: a link in a summary nests one control in another and toggles the `<details>` when followed. Without `playground`, the figure is exactly the markup above.
+
 - It walks the tree by hand, so it has no `unist-util-visit` dependency; `@types/hast` is a development dependency only.
 - It passes `idPrefix` = `m` + the first 8 hex characters of FNV-1a 64 over the file's path relative to the project root + `-` + `n`, so diagrams from several files on one page keep unique ids ([svg-output.md](svg-output.md#ids-and-data-attributes)).
 - The SVG enters the tree as hast elements parsed from the core's output. The core's serialiser writes a closed grammar ([svg-output.md](svg-output.md#text): double-quoted attributes, self-closing empty elements, `&amp;` `&lt;` `&gt;` `&quot;` and numeric references, no comments or CDATA), so a parser of about 60 lines with no dependencies covers it, and property names follow the hast SVG schema (`stroke-width` → `strokeWidth`, `data-merlion-rank` → `dataMerlionRank`). Elements rather than a `raw` string make the figure valid for hosts that compile hast instead of serialising it: MDX compiles hast to JSX and rejects `raw`. Input outside the grammar stays a `raw` node with a `svg-hast` warning, and so does `<` in `<style>` text: HTML serialisers write that text verbatim, so a decoded `<` could end the element, while the escaped raw string cannot. `figcaption` and the `<details>` source are hast text nodes, so the serialiser escapes them.
@@ -159,6 +162,26 @@ unified().use(remarkParse).use(remarkRehype).use(rehypeMerlion, {
 - `stylesheet` is read under the CLI's [file handling](#file-handling) rules (inside `root`, not a symbolic link, at most 64 KiB from its metadata), compiled once per plugin instance through `compileStylesheet` (the `compileStylesheet` option replaces the WASM compiler), and exposed as `file.data.merlion.css` on files with a diagram. Its warnings and errors are reported once, on the first such file, with the stylesheet's path and position; under `strict` an error fails that file. Inline diagrams are rendered without a palette; the page's cascade themes them.
 - The fence's info string after the language carries per-block options as `key=value` words: `width=<px>` (a positive number) sets that block's container width (```` ```mermaid width=1600 ````) and enters the cache hash. An invalid value is reported with rule `fence-meta` and the block renders at `width`; other keys are ignored.
 - `@fractalboxdev/merlion-rehype/satteri` exports the same rendering as a Sätteri hast plugin factory (`hastPlugins`, Astro 7's default Markdown processor), with the same figure, ids, cache and stylesheet handling. Sätteri has no vfile, so every message goes to `onMessage({ reason, ruleId, file, line, column, fatal })`, by default `console.warn` as `file:line:col: reason`; a fatal message (an error under `strict`) throws and fails the document.
+
+### Playground links
+
+A playground link opens a diagram in an editor page with the render options that shape its layout. The fragment carries them, so a static page reads the link and no diagram source reaches a server:
+
+```
+{playground}#src={base64url(deflate-raw(UTF-8 source))}&width={px}[&direction=source]
+```
+
+| Key | Value |
+|---|---|
+| `src` | The source's UTF-8 bytes, compressed with raw DEFLATE (RFC 1951) and encoded as base64url without padding. |
+| `width` | The block's render width in px: the fence's `width=` or the plugin's `width`. Container fit and `direction: "auto"` depend on it, so the playground lays the diagram out as the page did. |
+| `direction` | `source` when the plugin's `direction` is `"source"`; absent for `"auto"`, the renderer's default. |
+
+- `@fractalboxdev/merlion-rehype/playground-link` exports `playgroundHref(base, { source, width, direction })` (Node). Any fragment already in `base` is replaced.
+- `@fractalboxdev/merlion-rehype/playground-read` exports `readPlaygroundHash(hash)` for the browser: `null` for a fragment without `src`; a rejection naming the problem for `src` that is not base64url, not raw DEFLATE, not UTF-8, or more than 1 MiB inflated (the core's input limit, [architecture.md](architecture.md#boundaries)). Inflation stops at that limit, so a small compressed link cannot exhaust the page's memory. An invalid `width` or `direction` is ignored.
+- A later encoding takes a new key; `src` links keep decoding.
+- Measured over the 478 `.mmd` files of `crates/merlion-render/tests/fixtures`, `bench/corpus/compat` and `bench/fixtures/roles`, `src` is 186 characters at the median, 439 at p95 and 1,154 at most; base64url without compression gives 295, 1,191 and 6,684.
+- A link renders source chosen by whoever wrote it, the same input class as typing into the editor: input and work limits, `click` URL rules (`W013`) and the closed SVG grammar apply as to any render ([security.md](security.md)).
 
 ## `@fractalboxdev/merlion-astro`
 

@@ -25,7 +25,10 @@ const items = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[A
               </div>
               <p>
                 <span>{t.title}</span>
-                <a href={`${REPO_BLOB}${t.file}`}>{SOURCE[t.source as keyof typeof SOURCE]} source</a>
+                <span class="showcase-links">
+                  <a href={`${REPO_BLOB}${t.file}`}>{SOURCE[t.source as keyof typeof SOURCE]} source</a>
+                  {t.playground && <a href={t.playground}>Edit in playground</a>}
+                </span>
               </p>
             </li>
           ))}
@@ -93,8 +96,13 @@ const items = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[A
     border-top: 1px solid var(--sl-color-gray-6);
     font-size: var(--sl-text-sm);
   }
-  .showcase p span {
+  .showcase p > span:first-child {
     color: var(--sl-color-white);
+  }
+  .showcase-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
   }
   .showcase p a {
     color: var(--sl-color-text-accent);

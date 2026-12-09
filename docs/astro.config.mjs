@@ -6,6 +6,7 @@ import merlion from "@fractalboxdev/merlion-astro";
 import starlightLinksValidator from "starlight-links-validator";
 import { specFigures } from "./src/lib/spec-figures.mjs";
 import { specLinks } from "./src/lib/specs.mjs";
+import { PLAYGROUND } from "./scripts/prepare.mjs";
 
 export default defineConfig({
   site: "https://merlion.fractalbox.dev",
@@ -36,6 +37,8 @@ export default defineConfig({
           exclude: ({ link, slug }) =>
             // Pages outside the docs collection.
             ["/", "/playground/", "/examples/scroll-steps/", "/llms.txt", "/llms-full.txt"].includes(link) ||
+            // "Edit in playground" links carry the diagram in the fragment, not an anchor.
+            link.startsWith("/playground/#") ||
             // The validator keys pages by file name; the two spec indexes are README.md
             // files served at their directory (src/lib/specs.mjs).
             /^\/reference\/specs\/(adr\/)?(#.*)?$/.test(link) ||
@@ -94,8 +97,9 @@ export default defineConfig({
         { label: "Specs", collapsed: true, items: [{ autogenerate: { directory: "reference/specs" } }] },
       ],
     }),
-    // Every ```mermaid block renders to inline SVG at build time through the WASM build.
-    merlion({ stylesheet: "src/styles/diagrams.css", width: 720 }),
+    // Every ```mermaid block renders to inline SVG at build time through the WASM build,
+    // with an "Edit in playground" link beside its source.
+    merlion({ stylesheet: "src/styles/diagrams.css", width: 720, playground: PLAYGROUND }),
   ],
   vite: {
     server: { allowedHosts: [".ts.net"] },
