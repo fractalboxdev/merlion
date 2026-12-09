@@ -6,7 +6,7 @@
 //   node scripts/release-check.mjs          the tag the packages' current version implies
 //
 // The packages version in lockstep: every packages/*/package.json carries the tag's
-// version, and every peer range on another @fractalbox/merlion-* package names exactly
+// version, and every peer range on another @fractalboxdev/merlion-* package names exactly
 // that version, and every publishConfig names the public npm registry, public access and
 // provenance. Peers publish before the packages that name them, so an install never
 // resolves a peer range against a version the registry doesn't have yet.
@@ -54,7 +54,7 @@ export const check = (tag, root = ROOT) => {
     if (pkg.publishConfig?.provenance !== true) problems.push(`${dir}: publishConfig.provenance is not true`);
     if (pkg.version !== version) problems.push(`${dir}: version ${pkg.version}, tag ${tag}`);
     for (const [peer, range] of Object.entries(pkg.peerDependencies ?? {})) {
-      if (peer.startsWith("@fractalbox/merlion-") && range !== version) {
+      if (peer.startsWith("@fractalboxdev/merlion-") && range !== version) {
         problems.push(`${dir}: peer ${peer}@${range}, tag ${tag}`);
       }
     }

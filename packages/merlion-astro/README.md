@@ -1,9 +1,9 @@
-# @fractalbox/merlion-astro
+# @fractalboxdev/merlion-astro
 
 An Astro integration that draws your Markdown's Mermaid blocks as static, themeable SVG at build time. It works with Astro 5.5 and later, Starlight included.
 
 ```sh
-npm install @fractalbox/merlion-astro @fractalbox/merlion-rehype @fractalbox/merlion-themes @fractalbox/merlion-view @fractalbox/merlion-wasm
+npm install @fractalboxdev/merlion-astro @fractalboxdev/merlion-rehype @fractalboxdev/merlion-themes @fractalboxdev/merlion-view @fractalboxdev/merlion-wasm
 ```
 
 The integration's peers are the rehype plugin, the themes and the viewer, and the plugin's peer is the WebAssembly module, each at exactly the same version, so the five install together.
@@ -11,7 +11,7 @@ The integration's peers are the rehype plugin, the themes and the viewer, and th
 ```js
 // astro.config.mjs
 import { defineConfig } from "astro/config";
-import merlion from "@fractalbox/merlion-astro";
+import merlion from "@fractalboxdev/merlion-astro";
 
 export default defineConfig({
   integrations: [merlion({ stylesheet: "src/styles/diagrams.css" })],

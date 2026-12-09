@@ -1,6 +1,6 @@
 # Chart interaction
 
-`@fractalbox/merlion-view/interact-chart` makes a `merlion-chart/1` SVG inside `<merlion-view>` interactive:
+`@fractalboxdev/merlion-view/interact-chart` makes a `merlion-chart/1` SVG inside `<merlion-view>` interactive:
 
 - a crosshair reads out every series at one `x`;
 - a tap on a legend key hides or shows that series;
@@ -16,7 +16,7 @@ The module reads the plot box, the axis types and the `x` domain from the chart'
 
 ## Loading
 
-- `<merlion-view>` imports `./interact-chart.js` the first time it adopts an SVG with the classes `merlion` and `merlion-chart`. It imports `./interact.js` for any other Merlion SVG ([viewer.md](viewer.md#interaction)). `interactive="off"` runs neither module. `import "@fractalbox/merlion-view/interact-chart"` loads the chart module eagerly.
+- `<merlion-view>` imports `./interact-chart.js` the first time it adopts an SVG with the classes `merlion` and `merlion-chart`. It imports `./interact.js` for any other Merlion SVG ([viewer.md](viewer.md#interaction)). `interactive="off"` runs neither module. `import "@fractalboxdev/merlion-view/interact-chart"` loads the chart module eagerly.
 - The chart module activates for an SVG whose root carries `data-merlion-plot` and `data-merlion-axes` with valid values. For an arc chart, whose root carries `data-merlion-total` in their place ([chart.md § SVG](chart.md#svg)), it imports `./interact-arc.js` and activates that instead, so a page of axis charts never fetches the arc module. For a heatmap, whose root carries `data-merlion-fill-type`, it imports `./interact-cell.js` and activates that instead, so a page of other charts never fetches the heatmap module. For small multiples, whose root carries `data-merlion-facet` in place of `data-merlion-plot`, it imports `./interact-facet.js` and activates that instead, so a page of single-plot charts never fetches the facet module. Any other chart SVG still gets pan, zoom and fullscreen, but no chart interaction. `interact.js` never activates on a chart SVG.
 - The model is built the first time it is needed while the SVG is rendered: the first pointer move over the host, key press, tap or linked move. Building it reads each entry's bounding box once, so it costs O(E) for E entries. Adopting an SVG reads only the root's attributes. An SVG that is not rendered (inside an element with `display: none`, such as a closed tab, where every bounding box is empty) builds no model and shows no crosshair; it builds one on the first move after it is rendered.
 - A late extension registration does not restart the module on hosts already on the page, so the crosshair, the hidden series and the brush survive another module loading.
@@ -196,7 +196,7 @@ The heatmap module adds two rules when it loads:
 
 | Item | Budget |
 |---|---|
-| `@fractalbox/merlion-view/interact-chart`, minified + gzip | ≤ 4 KB, enforced by `scripts/size.mjs`. Every axis chart form reads out through this module, so each one that adds a readout term adds to it, and it loads the arc, heatmap and facet modules |
+| `@fractalboxdev/merlion-view/interact-chart`, minified + gzip | ≤ 4 KB, enforced by `scripts/size.mjs`. Every axis chart form reads out through this module, so each one that adds a readout term adds to it, and it loads the arc, heatmap and facet modules |
 | Its arc module, loaded only for an arc chart | ≤ 1.25 KB, enforced by the same script |
 | Its heatmap module, loaded only for a heatmap | ≤ 1.25 KB, enforced by the same script |
 | Its facet module, loaded only for small multiples | ≤ 1.25 KB, enforced by the same script. It imports the pure logic in `interact-chart-model.js` and the crosshair's readout, legend and hit-test helpers in `interact-chart-dom.js`, both of which the chart module has already loaded and counts, so the script counts the facet module's own bytes only |

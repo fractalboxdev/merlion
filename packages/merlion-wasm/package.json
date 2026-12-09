@@ -1,5 +1,5 @@
 {
-  "name": "@fractalbox/merlion-wasm",
+  "name": "@fractalboxdev/merlion-wasm",
   "version": "0.6.0",
   "description": "Merlion's Mermaid-to-SVG renderer as WebAssembly, with hand-written glue and no dependencies.",
   "license": "MIT",

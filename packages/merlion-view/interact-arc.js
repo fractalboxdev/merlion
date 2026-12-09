@@ -1,4 +1,4 @@
-// Arc support for @fractalbox/merlion-view/interact-chart (specs/chart-interaction.md#arcs).
+// Arc support for @fractalboxdev/merlion-view/interact-chart (specs/chart-interaction.md#arcs).
 // `interact-chart` imports this on demand, for a chart whose root carries `data-merlion-total`
 // only, so a page of axis charts never fetches it. A donut or pie has no axes and so no
 // crosshair: each slice is an entry of its own. Pointing at a slice, its label or its legend key

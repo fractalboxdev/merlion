@@ -53,11 +53,11 @@ What a primary pointer-down is over decides what its drag does. **Text** is any 
 
 ## Interaction
 
-`<merlion-view>` loads `@fractalbox/merlion-view/interact` with a dynamic `import()` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram is interactive by default: in the demo, in the documentation site and in any page that uses the element, with no integration change. It loads `@fractalbox/merlion-view/interact-chart` the first time it adopts an SVG with both classes. Each import runs only while no registered extension covers that kind of SVG: an extension function with `chart = true` covers charts, any other covers diagrams. `interactive="off"` on an element runs no extension on it and, if it is the only one, loads nothing. Pages whose diagrams are all non-Merlion SVGs fetch neither module. The behaviour is specified in [interaction.md](interaction.md) for diagrams and [chart-interaction.md](chart-interaction.md) for charts.
+`<merlion-view>` loads `@fractalboxdev/merlion-view/interact` with a dynamic `import()` the first time it adopts an SVG with class `merlion` and without `merlion-chart`, so every Merlion diagram is interactive by default: in the demo, in the documentation site and in any page that uses the element, with no integration change. It loads `@fractalboxdev/merlion-view/interact-chart` the first time it adopts an SVG with both classes. Each import runs only while no registered extension covers that kind of SVG: an extension function with `chart = true` covers charts, any other covers diagrams. `interactive="off"` on an element runs no extension on it and, if it is the only one, loads nothing. Pages whose diagrams are all non-Merlion SVGs fetch neither module. The behaviour is specified in [interaction.md](interaction.md) for diagrams and [chart-interaction.md](chart-interaction.md) for charts.
 
 ### Extension hook
 
-Pages with scroll-driven prose explicitly import `@fractalbox/merlion-view/steps`
+Pages with scroll-driven prose explicitly import `@fractalboxdev/merlion-view/steps`
 ([steps.md](steps.md)). That module imports `interact.js` before registering its
 extension, so click pins stay available despite extension-based import suppression.
 

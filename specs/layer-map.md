@@ -145,7 +145,7 @@ External systems / Identity: Customer identity providers
 
 ## Viewer
 
-`<merlion-view>` loads `@fractalbox/merlion-view/interact` for a layer map as for any Merlion SVG ([viewer.md](viewer.md#interaction)), and the module applies to it without change: the SVG has class `merlion` and no `.merlion-edge`.
+`<merlion-view>` loads `@fractalboxdev/merlion-view/interact` for a layer map as for any Merlion SVG ([viewer.md](viewer.md#interaction)), and the module applies to it without change: the SVG has class `merlion` and no `.merlion-edge`.
 
 - **Pin.** A tap on a card, or Enter on the keyboard's current card, pins it. A card has no incident edges, so its lit set is the card alone and every other card dims. A second tap, a background tap or Esc clears the pin.
 - **Popover.** The heading is the card's label; the body is its detail lines, muted; the context line is its zone title and row title joined by ` / `, read from the cluster titles that enclose it.

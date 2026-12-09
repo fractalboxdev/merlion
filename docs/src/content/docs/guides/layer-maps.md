@@ -79,7 +79,7 @@ merlion render --layer-map organisation.json -o organisation.svg
 ```
 
 ```js
-import { initSync, renderLayerMap } from "@fractalbox/merlion-wasm";
+import { initSync, renderLayerMap } from "@fractalboxdev/merlion-wasm";
 const { svg, outline, diagnostics } = renderLayerMap(spec, { width: 960 });
 ```
 

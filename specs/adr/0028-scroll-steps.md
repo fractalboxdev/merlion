@@ -12,7 +12,7 @@ The viewer already computes incident-edge and path sets and paints class-based h
 
 ## Decision
 
-An opt-in `@fractalbox/merlion-view/steps` module binds host-page
+An opt-in `@fractalboxdev/merlion-view/steps` module binds host-page
 `data-merlion-step` sections to a named `<merlion-view>`. It imports `interact.js`
 before registering an extension and supplies step sets to that module's shared
 model and painter. Sections name Mermaid source node ids through `data-merlion-id`;

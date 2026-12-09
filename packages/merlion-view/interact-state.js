@@ -1,4 +1,4 @@
-// State support for @fractalbox/merlion-view/interact (specs/state.md#interaction).
+// State support for @fractalboxdev/merlion-view/interact (specs/state.md#interaction).
 // `interact` imports this on demand, for an SVG carrying `merlion-state` only, so a page of
 // flowcharts never fetches it (specs/viewer.md#constraints).
 //

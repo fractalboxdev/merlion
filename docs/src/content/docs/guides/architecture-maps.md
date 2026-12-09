@@ -64,7 +64,7 @@ merlion render --architecture analytics.json --view reporting -o analytics-repor
 From JavaScript, through the WASM package:
 
 ```js
-import { initSync, renderArchitecture } from "@fractalbox/merlion-wasm";
+import { initSync, renderArchitecture } from "@fractalboxdev/merlion-wasm";
 const { svg, outline, diagnostics } = renderArchitecture(spec, { view: "reporting" });
 ```
 

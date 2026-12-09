@@ -1,4 +1,4 @@
-// Small multiples support for @fractalbox/merlion-view/interact-chart
+// Small multiples support for @fractalboxdev/merlion-view/interact-chart
 // (specs/chart-interaction.md#facets). `interact-chart` imports this on demand, for a chart whose
 // root carries `data-merlion-facet` only, so a page of single-plot charts never fetches it. Each
 // panel group carries its own plot box: the crosshair snaps to the nearest key in the panel under
