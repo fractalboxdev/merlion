@@ -21,7 +21,7 @@ const html = await unified()
   .process("```mermaid\nflowchart LR\n  a --> b\n```\n");
 ```
 
-Each block becomes a `<figure>` with the SVG inside `<merlion-view>`, a caption, and the source in a collapsed `<details>`. A block that fails to parse stays a code block and its diagnostics go on the vfile. `cacheDir` keeps nodes in place across edits.
+Each block becomes a `<figure>` with the SVG inside `<merlion-view>`, a caption, and the source in a collapsed `<details>`. A block that fails to parse stays a code block and its diagnostics go on the vfile. `cacheDir` keeps nodes in place across edits. `playground: "<url>"` adds an "Edit in playground" link beside the source that opens the diagram in a playground at the page's render width.
 
 - [Getting started](https://merlion.fractalbox.dev/getting-started/#rehype)
 - [Source](https://github.com/fractalboxdev/merlion/tree/main/packages/merlion-rehype)

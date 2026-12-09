@@ -61,6 +61,13 @@ export interface Options {
   strict?: boolean;
   /** Keep the Mermaid source in a collapsed `<details>`. Default "details". */
   source?: "details" | "none";
+  /**
+   * The playground's URL, absolute or root-relative (`"/playground/"`), or false. When set,
+   * each figure gets an "Edit in playground" link beside the source whose fragment
+   * carries the source, the block's width and `direction` (specs/integrations.md#playground-links).
+   * Default false.
+   */
+  playground?: string | false;
   /** Directory, inside `root`, holding previous renders used as layout hints. Default: no cache. */
   cacheDir?: string;
   /** Wrap each SVG in `<merlion-view>`. Default true. */

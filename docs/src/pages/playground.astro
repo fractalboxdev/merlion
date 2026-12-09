@@ -28,7 +28,8 @@ const initial = `flowchart LR
     The renderer is the Merlion core compiled to WebAssembly (<code>/merlion.wasm</code>, 1,788,279 bytes uncompressed
     or 655,376 bytes with gzip at level 9). Each render passes the previous SVG as its layout hint, so nodes keep their
     places while you type. <strong>Fresh layout</strong> drops the hint. Diagnostics list every error, warning and repair.
-    Select one to jump to its position.
+    Select one to jump to its position. <strong>Edit in playground</strong> under a diagram in these docs opens it here,
+    rendered at the width the page used.
   </p>
 
   <div class="panes not-content">
@@ -39,6 +40,7 @@ const initial = `flowchart LR
           Fresh layout
         </button>
       </div>
+      <p id="link-error" class="link-error" role="status" hidden></p>
       <textarea wrap="off" id="src" spellcheck="false" autocapitalize="off" autocomplete="off" rows="16">{initial}</textarea>
       <ul id="diagnostics" class="diagnostics" aria-label="Diagnostics"></ul>
     </div>
@@ -59,6 +61,7 @@ const initial = `flowchart LR
   // scripts/prepare.mjs copies the glue and WASM side by side so init() can resolve
   // the module relative to the glue's URL at runtime.
   import type { Diagnostic, RenderResult } from "@fractalboxdev/merlion-wasm";
+  import { readPlaygroundHash } from "@fractalboxdev/merlion-rehype/playground-read";
   type Wasm = typeof import("@fractalboxdev/merlion-wasm");
 
   const $ = <T extends HTMLElement>(sel: string): T => {
@@ -74,8 +77,33 @@ const initial = `flowchart LR
   const status = $("#status");
   const diagList = $("#diagnostics");
   const fresh = $<HTMLButtonElement>("#fresh");
+  const linkError = $("#link-error");
   /** The last successful SVG: the next render's layout hint. */
   let previous: string | null = null;
+  /** Render options from an "Edit in playground" link; without one, the pane's width. */
+  let linkWidth: number | undefined;
+  let linkDirection: "source" | undefined;
+
+  // An "Edit in playground" link carries the diagram in the fragment
+  // (specs/integrations.md#playground-links). A link that cannot be read leaves the
+  // editor as it is and says why.
+  const loadLink = async (): Promise<boolean> => {
+    let link;
+    try {
+      link = await readPlaygroundHash(location.hash);
+    } catch (err) {
+      linkError.textContent = `This link's diagram could not be read: ${err instanceof Error ? err.message : String(err)}.`;
+      linkError.hidden = false;
+      return false;
+    }
+    linkError.hidden = true;
+    if (!link) return false;
+    src.value = link.source;
+    linkWidth = link.width;
+    linkDirection = link.direction;
+    previous = null;
+    return true;
+  };
 
   // Parse as XML so a malformed result fails visibly instead of half-rendering.
   const parseSvg = (text: string): Element | null => {
@@ -118,7 +146,8 @@ const initial = `flowchart LR
     try {
       out = render(src.value, {
         idPrefix: "live",
-        width: Math.max(240, Math.round(preview.clientWidth - 32)),
+        width: linkWidth ?? Math.max(240, Math.round(preview.clientWidth - 32)),
+        ...(linkDirection ? { direction: linkDirection } : {}),
         ...(previous ? { hint: previous } : {}),
       });
     } catch (err) {
@@ -137,7 +166,7 @@ const initial = `flowchart LR
       live.replaceChildren(svg);
       empty.textContent = "";
       preview.classList.remove("stale");
-      status.textContent = `${ms.toFixed(1)} ms · ${(out.svg.length / 1024).toFixed(1)} KB`;
+      status.textContent = `${ms.toFixed(1)} ms · ${(out.svg.length / 1024).toFixed(1)} KB${linkWidth ? ` · ${linkWidth} px, from link` : ""}`;
     } else {
       preview.classList.add("stale");
       status.textContent = "Not rendered: see diagnostics";
@@ -146,6 +175,7 @@ const initial = `flowchart LR
   };
 
   (async () => {
+    const linked = loadLink();
     let wasm: Wasm;
     try {
       const glue = new URL("/merlion-wasm.js", location.href).href;
@@ -157,6 +187,7 @@ const initial = `flowchart LR
       status.textContent = "Renderer offline";
       return;
     }
+    await linked;
     let timer: ReturnType<typeof setTimeout> | undefined;
     src.addEventListener("input", () => {
       clearTimeout(timer);
@@ -165,6 +196,10 @@ const initial = `flowchart LR
     fresh.addEventListener("click", () => {
       previous = null;
       renderLive(wasm.render);
+    });
+    // A link pasted into the address bar on this page changes only the fragment.
+    addEventListener("hashchange", async () => {
+      if (await loadLink()) renderLive(wasm.render);
     });
     renderLive(wasm.render);
   })();
@@ -232,6 +267,16 @@ const initial = `flowchart LR
     color: var(--sl-color-white);
     font: 0.85rem/1.6 var(--__sl-font-mono);
     tab-size: 2;
+  }
+  .link-error {
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-orange-high);
+    font-size: var(--sl-text-xs);
+  }
+  .link-error[hidden] {
+    display: none;
   }
   .diagnostics {
     margin: 0;

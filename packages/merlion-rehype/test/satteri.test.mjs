@@ -114,3 +114,9 @@ test("a page with no diagram is left alone and the renderer never loads", async 
   assert.equal(calls.length, 0);
   assert.match(html, /<code class="language-js">1/);
 });
+
+test("`playground` adds the edit link through the Sätteri adapter too", async () => {
+  const { render } = fakeRender();
+  const { html } = await run({ render, playground: "/playground/", onMessage: () => {} });
+  assert.match(html, /<\/details><a class="merlion-playground" href="\/playground\/#src=[A-Za-z0-9_-]+&amp;width=720">Edit in playground<\/a><\/div><\/figure>/);
+});
