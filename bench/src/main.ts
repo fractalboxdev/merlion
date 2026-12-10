@@ -4,6 +4,7 @@
  *   pnpm bench fetch
  *   pnpm bench run [--renderers merlion,mermaid-dagre,mermaid-elk] [--corpus compat] [--limit N] [--out-svgs] [--no-edits]
  *   pnpm bench report [--input results/<file>.json] [--out <file>.md]
+ *   pnpm bench compare --base results/<base>.json --candidate results/<candidate>.json [--renderer merlion] [--out <file>.md]
  *   pnpm bench determinism [--corpus compat|compat-sequence|compat-state|compat-gantt|compat-quadrant|sequence|state|gantt|quadrant|rings] [--font link|embed|system]
  *   pnpm bench parity [--limit N] [--require-rsvg]
  *   pnpm bench sequence [--limit N] [--out-svgs]
@@ -21,6 +22,7 @@ import { generate } from "./authoring/generate.ts";
 import { PROVIDERS } from "./authoring/provider.ts";
 import { score } from "./authoring/score.ts";
 import { fetchCorpus, fetchGanttCorpus, fetchQuadrantCorpus } from "./corpus/fetch.ts";
+import { compare } from "./compare.ts";
 import { CORPUS_NAMES, determinism, FONT_MODES } from "./determinism.ts";
 import { ganttRun } from "./gantt-run.ts";
 import { parity } from "./parity/gate.ts";
@@ -63,6 +65,14 @@ const out = Options.file("out").pipe(Options.optional, Options.withDescription("
 const reportCmd = Command.make("report", { input, out }, (o) => report(o.input, o.out).pipe(Effect.asVoid)).pipe(
   Command.withDescription("Summarise a results file as Markdown"),
 );
+
+const baseFile = Options.file("base").pipe(Options.withDescription("Results JSON of the build in use"));
+const candidateFile = Options.file("candidate").pipe(Options.withDescription("Results JSON of the build proposed to replace it"));
+const compareRenderer = Options.text("renderer").pipe(Options.withDefault("merlion"), Options.withDescription("Renderer compared in both files"));
+const compareOut = Options.file("out").pipe(Options.optional, Options.withDescription("Markdown output (default: standard output)"));
+const compareCmd = Command.make("compare", { baseFile, candidateFile, compareRenderer, compareOut }, (o) =>
+  compare(o.baseFile, o.candidateFile, o.compareRenderer, o.compareOut).pipe(Effect.asVoid),
+).pipe(Command.withDescription("Compare one renderer across two results files, input by input, on compat and the hinted edits"));
 
 const font = Options.choice("font", FONT_MODES).pipe(Options.withDefault("link" as const));
 const determinismCorpus = Options.choice("corpus", CORPUS_NAMES).pipe(
@@ -140,7 +150,7 @@ const authoringCmd = Command.make("authoring").pipe(
 );
 
 const bench = Command.make("bench").pipe(
-  Command.withSubcommands([fetchCmd, runCmd, reportCmd, determinismCmd, parityCmd, sequenceCmd, stateCmd, ganttCmd, quadrantCmd, authoringCmd]),
+  Command.withSubcommands([fetchCmd, runCmd, reportCmd, compareCmd, determinismCmd, parityCmd, sequenceCmd, stateCmd, ganttCmd, quadrantCmd, authoringCmd]),
 );
 
 const cli = Command.run(bench, { name: "merlion-bench", version: "0.0.0" });
