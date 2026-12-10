@@ -9,6 +9,7 @@ pnpm bench fetch                     # compat + edits corpora (committed)
 cargo build --release -p merlion-cli # from the repository root, for the merlion adapter
 pnpm bench run [--renderers merlion,mermaid-dagre,mermaid-elk] [--corpus compat] [--limit N] [--out-svgs] [--no-edits]
 pnpm bench report [--input results/<file>.json] [--out <file>.md]
+pnpm bench compare --base results/<base>.json --candidate results/<candidate>.json [--renderer merlion] [--out <file>.md]
 pnpm bench parity [--limit N] [--require-rsvg]   # stylesheet parity, after the release build
 pnpm bench sequence [--limit N] [--out-svgs]    # compat-sequence against mermaid, writes results/<date>-sequence-baseline.md
 pnpm bench state [--limit N] [--out-svgs]       # compat-state against mermaid, writes results/<date>-state-baseline.md
@@ -59,10 +60,11 @@ Graph metrics are computed from the SVG alone (`src/svg/extract.ts`, `src/metric
 - **Label overlaps.** Pairs among node boxes and edge-label boxes (the background box when drawn, else an estimate at 0.55 em per character) intersecting by more than 1 px².
 - **Stress.** Normalised stress with optimal scaling: `(1/P) Σ ((s‖x_i − x_j‖ − d_ij)/d_ij)²` over the P connected pairs, d = undirected shortest-path length, x = node box centre, `s = Σ(‖x‖/d) / Σ(‖x‖²/d²)` minimising the sum. Scale-invariant; 0 reproduces graph distance exactly.
 - **Compatibility.** Same node-label multiset, same edge count and same multiset of non-empty edge labels as the `mermaid-dagre` drawing of the same source, labels compared with whitespace removed because renderers wrap at different points. Pass rate is over diagrams `mermaid-dagre` rendered.
-- **Stability.** For each edit pair: nodes present before and after (matched by id), box-centre displacement relative to each drawing's viewBox origin, divided by the viewBox diagonal before the edit. Reported as the mean and p95 over all surviving nodes. Merlion renders the edited source with the previous SVG as `--hint`.
+- **Stability.** For each edit pair: nodes present before and after (matched by id), box-centre displacement relative to each drawing's viewBox origin, divided by the viewBox diagonal before the edit. Reported as the mean and p95 over all surviving nodes. Merlion renders the edited source with the previous SVG as `--hint`. The hinted drawing of the edited source also records the layout metrics above and its fuel.
 - **Speed.** p50 / p95 render milliseconds over rendered diagrams; mean fuel for Merlion.
 - **Determinism.** Native vs WASM byte identity, run when `packages/merlion-wasm/merlion.wasm` exists (loaded through `packages/merlion-wasm/index.js` `initSync`); otherwise reported as skipped.
 - **Per diagram against mermaid-elk.** For each metric where lower is better, counts of diagrams where a renderer is strictly lower (win), equal within 1e-6 relative (tie) or higher (loss), over diagrams both drew.
+- **Two builds.** `compare` reads two results files and counts, for one renderer, the `compat` diagrams and hinted edits where the candidate is lower, equal or higher than the base on maximum crossings on one edge, crossings and fuel, by exact value over inputs both runs drew. It names every input whose maximum crossings on one edge rose and every input the base drew and the candidate did not, and reports p95 time over `compat`; hinted edit times include process start-up and are left out. A results file is named by date and commit, so a candidate run from uncommitted changes overwrites the base run of the same commit: copy the base file first.
 
 ## Sequence diagrams
 

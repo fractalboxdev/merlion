@@ -35,4 +35,5 @@ The measured p95 applies to that native benchmark.
 
 Merlion retains its reference drawing order and work accounting. A future
 one-sided ordering candidate needs routed crossing and fuel comparisons on the
-same hinted and compatibility cohorts.
+same hinted and compatibility cohorts, which `pnpm bench compare` reports
+([benchmark.md](../benchmark.md#comparing-two-builds)).
