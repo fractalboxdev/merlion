@@ -101,6 +101,10 @@ export const EditResult = Schema.Struct({
   matched: Schema.Number,
   /** Per surviving node displacement, as a fraction of the diagonal before the edit. */
   displacements: Schema.Array(Schema.Number),
+  /** Fuel the hinted render of the edited source used; null when the renderer reports none. */
+  fuelUsed: Schema.optionalWith(NullableNumber, { default: () => null }),
+  /** Layout metrics of the hinted drawing of the edited source; null when either render failed. */
+  metrics: Schema.optionalWith(Schema.NullOr(LayoutMetricsSchema), { default: () => null }),
 });
 export type EditResult = typeof EditResult.Type;
 

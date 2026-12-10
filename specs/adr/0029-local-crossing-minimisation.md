@@ -29,10 +29,21 @@ on a segment in the affected gaps falls. [Crossing minimisation](../layout.md#3-
 
 The maximum routed crossings per edge on hinted edits and compatibility inputs
 decides adoption. The native comparison uses Merlion 0.5.0 at `19db4f1`.
-The measured p95 applies to that native benchmark.
+The measured p95 applies to that native benchmark. The 141 documentation
+diagrams are flowcharts from this repository's documentation and from the
+specifications of other projects; they inform the comparison but are not in the
+bench, and adoption does not depend on them.
 
 ## Consequences
 
 Merlion retains its reference drawing order and work accounting. A future
 one-sided ordering candidate needs routed crossing and fuel comparisons on the
-same hinted and compatibility cohorts.
+same hinted and compatibility cohorts, which `pnpm bench compare` reports
+([benchmark.md](../benchmark.md#comparing-two-builds)).
+
+The adjacent-swap pass acts on dense graphs only. With it disabled, every
+compatibility input, hinted edit and documentation diagram draws byte for byte
+the same. On 46 synthetic three-level meshes of up to 144 nodes and 864 edges,
+it changes 6 drawings: it lowers the busiest routed edge of the densest mesh
+from 92 to 87 crossings and raises it on none. The pass costs about 1% more
+fuel on compatibility inputs and about 4% more on the meshes.

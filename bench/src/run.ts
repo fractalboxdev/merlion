@@ -114,11 +114,30 @@ const runRenderer = (
         const before = yield* r.render(e.before);
         const after = before.svg === null ? before : yield* r.render(e.after, { hint: before.svg });
         if (before.svg === null || after.svg === null) {
-          editResults.push({ name: e.name, kind: e.kind, ok: false, error: after.error ?? before.error, matched: 0, displacements: [] });
+          editResults.push({
+            name: e.name,
+            kind: e.kind,
+            ok: false,
+            error: after.error ?? before.error,
+            matched: 0,
+            displacements: [],
+            fuelUsed: null,
+            metrics: null,
+          });
           continue;
         }
-        const d = displacement(extractSvg(before.svg), extractSvg(after.svg));
-        editResults.push({ name: e.name, kind: e.kind, ok: true, error: null, matched: d.matched, displacements: d.values });
+        const drawn = extractSvg(after.svg);
+        const d = displacement(extractSvg(before.svg), drawn);
+        editResults.push({
+          name: e.name,
+          kind: e.kind,
+          ok: true,
+          error: null,
+          matched: d.matched,
+          displacements: d.values,
+          fuelUsed: after.fuelUsed,
+          metrics: layoutMetrics(drawn),
+        });
       }
       yield* Console.log(`  ${r.name}: ${editResults.filter((x) => x.ok).length}/${edits.length} edit pairs rendered`);
     }

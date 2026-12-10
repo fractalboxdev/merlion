@@ -1192,4 +1192,90 @@ mod tests {
         assert!(minimise(&mut g, &cl, None, &mut Fuel::new(5)).is_err());
         let _ = Kind::Real(0);
     }
+
+    /// Largest number of crossings on one segment over every layer gap.
+    fn busiest_edge(g: &LGraph) -> usize {
+        let pos = g.positions();
+        (0..g.layers.len())
+            .map(|l| max_edge_crossings(g, &pos, l, &mut fuel()).unwrap())
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Upper layer x0..x4 (nodes 0..=4); lower layer [u, v, w] (nodes 5, 6, 7) with
+    /// u -> {x1, x4}, v -> {x2, x3}, w -> {x3}. Swapping u and v keeps the 3 crossings
+    /// but moves two of them from u-x4, which w-x3 also crosses, to u-x1.
+    fn busy_edge_instance() -> LGraph {
+        let layers = [0, 0, 0, 0, 0, 1, 1, 1];
+        let edges = [(1, 5), (4, 5), (2, 6), (3, 6), (3, 7)];
+        graph(&layers, &edges, &Clusters::default())
+    }
+
+    #[test]
+    fn local_pass_moves_crossings_off_the_busiest_edge() {
+        let mut g = busy_edge_instance();
+        assert_eq!(g.layers[1], vec![5, 6, 7]);
+        assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), 3);
+        assert_eq!(busiest_edge(&g), 3);
+        let ctx = Ctx::new(&g, &Clusters::default(), None);
+        let mut pos = g.positions();
+        local_pass(&ctx, &mut g, &mut pos, &mut fuel()).unwrap();
+        // u and v swap; swapping u and w next would put 3 crossings on u-x1, so it stays.
+        assert_eq!(g.layers[1], vec![6, 5, 7]);
+        assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), 3);
+        assert_eq!(busiest_edge(&g), 2);
+        assert_eq!(pos, g.positions());
+    }
+
+    #[test]
+    fn local_pass_keeps_the_total_and_never_raises_the_busiest_edge() {
+        let mut r = Lcg(29);
+        let cl = Clusters::default();
+        for _ in 0..40 {
+            let n = 8 + r.next() % 30;
+            let layers: Vec<usize> = (0..n).map(|_| r.next() % 4).collect();
+            let edges: Vec<(usize, usize)> = (0..n * 2)
+                .map(|_| (r.next() % n, r.next() % n))
+                .filter(|&(a, b)| layers[a] < layers[b])
+                .collect();
+            let mut g = graph(&layers, &edges, &cl);
+            minimise(&mut g, &cl, None, &mut fuel()).unwrap();
+            let (total, busiest) = (total_crossings(&g, &mut fuel()).unwrap(), busiest_edge(&g));
+            let ctx = Ctx::new(&g, &cl, None);
+            let mut pos = g.positions();
+            local_pass(&ctx, &mut g, &mut pos, &mut fuel()).unwrap();
+            assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), total);
+            assert!(busiest_edge(&g) <= busiest);
+            assert_eq!(pos, g.positions());
+        }
+    }
+
+    #[test]
+    fn local_pass_out_of_fuel_keeps_a_whole_order() {
+        // At every budget the pass either has made the swap or has not: never half of it.
+        let full = {
+            let mut g = busy_edge_instance();
+            let mut f = fuel();
+            let start = f.remaining();
+            let ctx = Ctx::new(&g, &Clusters::default(), None);
+            let mut pos = g.positions();
+            local_pass(&ctx, &mut g, &mut pos, &mut f).unwrap();
+            start - f.remaining()
+        };
+        for limit in 0..=full {
+            let mut g = busy_edge_instance();
+            let ctx = Ctx::new(&g, &Clusters::default(), None);
+            let mut pos = g.positions();
+            let done = local_pass(&ctx, &mut g, &mut pos, &mut Fuel::new(limit)).is_ok();
+            assert_eq!(done, limit == full, "fuel {}", limit);
+            assert!(
+                g.layers[1] == [5, 6, 7] || g.layers[1] == [6, 5, 7],
+                "fuel {}: {:?}",
+                limit,
+                g.layers[1]
+            );
+            assert_eq!(pos, g.positions());
+            assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), 3);
+        }
+    }
 }
