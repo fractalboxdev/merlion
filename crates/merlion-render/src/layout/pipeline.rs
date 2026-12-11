@@ -2487,8 +2487,9 @@ fn run_one(
             }
         })
         .collect();
+    let cl = Clusters::from_chart(chart);
     let mut layer = layering::longest_path(n, &lp_edges, fuel).map_err(too_large_fuel)?;
-    layering::sink_sources(n, &lp_edges, &mut layer);
+    layering::sink_sources(n, &lp_edges, &cl, &mut layer);
     if layer.iter().any(|&l| l >= lim.layers) {
         return Err(LayoutError::TooLarge { what: "layers" });
     }
@@ -2498,7 +2499,6 @@ fn run_one(
         (Some((_, d)), true) => *d,
         _ => chart.direction,
     };
-    let cl = Clusters::from_chart(chart);
     // A cluster nested past the layout's own depth is drawn at the top level, outside
     // the cluster it named. Say so rather than draw a truncated hierarchy as a correct
     // one (specs/architecture.md#boundaries).

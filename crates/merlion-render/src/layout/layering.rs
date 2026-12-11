@@ -7,6 +7,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use super::lgraph::Clusters;
 use crate::fuel::{Fuel, OutOfFuel};
 
 /// Layers for `n` nodes over acyclic `(upper, lower, min_len)` edges; nodes without
@@ -48,10 +49,14 @@ pub fn longest_path(
 }
 
 /// Moves every source (a node without predecessors) with at least one successor down
-/// to the lowest layer its successors allow, one `min_len` above the highest of them.
+/// to the lowest layer its successors allow, one `min_len` above the highest of them,
+/// but no lower than the clusters around it reach, so a source never stretches a
+/// cluster box away from its other members. A cluster reaches the lowest layer of a
+/// member that does not move (nested clusters' members included); a cluster whose
+/// members all move reaches the smallest of their limits, so they share one layer.
 /// Only sources move, and a source has no predecessor to stay below, so every edge
 /// still points down.
-pub fn sink_sources(n: usize, edges: &[(usize, usize, usize)], layer: &mut [usize]) {
+pub fn sink_sources(n: usize, edges: &[(usize, usize, usize)], cl: &Clusters, layer: &mut [usize]) {
     let mut has_pred = vec![false; n];
     let mut limit: Vec<Option<usize>> = vec![None; n];
     for &(u, v, len) in edges {
@@ -61,11 +66,67 @@ pub fn sink_sources(n: usize, edges: &[(usize, usize, usize)], layer: &mut [usiz
             limit[u] = Some(limit[u].map_or(above, |a: usize| a.min(above)));
         }
     }
+    let reach = cluster_reach(n, cl, &has_pred, &limit, layer);
     for v in 0..n {
         if let (false, Some(a)) = (has_pred[v], limit[v]) {
+            let c = cl.node_cluster.get(v).copied().flatten();
+            let a = c
+                .and_then(|c| reach.get(c).copied().flatten())
+                .map_or(a, |r| a.min(r));
             layer[v] = layer[v].max(a);
         }
     }
+}
+
+/// The lowest layer a moving source may take inside each cluster: the smallest reach
+/// over the cluster and its ancestors. O(n + k log k) in nodes and clusters.
+fn cluster_reach(
+    n: usize,
+    cl: &Clusters,
+    has_pred: &[bool],
+    limit: &[Option<usize>],
+    layer: &[usize],
+) -> Vec<Option<usize>> {
+    let k = cl.len();
+    let lo = |a: Option<usize>, b: Option<usize>| match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    // Per cluster, over its members and nested clusters: the lowest layer of a member
+    // that stays, and the smallest limit of a member that moves.
+    let mut stays: Vec<Option<usize>> = vec![None; k];
+    let mut moves: Vec<Option<usize>> = vec![None; k];
+    for v in 0..n {
+        let Some(c) = cl.node_cluster.get(v).copied().flatten().filter(|&c| c < k) else {
+            continue;
+        };
+        match (has_pred[v], limit[v]) {
+            (false, Some(a)) => moves[c] = lo(moves[c], Some(a)),
+            _ => stays[c] = stays[c].max(Some(layer[v])),
+        }
+    }
+    // Deepest clusters first, so each child is complete before it folds into its parent.
+    let mut order: Vec<usize> = (0..k).collect();
+    order.sort_by_key(|&c| (core::cmp::Reverse(cl.depth.get(c).copied().unwrap_or(0)), c));
+    for &c in &order {
+        if let Some(p) = cl.parent.get(c).copied().flatten().filter(|&p| p < k) {
+            stays[p] = stays[p].max(stays[c]);
+            moves[p] = lo(moves[p], moves[c]);
+        }
+    }
+    let mut reach: Vec<Option<usize>> = vec![None; k];
+    for &c in order.iter().rev() {
+        let own = stays[c].or(moves[c]);
+        let up = cl
+            .parent
+            .get(c)
+            .copied()
+            .flatten()
+            .filter(|&p| p < k)
+            .and_then(|p| reach[p]);
+        reach[c] = lo(own, up);
+    }
+    reach
 }
 
 #[cfg(test)]
@@ -116,8 +177,57 @@ mod tests {
             (6, 3, 1),
         ];
         let mut l = run(8, &e);
-        sink_sources(8, &e, &mut l);
+        sink_sources(8, &e, &Clusters::default(), &mut l);
         assert_eq!(l, [0, 1, 2, 3, 2, 1, 0, 0]);
+    }
+
+    fn clusters(parent: &[Option<usize>], node_cluster: &[Option<usize>]) -> Clusters {
+        let depth = (0..parent.len())
+            .map(|c| {
+                let (mut d, mut cur) = (0, parent[c]);
+                while let Some(p) = cur {
+                    d += 1;
+                    cur = parent[p];
+                }
+                d
+            })
+            .collect();
+        Clusters {
+            parent: parent.to_vec(),
+            depth,
+            node_cluster: node_cluster.to_vec(),
+            too_deep: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sources_stop_where_their_clusters_end() {
+        // Chain 0 -> 1 -> 2 -> 3 at the top level. Cluster 0 holds 4 -> 3 and 0 -> 5;
+        // cluster 1 holds the sources 6 -> 1 and 7 -> 3; cluster 2 holds 0 -> 8 and
+        // cluster 3, which holds 9 -> 3. Node 10 -> 3 is at the top level.
+        let e = [
+            (0, 1, 1),
+            (1, 2, 1),
+            (2, 3, 1),
+            (4, 3, 1),
+            (0, 5, 1),
+            (6, 1, 1),
+            (7, 3, 1),
+            (0, 8, 1),
+            (9, 3, 1),
+            (10, 3, 1),
+        ];
+        // Node v's cluster, `-` for the top level.
+        let of = |c: char| c.to_digit(10).map(|d| d as usize);
+        let cl = clusters(
+            &[None, None, None, Some(2)],
+            &"----001123-".chars().map(of).collect::<Vec<_>>(),
+        );
+        let mut l = run(11, &e);
+        sink_sources(11, &e, &cl, &mut l);
+        // 4 stops beside 5; 6 and 7 share 6's layer; 9 stops beside 8 in its parent
+        // cluster; 10 sinks next to 3 as before.
+        assert_eq!(l, [0, 1, 2, 3, 1, 1, 0, 0, 1, 1, 2]);
     }
 
     #[test]
@@ -139,10 +249,27 @@ mod tests {
                 })
                 .filter(|&(a, b, _)| a != b)
                 .collect();
+            // Up to 5 clusters, each nested in a lower-numbered one or at the top level.
+            let k = next() % 6;
+            let parent: Vec<Option<usize>> = (0..k)
+                .map(|c| (c > 0 && next() % 2 == 0).then(|| next() % c))
+                .collect();
+            let node_cluster: Vec<Option<usize>> = (0..n)
+                .map(|_| (k > 0 && next() % 3 != 0).then(|| next() % k))
+                .collect();
+            let cl = clusters(&parent, &node_cluster);
             let mut l = run(n, &e);
-            sink_sources(n, &e, &mut l);
+            let before = l.clone();
+            sink_sources(n, &e, &cl, &mut l);
             for &(a, b, len) in &e {
                 assert!(l[b] >= l[a] + len);
+            }
+            // Only sources move, and only down.
+            for v in 0..n {
+                assert!(l[v] >= before[v]);
+                if e.iter().any(|&(_, b, _)| b == v) {
+                    assert_eq!(l[v], before[v]);
+                }
             }
         }
     }
