@@ -190,7 +190,7 @@ Every option of [layout.md](layout.md#options) applies unchanged: `target_width`
 |---|---|
 | 1. Cycle removal | A state machine is a control-flow graph, so it takes the flowchart path: the dominator tree from the virtual root, back-edges reversed, a greedy feedback arc set for what is left ([layout.md](layout.md#1-cycle-removal)). `A --> A` is a self-loop and is routed, not layered. |
 | 2. Layer assignment | Longest-path layering from the virtual root, `min_len` 1 on every transition. The start state has no predecessor and sinks to one layer above its successors, so it sits next to the state it enters. |
-| 3. Crossing minimisation | All three passes, unchanged. |
+| 3. Crossing minimisation | All four passes, unchanged. |
 | 4. Coordinate assignment | Brandes–Köpf, unchanged. |
 | 5. Container fit | All five steps, wraps and layer splits included; a transition crossing a wrap carries `data-merlion-wrap="true"`. |
 | 6. Edge routing | `orthogonal` by default; transition labels take the edge-label chip and its placement rules. |

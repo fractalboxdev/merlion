@@ -31,6 +31,7 @@
 | [0027](0027-facets.md) | Small multiples as a root `facet` on shared scales, one panel group per value | Proposed |
 | [0028](0028-scroll-steps.md) | Scroll steps bind host-page prose to the viewer's existing highlight model | Proposed |
 | [0029](0029-local-crossing-minimisation.md) | Adjacent swaps for local crossing minimisation | Accepted |
+| [0030](0030-cluster-sides.md) | A cluster-sides pass for long edges between sibling clusters | Accepted |
 
 Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 
