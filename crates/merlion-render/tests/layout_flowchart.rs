@@ -330,6 +330,49 @@ fn clusters_enclose_members_and_exclude_others() {
 }
 
 #[test]
+fn entry_nodes_stay_beside_their_cluster() {
+    // Chain a -> b -> c -> d. Cluster "side" holds b2 (a -> b2) and the entry s -> d;
+    // cluster "ext" holds only the entries p -> b and q -> d. Without their clusters, s
+    // and q would sink to the row above d and stretch both boxes over three rows.
+    let mut b = B::new();
+    let v = b.nodes(&["a", "b", "c", "d", "b2", "s", "p", "q"]);
+    let [a, nb, c, d, b2, s, p, q] = [v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]];
+    b.edge(a, nb);
+    b.edge(nb, c);
+    b.edge(c, d);
+    b.edge(a, b2);
+    b.edge(s, d);
+    b.edge(p, nb);
+    b.edge(q, d);
+    let side = b.sub("side", "Side", None, &[b2, s]);
+    let ext = b.sub("ext", "Ext", None, &[p, q]);
+    let g = run(&b.c);
+    check(&b.c, &g);
+    let top = |i: usize| node_box(&g, i).1;
+    assert!((top(s) - top(b2)).abs() < 1e-6, "s leaves b2's row");
+    assert!(
+        (top(p) - top(q)).abs() < 1e-6,
+        "p and q take different rows"
+    );
+    assert!(top(s) < top(c) && top(q) < top(nb));
+    // Each box is one row tall: no taller than its title band, padding and tallest member.
+    for (k, members) in [(side, [b2, s]), (ext, [p, q])] {
+        let box_ = &g.clusters[k];
+        let tallest = members
+            .iter()
+            .map(|&i| {
+                let (_, y0, _, y1) = node_box(&g, i);
+                y1 - y0
+            })
+            .fold(0.0, f64::max);
+        assert!(
+            box_.h <= tallest + box_.label.height + 4.0 * 12.0,
+            "cluster {k} spans rows"
+        );
+    }
+}
+
+#[test]
 fn empty_cluster_gets_a_box() {
     let mut b = B::new();
     let v = b.nodes(&["a"]);
