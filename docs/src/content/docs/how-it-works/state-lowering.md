@@ -58,7 +58,7 @@ Every option and every phase of the [layout engine](/how-it-works/layout/cycle-r
 |---|---|
 | [Cycle removal](/how-it-works/layout/cycle-removal/) | A machine is a control-flow graph, so it takes the flowchart path: the dominator tree from the virtual root, back-edges reversed, a greedy feedback arc set for the rest. `A --> A` is a self-loop and is routed, not layered |
 | [Layer assignment](/how-it-works/layout/layer-assignment/) | Longest-path layering, `min_len` 1 on every transition. The start state has no predecessor, so it sinks to one layer above its successors and sits next to the state it enters |
-| [Crossing minimisation](/how-it-works/layout/crossing-minimisation/) | All three passes, unchanged |
+| [Crossing minimisation](/how-it-works/layout/crossing-minimisation/) | All four passes, unchanged |
 | [Coordinate assignment](/how-it-works/layout/coordinate-assignment/) | Brandes–Köpf, unchanged |
 | [Container fit](/how-it-works/layout/container-fit/) | All five steps, wraps and layer splits included; a transition crossing a wrap is marked as one |
 | [Edge routing](/how-it-works/layout/edge-routing/) | Orthogonal by default; a transition label takes the edge-label chip and its placement rules |
