@@ -96,3 +96,24 @@ The accessible SVG includes title/description and a plain-text schedule outline.
 - Benchmark comparison tests reject missing marks, missing/renamed tasks, changed sections, flags or schedule dates; they distinguish normalized time-only equivalence and rejection agreement.
 
 Measured reports under `bench/results/*-gantt-baseline.{md,json}` state completed coverage and failures. They are the evidence for compatibility percentages; corpus presence and roadmap targets alone establish no pass rate.
+
+## Interactive timelines
+
+Rust callers pass an optional half-open pair of Unix milliseconds in
+`RenderOptions.gantt_window`. An equal or reversed pair fails with E002 and no SVG.
+The window fixes the axis extent and reserves a label column independent of visible
+names. Points use the milestone midpoint or the vertical marker start. Positive
+ranges intersect the window only when their start precedes its end and their
+end follows its start. Geometry clips at the plot edges. Original timestamps
+remain on each visible task and in its accessible description.
+
+`gantt_rows` maps task IDs to row names. Within one section the name is the key.
+Rows follow first appearance. Marks pack by start time on separate tracks when
+their painted extents collide. Only the first track carries a label. Vertical
+markers keep their header. Naming rows overrides compact packing for the schedule.
+Unmapped tasks each keep a row. `gantt_details` maps IDs to plain text. Both maps
+use the label byte limit for each value.
+
+The JS API takes `ganttWindow: { start, end }`, `ganttRows` and `ganttDetails`.
+The flat WASM options are `ganttStart`, `ganttEnd`, `ganttRow:<id>` and
+`ganttDetail:<id>`. Hosts own selection, empty states and today's vertical marker.

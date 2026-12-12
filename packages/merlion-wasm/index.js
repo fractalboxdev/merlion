@@ -155,7 +155,7 @@ function call(ex, fn, source, optionsJson) {
   return JSON.parse(text);
 }
 
-const OPTION_KEYS = ["width", "direction", "edgeStyle", "font", "strict", "idPrefix", "hint", "fuel", "autoTone", "palette", "view"];
+const OPTION_KEYS = ["width", "direction", "edgeStyle", "font", "strict", "idPrefix", "hint", "fuel", "autoTone", "palette", "view", "ganttWindow", "ganttRows", "ganttDetails"];
 const STYLESHEET_KEYS = ["theme", "autoDark", "strict"];
 
 /** The core's field names, which a caller would otherwise pass and have silently ignored. */
@@ -233,6 +233,26 @@ function optionsJson(options, keys = OPTION_KEYS) {
   const picked = {};
   for (const k of keys) if (options[k] !== undefined) picked[k] = options[k];
   if (picked.palette != null) picked.palette = paletteString(picked.palette);
+  // Keep the WASM ABI flat, including task IDs containing punctuation.
+  const window = picked.ganttWindow;
+  delete picked.ganttWindow;
+  if (window != null) {
+    if (!Number.isSafeInteger(window.start) || !Number.isSafeInteger(window.end))
+      throw new ArgumentError("merlion: ganttWindow requires integer start and end milliseconds");
+    picked.ganttStart = window.start;
+    picked.ganttEnd = window.end;
+  }
+  for (const key of ["ganttRows", "ganttDetails"]) {
+    const map = picked[key];
+    delete picked[key];
+    if (map == null) continue;
+    if (typeof map !== "object" || Array.isArray(map)) throw new ArgumentError(`merlion: invalid ${key}`);
+    for (const [id, value] of Object.entries(map)) {
+      if (typeof value !== "string" || (key === "ganttRows" && !value.trim()))
+        throw new ArgumentError(`merlion: invalid ${key} entry`);
+      picked[`${key.slice(0, -1)}:${id}`] = value;
+    }
+  }
   return JSON.stringify(picked);
 }
 

@@ -611,3 +611,38 @@ test("worker.js answers render and check messages", async () => {
   assert.match(posted[2].error, /string/);
   delete globalThis.self;
 });
+
+test("timeline rows, original timestamps, literal details and half-open windows", () => {
+  const source = `gantt
+  section Funding
+  Apply :milestone, a, 2026-01-01, 0d
+  Decide :milestone, b, 2026-01-01, 0d
+  Cohort :c, 2025-12-01, 2026-04-01
+  Outside :milestone, d, 2027-01-01, 0d
+  section Projects
+  Plan :p, 2026-04-01, 2d
+  click a href "javascript:alert(1)"
+  click b href "#/workspace/b"
+  click c href "/records/c"`;
+  const start = Date.UTC(2026, 0, 1);
+  const options = {
+    ganttWindow: { start, end: Date.UTC(2027, 0, 1) },
+    ganttRows: { a: "Programme", b: "Programme", c: "Programme", p: "Programme" },
+    ganttDetails: { a: '<b>"hello"</b>' },
+  };
+  const { svg, error, outline } = render(source, options);
+  assert.equal(error, null);
+  assert.equal(svg.match(/>Programme</g).length, 2);
+  assert.equal(svg.match(/data-merlion-id=/g).length, 4);
+  for (const id of ["a", "b", "c", "p"]) assert.ok(svg.includes(`data-merlion-id="${id}"`));
+  assert.ok(svg.includes(`data-merlion-start="${Date.UTC(2025, 11, 1)}"`));
+  assert.match(svg, /&lt;b&gt;&quot;hello&quot;&lt;\/b&gt;/);
+  assert.doesNotMatch(svg + outline, /javascript:|Outside/);
+  assert.match(svg, /href="#\/workspace\/b"/);
+  assert.match(svg, /href="\/records\/c"/);
+  for (const end of [start, start - 1]) {
+    const result = render(source, { ganttWindow: { start, end } });
+    assert.equal(result.svg, null);
+    assert.ok(result.diagnostics.some(d => d.code === "E002"));
+  }
+});

@@ -87,6 +87,12 @@ impl Default for Limits {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderOptions {
+    /// Inclusive start and exclusive end in Unix milliseconds.
+    pub gantt_window: Option<(i64, i64)>,
+    /// Task ID to section-local row name.
+    pub gantt_rows: alloc::collections::BTreeMap<String, String>,
+    /// Plain text for interactive inspection, keyed by task ID.
+    pub gantt_details: alloc::collections::BTreeMap<String, String>,
     pub target_width: f64,
     pub max_aspect: f64,
     pub direction: DirectionOption,
@@ -120,6 +126,9 @@ pub struct RenderOptions {
 impl Default for RenderOptions {
     fn default() -> Self {
         RenderOptions {
+            gantt_window: None,
+            gantt_rows: Default::default(),
+            gantt_details: Default::default(),
             target_width: 720.0,
             max_aspect: 1.6,
             direction: DirectionOption::Auto,
