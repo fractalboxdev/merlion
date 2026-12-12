@@ -33,11 +33,12 @@ Every forward edge `u → v` gets `layer(v) > layer(u)`.
 
 ### 3. Crossing minimisation
 
-Three passes. Pass 1 is mandatory; passes 2 and 3 are optional and stop when their fuel runs out.
+Four passes. Pass 1 is mandatory; passes 2, 3 and 4 are optional and stop when their fuel runs out.
 
 1. **Layer sweeps.** Alternate downward and upward sweeps ordering each layer by the median of its neighbours' positions, with the barycenter as the tie-breaker, and stop after 24 sweeps or after 4 sweeps without improvement. Transpose adjacent nodes greedily after each sweep.
 2. **Exact refinement.** For each adjacent pair of layers with at most `k = 8` crossings between them, solve one-sided crossing minimisation exactly (the other layer fixed) by branch and bound over the pairwise crossing matrix, and keep the result if it lowers the total. One-sided crossing minimisation is fixed-parameter tractable in the number of crossings k, in O(φ^k · n²) time with φ the golden ratio (Dujmović and Whitesides, 2004); at k ≤ 8 the search stays small, and it draws fuel like every other pass. The engine refines one pair at a time and never solves more than two layers jointly: exact multi-layer minimisation has no subexponential algorithm for 5 or more layers unless the Exponential Time Hypothesis fails (Fomin et al., SODA 2026). The `k` threshold is a default to be tuned by the benchmark.
 3. **Local objective.** Keep an allowed adjacent-node swap when it lowers the maximum crossings on a single segment across the affected layer gaps and preserves the total. [ADR-0029](adr/0029-local-crossing-minimisation.md) records the choice of adjacent swaps.
+4. **Cluster sides.** A dummy node belongs to the lowest cluster that holds both ends of its edge, so it can sit on either side of each sibling cluster box in its layer. The sweeps place it beside a box by the position of one neighbour alone, and transposition and passes 2 and 3 never move it across a box. For each dummy, the pass tries every position that puts a different set of sibling boxes on its left. A position scores the crossings of the dummy's two segments with other segments, plus 2 for every cluster box a segment passes through: both layers hold the cluster, neither end is inside it, and the ends lie on opposite sides of it. Moving a dummy changes no other segment's crossings or boxes, so the score difference equals the drawing's. A move is kept when it lowers the score, the leftmost of equal scores wins, and rounds alternate downwards and upwards, at most 4, until one moves nothing. [ADR-0030](adr/0030-cluster-sides.md) records the choice.
 
 ### 4. Coordinate assignment
 

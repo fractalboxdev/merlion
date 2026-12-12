@@ -11,6 +11,9 @@
 //!   [`EXACT_MAX_CROSSINGS`] crossings (Dujmović and Whitesides, Algorithmica 2004).
 //! - Pass 3 (optional, [`refine`]): adjacent swaps that lower the largest number of
 //!   crossings on a single edge without changing the total.
+//! - Pass 4 (optional, [`refine`]): cluster sides. Each dummy moves to the side of
+//!   each sibling cluster block that lowers its segments' crossings plus the cluster
+//!   boxes they pass through ([`side_pass`]).
 //!
 //! Constraints kept by every pass:
 //! - **Clusters.** Each cluster occupies a contiguous span of every layer, and sibling
@@ -683,13 +686,14 @@ fn max_edge_crossings(
     Ok(best)
 }
 
-/// Passes 2 and 3 (optional). Every change is kept only if it lowers its objective, and
-/// each pass stops as soon as optional fuel runs out, keeping what it has.
+/// Passes 2, 3 and 4 (optional). Every change is kept only if it lowers its objective,
+/// and each pass stops as soon as optional fuel runs out, keeping what it has.
 pub fn refine(g: &mut LGraph, cl: &Clusters, stable: Option<&Stable>, fuel: &mut Fuel) {
     let ctx = Ctx::new(g, cl, stable);
     let mut pos = g.positions();
     let _ = exact_pass(&ctx, g, &mut pos, fuel);
     let _ = local_pass(&ctx, g, &mut pos, fuel);
+    let _ = side_pass(&ctx, cl, g, &mut pos, fuel);
 }
 
 fn local_total(g: &LGraph, pos: &[usize], l: usize, fuel: &mut Fuel) -> Result<usize, OutOfFuel> {
@@ -830,6 +834,217 @@ fn local_pass(
         }
     }
     Ok(())
+}
+
+/// First and last position of every cluster in layer `l` (`None` where it is absent).
+fn cluster_spans(
+    ctx: &Ctx,
+    g: &LGraph,
+    l: usize,
+    k: usize,
+    fuel: &mut Fuel,
+) -> Result<Vec<Option<(usize, usize)>>, OutOfFuel> {
+    let mut spans: Vec<Option<(usize, usize)>> = vec![None; k];
+    for (i, &v) in g.layers[l].iter().enumerate() {
+        fuel.burn_optional(ctx.chains[v].len() as u64 + 1)?;
+        for &c in &ctx.chains[v] {
+            if let Some(s) = spans.get_mut(c) {
+                *s = Some(s.map_or((i, i), |(a, b)| (a.min(i), b.max(i))));
+            }
+        }
+    }
+    Ok(spans)
+}
+
+/// Pass 4: cluster sides. A dummy must stay in its innermost cluster but may sit on
+/// either side of each sibling cluster block in its layer. For each dummy, the pass
+/// tries every slot that puts a different set of sibling blocks on its left, scored by
+/// the crossings of the dummy's own segments with other segments plus the cluster
+/// boxes those segments pass through, 2 per box (one per side border). Moving a dummy
+/// changes no other segment's crossings or boxes, so the score difference is the
+/// difference in the drawing's total. A move is kept when it lowers the score; rounds
+/// alternate downwards and upwards until a round moves nothing.
+fn side_pass(
+    ctx: &Ctx,
+    cl: &Clusters,
+    g: &mut LGraph,
+    pos: &mut [usize],
+    fuel: &mut Fuel,
+) -> Result<(), OutOfFuel> {
+    let k = cl.len();
+    if k == 0 {
+        return Ok(());
+    }
+    let cchain: Vec<Vec<usize>> = (0..k).map(|c| cl.chain(Some(c))).collect();
+    let nl = g.layers.len();
+    for round in 0..SIDE_ROUNDS {
+        let mut moved = false;
+        for step in 0..nl {
+            let l = if round % 2 == 0 { step } else { nl - 1 - step };
+            let dummies: Vec<usize> = g.layers[l]
+                .iter()
+                .copied()
+                .filter(|&v| g.nodes[v].is_dummy())
+                .collect();
+            if dummies.is_empty() {
+                continue;
+            }
+            let here = cluster_spans(ctx, g, l, k, fuel)?;
+            let above = match l.checked_sub(1) {
+                Some(p) => Some(cluster_spans(ctx, g, p, k, fuel)?),
+                None => None,
+            };
+            let below = match l + 1 < nl {
+                true => Some(cluster_spans(ctx, g, l + 1, k, fuel)?),
+                false => None,
+            };
+            let sides = Sides {
+                cchain: &cchain,
+                here: &here,
+                above: above.as_deref(),
+                below: below.as_deref(),
+            };
+            for x in dummies {
+                moved |= side_move(ctx, &sides, g, pos, l, x, fuel)?;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Rounds of [`side_pass`] at most.
+const SIDE_ROUNDS: usize = 4;
+
+/// Cluster spans around the layer [`side_pass`] works on.
+struct Sides<'a> {
+    cchain: &'a [Vec<usize>],
+    here: &'a [Option<(usize, usize)>],
+    above: Option<&'a [Option<(usize, usize)>]>,
+    below: Option<&'a [Option<(usize, usize)>]>,
+}
+
+/// One item between slots of a dummy's sibling list: a leaf node or a child block.
+struct Unit {
+    block: Option<usize>,
+    members: Vec<usize>,
+}
+
+/// Moves dummy `x` of layer `l` to its best slot; `Ok(true)` when it moved.
+fn side_move(
+    ctx: &Ctx,
+    s: &Sides,
+    g: &mut LGraph,
+    pos: &mut [usize],
+    l: usize,
+    x: usize,
+    fuel: &mut Fuel,
+) -> Result<bool, OutOfFuel> {
+    let own = &ctx.chains[x];
+    let depth = own.len();
+    let parent = own.last().copied();
+    // The dummy's siblings: items inside its innermost cluster, grouped by child block.
+    let in_parent = |v: usize| depth == 0 || ctx.chains[v].get(depth - 1).copied() == parent;
+    let mut units: Vec<Unit> = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut cur = 0usize;
+    for (i, &v) in g.layers[l].iter().enumerate() {
+        if v == x {
+            cur = units.len();
+            start.get_or_insert(i);
+            continue;
+        }
+        if !in_parent(v) {
+            continue;
+        }
+        start.get_or_insert(i);
+        let block = ctx.chains[v].get(depth).copied();
+        match units.last_mut() {
+            Some(u) if block.is_some() && u.block == block => u.members.push(v),
+            _ => units.push(Unit {
+                block,
+                members: vec![v],
+            }),
+        }
+    }
+    let Some(start) = start else {
+        return Ok(false);
+    };
+    if units.iter().all(|u| u.block.is_none()) {
+        return Ok(false);
+    }
+    let mut b = Budget::Optional(fuel);
+    // Crossings of x's segments with each unit's when x is left / right of it.
+    let mut left_of = vec![0i64; units.len()];
+    let mut right_of = vec![0i64; units.len()];
+    for (i, u) in units.iter().enumerate() {
+        for &y in &u.members {
+            let xy = pair_crossings(&g.up[x], &g.up[y], pos, &mut b)?
+                + pair_crossings(&g.down[x], &g.down[y], pos, &mut b)?;
+            let yx = pair_crossings(&g.up[y], &g.up[x], pos, &mut b)?
+                + pair_crossings(&g.down[y], &g.down[x], pos, &mut b)?;
+            left_of[i] += xy as i64;
+            right_of[i] += yx as i64;
+        }
+    }
+    // Boxes inside each block that x's segments pass through, by side of the block.
+    let block_unit = |c: usize| units.iter().position(|u| u.block == Some(c));
+    for (nbrs, spans) in [(&g.up[x], s.above), (&g.down[x], s.below)] {
+        let Some(spans) = spans else { continue };
+        for &w in nbrs {
+            b.spend(s.cchain.len() as u64 + 1)?;
+            for (d, chain) in s.cchain.iter().enumerate() {
+                let (Some((f, t)), Some(_)) = (spans[d], s.here[d]) else {
+                    continue;
+                };
+                let inside = depth == 0 || chain.get(depth - 1).copied() == parent;
+                let Some(i) = chain
+                    .get(depth)
+                    .copied()
+                    .filter(|_| inside)
+                    .and_then(block_unit)
+                else {
+                    continue;
+                };
+                if pos[w] < f {
+                    right_of[i] += 2;
+                } else if pos[w] > t {
+                    left_of[i] += 2;
+                }
+            }
+        }
+    }
+    // Slot j puts units 0..j on x's left. Candidates put a different set of blocks
+    // there than the current slot; the leftmost of equal scores wins.
+    let n = units.len();
+    let mut scores: Vec<i64> = Vec::with_capacity(n + 1);
+    let mut blocks: Vec<usize> = Vec::with_capacity(n + 1);
+    scores.push(left_of.iter().sum());
+    blocks.push(0);
+    for (j, u) in units.iter().enumerate() {
+        scores.push(scores[j] + right_of[j] - left_of[j]);
+        blocks.push(blocks[j] + usize::from(u.block.is_some()));
+    }
+    let mut best: Option<(i64, usize)> = None;
+    for j in 0..=n {
+        let bar = best.map_or(scores[cur], |(s, _)| s);
+        if blocks[j] != blocks[cur] && scores[j] < bar {
+            best = Some((scores[j], j));
+        }
+    }
+    let Some((_, slot)) = best else {
+        return Ok(false);
+    };
+    let at = start + units[..slot].iter().map(|u| u.members.len()).sum::<usize>();
+    let layer = &mut g.layers[l];
+    layer.retain(|&v| v != x);
+    layer.insert(at, x);
+    for (i, &v) in layer.iter().enumerate() {
+        pos[v] = i;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -1117,6 +1332,102 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Cluster boxes that segments pass through, 2 per box: segments between layers both
+    /// boxes span, with neither end inside the cluster and the ends on opposite sides.
+    fn box_passes(g: &LGraph, cl: &Clusters) -> usize {
+        let pos = g.positions();
+        let span = |layer: &[usize], c: usize| {
+            let idx: Vec<usize> = layer
+                .iter()
+                .enumerate()
+                .filter(|(_, &v)| cl.within(g.nodes[v].cluster, c))
+                .map(|(i, _)| i)
+                .collect();
+            Some((*idx.first()?, *idx.last()?))
+        };
+        let mut n = 0;
+        for l in 0..g.layers.len().saturating_sub(1) {
+            for c in 0..cl.len() {
+                let (Some((a0, a1)), Some((b0, b1))) =
+                    (span(&g.layers[l], c), span(&g.layers[l + 1], c))
+                else {
+                    continue;
+                };
+                for &u in &g.layers[l] {
+                    for &w in &g.down[u] {
+                        let (pu, pw) = (pos[u], pos[w]);
+                        if (a0..=a1).contains(&pu) || (b0..=b1).contains(&pw) {
+                            continue;
+                        }
+                        if (pu < a0) != (pw < b0) {
+                            n += 2;
+                        }
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn side_pass_moves_a_dummy_to_its_target_side() {
+        // Cluster 0 holds the chain a -> b -> c; the top-level t sits left of c, and the
+        // long edge a -> t has a dummy in layer 1 that starts right of b.
+        let cl = chart_clusters(&[None], &[Some(0), Some(0), Some(0), None]);
+        let mut g = graph(&[0, 1, 2, 2], &[(0, 1), (1, 2), (0, 3)], &cl);
+        let d = (0..g.nodes.len())
+            .find(|&v| g.nodes[v].kind == Kind::Dummy(2))
+            .unwrap();
+        let (b, c, t) = (g.real[1], g.real[2], g.real[3]);
+        g.layers[1] = vec![b, d];
+        g.layers[2] = vec![t, c];
+        assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), 1);
+        assert_eq!(box_passes(&g, &cl), 2);
+        let ctx = Ctx::new(&g, &cl, None);
+        let mut pos = g.positions();
+        side_pass(&ctx, &cl, &mut g, &mut pos, &mut fuel()).unwrap();
+        assert_eq!(g.layers[1], vec![d, b]);
+        assert_eq!(total_crossings(&g, &mut fuel()).unwrap(), 0);
+        assert_eq!(box_passes(&g, &cl), 0);
+    }
+
+    #[test]
+    fn side_pass_never_raises_crossings_plus_box_passes() {
+        let mut r = Lcg(37);
+        let mut improved = 0;
+        for _ in 0..60 {
+            let n = 6 + r.next() % 24;
+            let parents = [None, Some(0), None, Some(2), None];
+            let subs: Vec<Option<usize>> = (0..n)
+                .map(|_| match r.next() % 7 {
+                    0 | 1 => None,
+                    k => Some(k - 2),
+                })
+                .collect();
+            let cl = chart_clusters(&parents, &subs);
+            let layers: Vec<usize> = (0..n).map(|_| r.next() % 6).collect();
+            let edges: Vec<(usize, usize)> = (0..n * 2)
+                .map(|_| (r.next() % n, r.next() % n))
+                .filter(|&(a, b)| layers[a] < layers[b])
+                .collect();
+            let mut g = graph(&layers, &edges, &cl);
+            let keys: Vec<f64> = (0..g.nodes.len()).map(|i| i as f64).collect();
+            initial_order(&mut g, &cl, &keys, None);
+            minimise(&mut g, &cl, None, &mut fuel()).unwrap();
+            let score = |g: &LGraph| total_crossings(g, &mut fuel()).unwrap() + box_passes(g, &cl);
+            let before = score(&g);
+            let ctx = Ctx::new(&g, &cl, None);
+            let mut pos = g.positions();
+            side_pass(&ctx, &cl, &mut g, &mut pos, &mut fuel()).unwrap();
+            assert_eq!(pos, g.positions());
+            assert_contiguous(&g, &cl);
+            let after = score(&g);
+            assert!(after <= before, "{} > {}", after, before);
+            improved += usize::from(after < before);
+        }
+        assert!(improved > 0, "no instance gave the pass a move");
     }
 
     #[test]

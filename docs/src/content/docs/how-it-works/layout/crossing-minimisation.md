@@ -1,9 +1,9 @@
 ---
 title: Crossing minimisation
-description: Phase 3 orders every layer in three passes, layer sweeps, exact refinement for k ≤ 8 and a local pass, each drawing from a fixed fuel budget.
+description: Phase 3 orders every layer in four passes, layer sweeps, exact refinement for k ≤ 8, a local pass and a cluster-sides pass, each drawing from a fixed fuel budget.
 ---
 
-Phase 3 decides the left-to-right order of the nodes in every layer, and with it how many edges cross. Minimising crossings between layers is NP-hard even for two layers, so Merlion runs one mandatory heuristic pass and two optional passes that improve its result while fuel lasts. Every pass keeps two constraints: each cluster occupies one contiguous span of every layer, with sibling clusters in the same order in all layers, and under a [layout hint](/how-it-works/layout/stable-layout/) surviving nodes keep their hinted order.
+Phase 3 decides the left-to-right order of the nodes in every layer, and with it how many edges cross. Minimising crossings between layers is NP-hard even for two layers, so Merlion runs one mandatory heuristic pass and three optional passes that improve its result while fuel lasts. Every pass keeps two constraints: each cluster occupies one contiguous span of every layer, with sibling clusters in the same order in all layers, and under a [layout hint](/how-it-works/layout/stable-layout/) surviving nodes keep their hinted order.
 
 Specification: [layout.md §3](/reference/specs/layout/#3-crossing-minimisation). Code: `crates/merlion-render/src/layout/order.rs`.
 
@@ -18,21 +18,22 @@ flowchart TB
     count["**Count crossings**<br/>Barth–Jünger–Mutzel;<br/>keep the best order"]
     stop{"0 crossings, 24 sweeps<br/>or 4 without gain?"}
   end
-  subgraph opt["Passes 2 and 3, while fuel lasts"]
+  subgraph opt["Passes 2, 3 and 4, while fuel lasts"]
     exact["**Exact refinement**<br/>layer pairs with 1 … 8 crossings,<br/>branch and bound"]
     local["**Local objective**<br/>swaps that keep the total<br/>and lower the per-edge maximum"]
+    sides["**Cluster sides**<br/>long edges take the side<br/>of each box nearer their ends"]
   end
   out["**Order per layer**<br/>to coordinate assignment"]
   tl["**TooLarge**<br/>fuel exhausted in pass 1"]
   init --> reserve --> sweep --> tr --> count --> stop
   stop e2@-->|no| sweep
-  stop -->|yes| exact --> local --> out
+  stop -->|yes| exact --> local --> sides --> out
   count e1@-.->|out of fuel| tl
   class init input
   class reserve store
   class sweep,count accent
   class stop warn
-  class exact,local optional
+  class exact,local,sides optional
   class out output
   class tl danger
   class e1 failure
@@ -60,8 +61,14 @@ One-sided crossing minimisation is fixed-parameter tractable in the number of cr
 
 The total can hide one edge crossed many times. Pass 3 visits adjacent pairs whose swap leaves the pair's crossings unchanged and swaps them when that lowers the largest number of crossings on any single edge between the layer and its neighbours.
 
+## Pass 4: cluster sides
+
+A long edge runs through dummy nodes, one per layer it crosses, and each dummy belongs to the lowest cluster that holds both of the edge's ends. In a layer where that cluster holds child clusters, the dummy can sit on either side of each child's box. The sweeps choose the side from one neighbour's position alone, and transposition and passes 2 and 3 never carry a dummy across a box, so an edge can leave on the side away from its target and cut back through the box.
+
+Pass 4 tries every position that puts a different set of sibling boxes on the dummy's left. A position scores the crossings of the dummy's two segments with other segments, plus 2 for each box a segment passes straight through. Moving one dummy changes no other segment's crossings or boxes, so the score difference is the drawing's difference. A move is kept when it lowers the score; rounds alternate downwards and upwards, at most 4, until one moves nothing ([ADR-0030](/reference/specs/adr/0030-cluster-sides/)).
+
 ## Fuel
 
-Passes 2 and 3 draw optional fuel: they may not touch the reserve, and when their budget runs out they stop and keep every improvement made so far. Two renders of the same input therefore stop at the same step on every machine, because fuel counts work units, not time ([ADR-0008](/reference/specs/adr/0008-deterministic-work-budget/)).
+Passes 2, 3 and 4 draw optional fuel: they may not touch the reserve, and when their budget runs out they stop and keep every improvement made so far. Two renders of the same input therefore stop at the same step on every machine, because fuel counts work units, not time ([ADR-0008](/reference/specs/adr/0008-deterministic-work-budget/)).
 
 The next phase is [coordinate assignment](/how-it-works/layout/coordinate-assignment/).
