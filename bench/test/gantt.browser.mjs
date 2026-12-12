@@ -8,6 +8,7 @@ test("inspect, follow links and scroll a year at 390px", async t => {
   const read = path => readFileSync(new URL("../../packages/" + path, import.meta.url));
   initSync(read("merlion-wasm/merlion.wasm"));
   const source = `gantt
+    topAxis
     axisFormat %b
     tickInterval 1month
     section Funding
@@ -15,6 +16,7 @@ test("inspect, follow links and scroll a year at 390px", async t => {
     Decide :milestone, b, 2026-01-01, 0d
     Cohort :c, 2025-12-01, 2026-02-01
     ${Array.from({length: 20}, (_, i) => `Row ${i} :r${i}, 2026-12-08, 7d`).join("\n")}
+    Today :vert, today, 2026-01-02, 0d
     click a href "#/workspace/a"
     click b href "/records/b"`;
   const result = render(source, {
@@ -41,9 +43,18 @@ test("inspect, follow links and scroll a year at 390px", async t => {
   await page.goto("https://merlion.test/");
   const mark = id => page.locator(`[data-merlion-id="${id}"] .merlion-shape`);
   const panel = page.locator("aside");
-  const january = page.locator(".merlion-gantt-axis").first();
+  const scroller = page.locator("main");
+  const hit = locator => locator.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    const x = node.matches(".merlion-shape") ? r.width / 2 : 2;
+    return node.contains(document.elementFromPoint(r.left + x, r.top + r.height / 2));
+  });
+  assert.ok(await hit(page.locator(".merlion-gantt-heading")), "section heading above gutter");
+  assert.ok(await hit(page.locator(".merlion-gantt-axis").first()), "top axis above gutter");
+  assert.ok(await hit(page.locator('[data-merlion-id="today"] text')), "vertical caption above gutter");
+  const january = page.locator(".merlion-gantt-axis").filter({hasText: "Jan"}).nth(2);
   const first = await january.boundingBox();
-  assert.ok(first.y >= 8 && first.y + first.height <= 248);
+  assert.ok(first.y >= 190 && first.y + first.height <= 248);
   await mark("c").hover();
   assert.match(await panel.textContent(), /Cohort.*2025-12-01.*2026-02-01.*<b>plain<\/b>/);
   assert.equal(await panel.locator("b").count(), 0);
@@ -56,7 +67,28 @@ test("inspect, follow links and scroll a year at 390px", async t => {
   await mark("b").tap();
   assert.match(await panel.textContent(), /Decide.*decision/);
   assert.match(page.url(), /workspace/);
-  await page.locator("main").evaluate(el => el.scrollTo(el.scrollWidth, el.scrollHeight));
+  await mark("c").hover();
+  assert.match(await panel.textContent(), /Cohort/);
+  await mark("b").tap();
+  await scroller.evaluate(el => el.scrollTo(0, 120));
+  await page.waitForFunction(y => [...document.querySelectorAll(".merlion-gantt-axis")]
+    .some(t => t.textContent === "Jan" && Math.abs(t.getBoundingClientRect().y - y) < 1), first.y);
+  assert.ok(await hit(january), "the lower date stays visible during vertical scrolling");
+  assert.match(await panel.textContent(), /Decide/);
+
+  // Keep the next milestone inside the scroll box, but cover it with the gutter.
+  await scroller.evaluate(el => el.scrollTo(80, 0));
+  await page.waitForFunction(() => document.querySelector("[data-merlion-section-heading]")
+    .parentNode.getAttribute("transform") === "translate(80 0)");
+  assert.ok(await hit(page.locator(".merlion-gantt-heading")));
+  assert.equal(await hit(mark("a")), false);
+  await page.keyboard.press("Shift+Tab");
+  assert.match(await panel.textContent(), /Apply/);
+  await page.waitForFunction(() => document.querySelector("[data-merlion-section-heading]")
+    .parentNode.getAttribute("transform") === "translate(0 0)");
+  assert.ok(await hit(mark("a")), "the focused milestone clears the gutter");
+  await mark("b").tap();
+  await scroller.evaluate(el => el.scrollTo(el.scrollWidth, el.scrollHeight));
   await page.waitForFunction(() => {
     const visible = text => [...document.querySelectorAll("text")].some(node => {
       const r = node.getBoundingClientRect();

@@ -5,9 +5,10 @@ export function attachGantt(svg, panel) {
   const chart = svg.cloneNode(true);
   const { width, height } = chart.viewBox.baseVal;
   const gutter = Number(chart.dataset.merlionPlotX) - 9;
-  if (!scroller || !(gutter > 0) || !panel || scroller.contains(panel))
+  const top = Number(chart.dataset.merlionPlotY);
+  if (!scroller || !(gutter > 0) || !(top >= 0) || !panel || scroller.contains(panel))
     throw new TypeError("Expected a mounted timeline SVG and a separate details panel");
-  chart.style.cssText = `display:block;width:${width}px;max-width:none;height:${height}px`;
+  chart.style.cssText = `display:block;overflow:hidden;width:${width}px;max-width:none;height:${height}px`;
   chart.setAttribute("role", "group");
   svg.replaceWith(chart);
   const diagram = chart.querySelector(".merlion-diagram");
@@ -22,10 +23,12 @@ export function attachGantt(svg, panel) {
     diagram.append(group);
     return group;
   };
-  const rows = layer(gutter, height, 0);
+  // The title, top ticks and vertical marker captions sit above the plot.
+  const rows = layer(gutter, height - top, top);
+  rows.append(...chart.querySelectorAll("[data-merlion-section-heading]"));
   const ticks = [...chart.querySelectorAll(".merlion-gantt-axis")];
   // A schedule can have both axes. Only pin the lower one.
-  const bottom = ticks.filter(t => t.getBBox().y >= chart.querySelector(".merlion-gantt-grid").y2.baseVal.value);
+  const bottom = ticks.filter(t => t.getBBox().y >= top);
   const baseline = Math.min(height, ...bottom.map(t => t.getBBox().y - 5));
   const axis = layer(width, height - baseline, baseline);
   axis.append(...bottom);
@@ -40,10 +43,10 @@ export function attachGantt(svg, panel) {
   pin();
 
   const date = ms => new Date(Number(ms)).toISOString().replace(/T00:00:00.000Z$/, "");
-  let selected = false;
+  let current;
   const escape = event => {
     if (event.key === "Escape") {
-      selected = false;
+      current = null;
       panel.replaceChildren();
     }
   };
@@ -66,6 +69,8 @@ export function attachGantt(svg, panel) {
     mark.style.scrollMargin = `8px 8px ${height - baseline + 8}px ${gutter + 8}px`;
     let action;
     const show = () => {
+      if (current === mark) return;
+      current = mark;
       panel.textContent = text;
       action = null;
       if (!href) return;
@@ -80,13 +85,22 @@ export function attachGantt(svg, panel) {
       panel.append(" ", link);
       action = link;
     };
-    mark.addEventListener("pointerenter", () => { if (!selected) show(); });
-    mark.addEventListener("focus", show);
-    mark.addEventListener("click", () => { selected = true; show(); });
+    // Scrolling can fire pointerenter under a stationary cursor. Only explicit
+    // movement should replace the record selected by keyboard or touch.
+    mark.addEventListener("pointermove", event => {
+      if (event.pointerType !== "touch") show();
+    });
+    mark.addEventListener("focus", () => {
+      show();
+      // A focused mark may be inside the viewport but behind a pinned label.
+      if (mark.matches(":focus-visible")) {
+        mark.scrollIntoView({ inline: "nearest", block: "nearest" });
+      }
+    });
+    mark.addEventListener("click", show);
     mark.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        selected = true;
         show();
         action?.focus({ preventScroll: true });
       }
