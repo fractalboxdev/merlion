@@ -221,6 +221,7 @@ fn string_of<'a>(key: &str, v: &'a Value) -> Result<&'a str, String> {
 /// Builds render options from the options JSON.
 pub fn render_options(src: &[u8]) -> Result<RenderOptions, String> {
     let mut o = RenderOptions::default();
+    let mut window = [None, None];
     for (key, v) in parse_object(src)? {
         if v == Value::Null {
             continue;
@@ -277,10 +278,30 @@ pub fn render_options(src: &[u8]) -> Result<RenderOptions, String> {
                     .map_err(|why| format!("invalid `palette`: {why}"))?;
                 o.palette = Some(p);
             }
+            "ganttStart" | "ganttEnd" => match v {
+                Value::Num(f) if f.abs() <= 9_007_199_254_740_991.0 && f == (f as i64) as f64 => {
+                    window[usize::from(key == "ganttEnd")] = Some(f as i64)
+                }
+                _ => return Err(format!("{key} must be integer UTC milliseconds")),
+            },
+            k if k.starts_with("ganttRow:") || k.starts_with("ganttDetail:") => {
+                let (field, id) = k.split_once(':').unwrap();
+                let map = if field == "ganttRow" {
+                    &mut o.gantt_rows
+                } else {
+                    &mut o.gantt_details
+                };
+                map.insert(id.to_string(), string_of(k, &v)?.to_string());
+            }
             "view" => o.view = Some(string_of(&key, &v)?.to_string()),
             k => return Err(format!("unknown option `{k}`")),
         }
     }
+    o.gantt_window = match window {
+        [Some(a), Some(b)] => Some((a, b)),
+        [None, None] => None,
+        _ => return Err("ganttStart and ganttEnd must be supplied together".into()),
+    };
     Ok(o)
 }
 

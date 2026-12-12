@@ -156,6 +156,15 @@ pub fn diagram_id(source: &str, opts: &RenderOptions, layout: &str) -> String {
         opts.wrap_width,
         opts.background
     );
+    if opts.gantt_window.is_some() || !opts.gantt_rows.is_empty() || !opts.gantt_details.is_empty()
+    {
+        opt_key.push_str(&alloc::format!(
+            "|gantt={:?}{:?}{:?}",
+            opts.gantt_window,
+            opts.gantt_rows,
+            opts.gantt_details
+        ));
+    }
     if !opts.auto_tone {
         opt_key.push_str("|auto_tone=false");
     }
@@ -251,6 +260,15 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
             }
         }
         Diagram::Gantt(chart) => {
+            if opts.gantt_window.is_some_and(|(a, b)| a >= b) {
+                diags.emit(
+                    diag::Severity::Error,
+                    "E002",
+                    diag::Span::default(),
+                    "Gantt window end must follow its start",
+                );
+                return RenderResult::failed(RenderError::Parse, diags.items, fuel.used());
+            }
             let geom = match layout::layout_gantt(chart, opts, &mut fuel, &mut diags) {
                 Ok(g) => g,
                 Err(layout::LayoutError::TooLarge { what }) => {

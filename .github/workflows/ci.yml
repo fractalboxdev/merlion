@@ -126,8 +126,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends librsvg2-bin
           rsvg-convert --version
-      - name: Build the CLI
-        run: cargo build --locked --release -p merlion-cli
+      - name: Build the CLI and timeline renderer
+        run: |
+          cargo build --locked --release -p merlion-cli
+          sh packages/merlion-wasm/scripts/build-wasm.sh
       - name: Install the bench harness (no install scripts)
         working-directory: bench
         run: pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
@@ -138,7 +140,9 @@ jobs:
         # The viewer tests use native browser scrolling and XML DOM parsing.
         # Chromium and the native renderer are built by the preceding steps.
         working-directory: bench
-        run: pnpm test:viewer
+        run: |
+          pnpm test:viewer
+          node --test test/gantt.browser.mjs
       - name: Stylesheet parity, compat corpus and role fixtures
         working-directory: bench
         run: pnpm bench parity --require-rsvg

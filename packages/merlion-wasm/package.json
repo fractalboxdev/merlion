@@ -1,6 +1,6 @@
 {
   "name": "@fractalboxdev/merlion-wasm",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Merlion's Mermaid-to-SVG renderer as WebAssembly, with hand-written glue and no dependencies.",
   "license": "MIT",
   "repository": {
@@ -44,6 +44,6 @@
   },
   "dependencies": {},
   "merlion": {
-    "wasmSha256": "759b4859c300f6e7a6bb11d6b0969ee5c7adf8d394c066c3813ffcec1c558527"
+    "wasmSha256": "36720c5949d9f306dfa28eb2aaf1a815e443598998eb1d0fda246f25b2483e26"
   }
 }

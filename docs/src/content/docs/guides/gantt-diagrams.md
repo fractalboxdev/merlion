@@ -67,3 +67,44 @@ gantt
 The link is a plain `<a href>` in the SVG, so it needs no script and survives static export. Milestones and `vert` markers link the same way as spans, and several ids separated by commas share one URL. A URL that is not relative, `https`, `http` or `mailto` draws no link and reports `W013`, so a strict build fails on it; `click … call` reports `I031` and runs nothing. A schedule whose links are all accepted passes `merlion check --strict`. See the [Gantt contract](/reference/specs/gantt/) for the attributes and the [viewer guide](/guides/viewer/) for pan and zoom.
 
 Mermaid's complete language reference is the [official Gantt documentation](https://mermaid.js.org/syntax/gantt.html). Unsupported source syntax produces a diagnostic instead of an alternate schedule.
+
+## Keep a year in view while filtering
+
+Use the same window and width for each render. The window includes its start and
+excludes its end. Each row name groups tasks within its section. A task keeps
+its own dates, label and link even when several milestones share the same day.
+
+After initializing the WASM package, mount the inline SVG in a scrollable element.
+Place a separate details panel beside it, for example
+`<div id="schedule" style="overflow:auto;max-height:24rem"></div><p id="details" aria-live="polite"></p>`.
+
+```js
+import { render } from "@fractalboxdev/merlion-wasm";
+import { attachGantt } from "@fractalboxdev/merlion-view/gantt";
+
+const { svg } = render(`gantt
+  axisFormat %b
+  tickInterval 1month
+  section Funding
+  Deadline :milestone, apply, 2026-02-05, 0d
+  Decision :milestone, decision, 2026-02-05, 0d
+  Cohort :course, 2026-03-01, 90d
+  click apply href "/records/programme"`, {
+  width: 1200,
+  ganttWindow: { start: Date.UTC(2026, 0, 1), end: Date.UTC(2027, 0, 1) },
+  ganttRows: { apply: "Programme", decision: "Programme", course: "Programme" },
+  ganttDetails: { apply: "Submit the application by noon UTC." },
+});
+if (svg) {
+  const host = document.querySelector("#schedule");
+  const drawing = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  host.replaceChildren(drawing);
+  const dispose = attachGantt(drawing, document.querySelector("#details"));
+  // Call dispose() before replacing the chart or unmounting the host.
+}
+```
+
+Hover, tab to a mark or tap it to inspect its original UTC dates and plain text.
+Choose **Open record** to follow its link. Enter or Space moves focus to that
+action when available. Escape clears the selection. Row names stay at the left
+and dates stay at the bottom as you scroll.

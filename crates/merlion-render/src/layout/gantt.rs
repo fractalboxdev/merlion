@@ -8,6 +8,7 @@ use crate::math::{clamp, max, min};
 use crate::model::gantt::{calendar, DisplayMode, Gantt, TickInterval, TimeUnit};
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 const PAD: f64 = 20.0;
@@ -42,6 +43,11 @@ fn measure(
     let mut l = text::layout_label(s, &style, wrap / tolerance, diags);
     l.width *= tolerance;
     l
+}
+
+// Use wide arithmetic for pre-epoch timestamps and hand-built models.
+fn midpoint(a: i64, b: i64) -> i64 {
+    (i128::from(a) + i128::from(b)).div_euclid(2) as i64
 }
 
 fn x_at(t: i64, start: i64, end: i64, plot: Rect) -> f64 {
@@ -258,12 +264,33 @@ pub fn layout_gantt(
         clamp(opts.wrap_width, 1.0, 100_000.0)
     };
     let tolerance = text::width_tolerance(opts.font);
-    let compact = gantt.display_mode == DisplayMode::Compact;
+    // A named row owns its tracks. Compact packing cannot mix different records.
+    let compact = gantt.display_mode == DisplayMode::Compact && opts.gantt_rows.is_empty();
+    let row_name = |i: usize| {
+        let task = &gantt.tasks[i];
+        opts.gantt_rows.get(&task.id).filter(|_| !task.flags.vert)
+    };
+    for value in opts.gantt_rows.values().chain(opts.gantt_details.values()) {
+        if value.len() > opts.limits.label_bytes {
+            return Err(fail("Gantt label bytes"));
+        }
+        burn(fuel, value.len() as u64 + 1)?;
+    }
     let label_wrap = min(wrap, max(48.0, target * 0.30));
     let labels: Vec<_> = gantt
         .tasks
         .iter()
-        .map(|t| measure(&t.label, size, label_wrap, false, tolerance, diags))
+        .enumerate()
+        .map(|(i, t)| {
+            measure(
+                row_name(i).unwrap_or(&t.label),
+                size,
+                label_wrap,
+                false,
+                tolerance,
+                diags,
+            )
+        })
         .collect();
     let section_labels: Vec<_> = gantt
         .sections
@@ -283,6 +310,12 @@ pub fn layout_gantt(
         .iter()
         .filter(|_| !compact)
         .fold(0.0, |w, l| max(w, l.width));
+    // Reserve a fixed gutter so hiding the widest label cannot move the axis.
+    let label_w = if opts.gantt_window.is_some() && !compact {
+        label_wrap
+    } else {
+        label_w
+    };
     let left = PAD + if compact { 0.0 } else { label_w + GAP };
     let mut plot = Rect {
         x: left + 8.0,
@@ -304,6 +337,12 @@ pub fn layout_gantt(
     let max_time = calendar::days_from_civil(9999, 12, 31).unwrap_or(0) * calendar::DAY_MS
         + calendar::DAY_MS
         - 1;
+    if let Some(window) = opts.gantt_window {
+        (start, end) = window;
+        if start >= end {
+            return Err(fail("Gantt window"));
+        }
+    }
     if start < min_time || end > max_time {
         return Err(fail("Gantt calendar range"));
     }
@@ -311,6 +350,21 @@ pub fn layout_gantt(
         start = start.saturating_sub(calendar::DAY_MS / 2).max(min_time);
         end = end.saturating_add(calendar::DAY_MS / 2).min(max_time);
     }
+    let visible = |t: &crate::model::gantt::Task| {
+        if opts.gantt_window.is_none() {
+            return true;
+        }
+        if t.flags.milestone || t.flags.vert || t.start == t.end {
+            let point = if t.flags.vert {
+                t.start
+            } else {
+                midpoint(t.start, t.end)
+            };
+            (start..end).contains(&point)
+        } else {
+            t.start < end && t.end > start
+        }
+    };
     let authored = gantt
         .tick_interval
         .unwrap_or_else(|| automatic_interval(i128::from(end) - i128::from(start), plot.w));
@@ -420,7 +474,12 @@ pub fn layout_gantt(
     }
     // Vertical markers have measured header rows and never consume task rows.
     let mut tasks = Vec::with_capacity(gantt.tasks.len());
-    for (i, t) in gantt.tasks.iter().enumerate().filter(|(_, t)| t.flags.vert) {
+    for (i, t) in gantt
+        .tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.flags.vert && visible(t))
+    {
         let l = labels[i].clone();
         let x = x_at(t.start, start, end, plot);
         let lx = clamp(x, PAD + l.width / 2.0, width - PAD - l.width / 2.0);
@@ -456,6 +515,22 @@ pub fn layout_gantt(
         {
             until += 1;
         }
+        // Collect non-adjacent members in first-appearance order within this section.
+        let mut first = BTreeMap::new();
+        let mut members = Vec::new();
+        for i in at..until {
+            let t = &gantt.tasks[i];
+            if t.flags.vert || !visible(t) {
+                continue;
+            }
+            let group = row_name(i).map_or(i, |name| *first.entry(name).or_insert(i));
+            members.push((group, i));
+        }
+        if members.is_empty() {
+            at = until;
+            continue;
+        }
+        members.sort_by_key(|&(group, i)| (group, gantt.tasks[i].start));
         let band_start = y;
         let section_text = section
             .and_then(|i| section_labels.get(i))
@@ -471,17 +546,22 @@ pub fn layout_gantt(
                 text
             });
         let mut rows: Vec<(f64, f64, f64)> = Vec::new(); // right edge, top, height
-        for (i, t) in gantt
-            .tasks
-            .iter()
-            .enumerate()
-            .take(until)
-            .skip(at)
-            .filter(|(_, t)| !t.flags.vert)
-        {
+        let mut previous = None;
+        for (group, i) in members {
+            let t = &gantt.tasks[i];
+            let named = row_name(i).is_some();
+            let continuation = previous == Some(group);
+            if !compact && !continuation {
+                rows.clear();
+            }
+            previous = Some(group);
             let label = labels[i].clone();
             let (x0, x1) = if t.flags.milestone {
-                let x = (x_at(t.start, start, end, plot) + x_at(t.end, start, end, plot)) / 2.0;
+                let x = if opts.gantt_window.is_some() {
+                    x_at(midpoint(t.start, t.end), start, end, plot)
+                } else {
+                    (x_at(t.start, start, end, plot) + x_at(t.end, start, end, plot)) / 2.0
+                };
                 (x - 6.0, x + 6.0)
             } else {
                 (
@@ -489,7 +569,14 @@ pub fn layout_gantt(
                     x_at(t.end, start, end, plot),
                 )
             };
+            // Keep subpixel ranges visible after SVG rounding. At the right
+            // boundary grow the minimum-width bar inward, never past the plot.
             let bar_w = max(x1 - x0, 2.0);
+            let x0 = if opts.gantt_window.is_some() && !t.flags.milestone {
+                min(x0, plot.x + plot.w - 2.0)
+            } else {
+                x0
+            };
             let label_x = if compact {
                 clamp(
                     x0 + bar_w / 2.0,
@@ -499,21 +586,32 @@ pub fn layout_gantt(
             } else {
                 PAD + label_w - label.width / 2.0
             };
-            let occupied_left = min(x0, label_x - label.width / 2.0);
+            let occupied_left = if named {
+                x0
+            } else {
+                min(x0, label_x - label.width / 2.0)
+            };
             let occupied_right = max(x0 + bar_w, label_x + label.width / 2.0);
             let row_h = if compact {
                 label.height + 30.0 + GAP
             } else {
                 max(label.height, 20.0) + GAP
             };
-            let reuse = if compact {
+            let reuse = if compact || named {
                 rows.iter().position(|(right, _, height)| {
                     *right + GAP <= occupied_left && *height >= row_h
                 })
             } else {
                 None
             };
-            burn(fuel, if compact { rows.len() as u64 + 1 } else { 1 })?;
+            burn(
+                fuel,
+                if compact || named {
+                    rows.len() as u64 + 1
+                } else {
+                    1
+                },
+            )?;
             let top = if let Some(r) = reuse {
                 rows[r].0 = occupied_right;
                 rows[r].1
@@ -535,7 +633,11 @@ pub fn layout_gantt(
                 } else {
                     cy
                 },
-                label,
+                label: if continuation {
+                    LabelLayout::default()
+                } else {
+                    label
+                },
             };
             tasks.push(TaskGeom {
                 index: i,

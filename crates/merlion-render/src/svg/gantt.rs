@@ -229,7 +229,30 @@ pub fn draw_gantt(
     diags: &mut Diagnostics,
 ) -> DrawOutput {
     let id = safe_root_id(id);
-    let outline = outline_gantt(gantt);
+    let timeline = opts.gantt_window.is_some()
+        || !opts.gantt_rows.is_empty()
+        || !opts.gantt_details.is_empty();
+    // The accessible description and layout hint must omit off-screen tasks too.
+    let mut visible;
+    let summary = if geom.tasks.len() != gantt.tasks.len() {
+        visible = gantt.clone();
+        visible.tasks = geom
+            .tasks
+            .iter()
+            .map(|g| gantt.tasks[g.index].clone())
+            .collect();
+        for task in &mut visible.tasks {
+            task.dependencies = task
+                .dependencies
+                .iter()
+                .filter_map(|i| geom.tasks.binary_search_by_key(i, |g| g.index).ok())
+                .collect();
+        }
+        &visible
+    } else {
+        gantt
+    };
+    let outline = outline_gantt(summary);
     let builtins: Vec<_> = BUILT_IN.iter().collect();
     let light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
     let dark = opts
@@ -268,7 +291,16 @@ pub fn draw_gantt(
     );
     out.push_str(" class=\"merlion merlion-gantt\"");
     attr(&mut out, "data-merlion-version", crate::VERSION);
-    attr(&mut out, "data-merlion-layout", &layout_hint(gantt));
+    attr(&mut out, "data-merlion-layout", &layout_hint(summary));
+    if timeline {
+        attr_num(&mut out, "data-merlion-plot-x", geom.plot.x);
+        attr_num(&mut out, "data-merlion-plot-y", geom.plot.y);
+        let _ = write!(
+            out,
+            r#" data-merlion-window-start="{}" data-merlion-window-end="{}""#,
+            geom.start, geom.end
+        );
+    }
     out.push_str(">\n");
     let _ = write!(out, "<title id=\"{id}-title\">");
     push_escaped(
@@ -455,6 +487,15 @@ pub fn draw_gantt(
         out.push_str("<g");
         attr(&mut out, "class", &class);
         attr(&mut out, "data-merlion-id", &t.id);
+        if timeline {
+            attr(&mut out, "data-merlion-label", &plain_label(&t.label));
+            if let Some(value) = opts.gantt_details.get(&t.id) {
+                attr(&mut out, "data-merlion-detail", value);
+            }
+            if let Some(row) = opts.gantt_rows.get(&t.id).filter(|_| !t.flags.vert) {
+                attr(&mut out, "data-merlion-row", row);
+            }
+        }
         let _ = write!(
             out,
             " id=\"{}-task-{}\" data-merlion-start=\"{}\" data-merlion-end=\"{}\"",
@@ -547,13 +588,15 @@ pub fn draw_gantt(
             }
             out.push_str("/>");
         }
-        text(
-            &mut out,
-            &g.text,
-            "merlion-label merlion-gantt-task-text",
-            &paint.text,
-            &detail,
-        );
+        if !timeline || !g.text.label.lines.is_empty() {
+            text(
+                &mut out,
+                &g.text,
+                "merlion-label merlion-gantt-task-text",
+                &paint.text,
+                &detail,
+            );
+        }
         out.push_str("</g>");
         if href.is_some() {
             out.push_str("</a>");
@@ -561,6 +604,9 @@ pub fn draw_gantt(
         out.push('\n');
     }
     for s in &geom.sections {
+        if timeline {
+            out.push_str(r#"<g data-merlion-section-heading="true">"#);
+        }
         text(
             &mut out,
             &s.text,
@@ -568,6 +614,9 @@ pub fn draw_gantt(
             &fg,
             &detail,
         );
+        if timeline {
+            out.push_str("</g>");
+        }
     }
     out.push_str("</g>\n</svg>\n");
     DrawOutput { svg: out, outline }

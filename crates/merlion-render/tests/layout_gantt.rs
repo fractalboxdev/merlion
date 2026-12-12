@@ -547,3 +547,75 @@ fn ordinary_intervals_remain_exact_and_unrepresentable_intervals_fail_clearly() 
     )
     .is_err());
 }
+
+#[test]
+fn timeline_keeps_dates_and_stacks_only_colliding_marks() {
+    let mut g = Gantt {
+        sections: vec!["Funding".into(), "Projects".into()],
+        tasks: vec![
+            task("apply", 0, 0),
+            task("other", DAY, DAY),
+            task("decision", 0, 0),
+            task("cohort", DAY * 60, DAY * 120),
+            task("cross", -DAY, DAY * 400),
+            task("end", DAY * 365, DAY * 365),
+            task("before", -DAY, 0),
+        ],
+        ..Gantt::default()
+    };
+    for (i, t) in g.tasks.iter_mut().enumerate() {
+        t.section = Some(usize::from(i >= 4));
+        t.flags.milestone = t.start == t.end;
+    }
+    let opts = RenderOptions {
+        gantt_window: Some((0, DAY * 365)),
+        gantt_rows: ["apply", "decision", "cohort", "cross"]
+            .map(|id| (id.into(), "Programme".into()))
+            .into(),
+        ..Default::default()
+    };
+    let a = layout(&g, &opts);
+    assert_eq!(a.tasks.len(), 5);
+    let marks = &a.tasks;
+    close(marks[0].bar.x, marks[2].bar.x);
+    assert!(marks[0].bar.y + 20.0 <= marks[2].bar.y);
+    close(marks[0].bar.y, marks[3].bar.y);
+    assert!(marks[2].text.label.lines.is_empty() && marks[3].text.label.lines.is_empty());
+    assert!(!marks[4].text.label.lines.is_empty());
+    close(marks[4].bar.x, a.plot.x);
+    close(marks[4].bar.w, a.plot.w);
+    g.tasks.truncate(4);
+    let b = layout(&g, &opts);
+    assert_eq!((b.start, b.end), (0, 365 * DAY));
+    assert_eq!((a.plot.x, a.plot.w), (b.plot.x, b.plot.w));
+    assert_eq!(a.tasks[..4], b.tasks);
+}
+
+#[test]
+fn timeline_narrow_bars_remain_visible_inside_the_window() {
+    let end = 365 * DAY;
+    let g = Gantt {
+        tasks: vec![
+            task("left", -DAY, 1),
+            task("short", DAY, DAY + 1000),
+            task("right", end - 1, end + DAY),
+            task("instant", end - 1, end - 1),
+            task("outside", end, end),
+        ],
+        ..Gantt::default()
+    };
+    let opts = RenderOptions {
+        gantt_window: Some((0, end)),
+        ..Default::default()
+    };
+    let l = layout(&g, &opts);
+    assert_eq!(l.tasks.len(), 4);
+    for mark in &l.tasks {
+        close(mark.bar.w, 2.0);
+    }
+    close(l.tasks[0].bar.x, l.plot.x);
+    close(l.tasks[1].bar.x, l.plot.x + l.plot.w / 365.0);
+    for mark in &l.tasks[2..] {
+        close(mark.bar.x + mark.bar.w, l.plot.x + l.plot.w);
+    }
+}

@@ -8,6 +8,12 @@
 export interface RenderOptions {
   /** Container width in px the layout fits (`target_width`); default 720. */
   width?: number;
+  /** Half-open UTC interval in Unix milliseconds. */
+  ganttWindow?: { start: number; end: number };
+  /** Task ID to row label (also the section-local key). */
+  ganttRows?: Record<string, string>;
+  /** Task ID to plain text. */
+  ganttDetails?: Record<string, string>;
   /**
    * Default `"auto"` keeps the source direction when it fits and tries the other
    * orientation before wrapping. `"source"` keeps the source direction fixed.
