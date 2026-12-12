@@ -115,9 +115,11 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
     section Events
     Workshop :milestone, e, 2027-12-15, 0d
     Today :vert, now, 2027-12-13, 0d
+    click now href "/calendar"
+    click b href "#/records/b"
     click a href "#/records/a"`, {
     ganttRows: { a: "one", b: "one", p: "one", n: "two" },
-    ganttDetails: { a: "<b>plain</b>" },
+    ganttDetails: { a: "<b>plain</b>", now: "Calendar reference" },
   });
   assert.equal(result.error, null);
   const browser = await chromium.launch(process.env.MERLION_BENCH_CHROMIUM ? { executablePath: process.env.MERLION_BENCH_CHROMIUM } : {});
@@ -156,6 +158,14 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   assert.ok((await mark("a").boundingBox()).y + 32 <= (await mark("b").boundingBox()).y);
   assert.match(await page.locator("footer").textContent(), /Event/);
   assert.match(await page.locator(".name").allTextContents().then(lines => lines.join()), /Nov 1, 2027.*Apr 2, 2028/);
+  await mark("now").tap();
+  assert.match(await page.locator("output").textContent(), /Today.*Dec 13, 2027.*Calendar reference/);
+  assert.equal(await page.locator("output a").getAttribute("href"), "/calendar");
+  await mark("now").focus();
+  await page.keyboard.press("Enter");
+  assert.ok(await page.locator("output a").evaluate(el => el.matches(":focus")));
+  await page.keyboard.press("Escape");
+  assert.ok(await mark("now").evaluate(el => el.matches(":focus")));
   await mark("a").focus();
   await page.keyboard.press("Enter");
   assert.ok(await page.locator("output a").evaluate(link => {
@@ -168,6 +178,9 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   await mark("a").tap();
   assert.match(await page.locator("output").textContent(), /<b>plain<\/b>/);
   assert.equal(await page.locator("output b").count(), 0);
+  assert.equal(await page.locator("output a").getAttribute("href"), "#/records/a");
+  await mark("b").hover();
+  assert.match(await page.locator(".preview").textContent(), /Decision/);
   assert.equal(await page.locator("output a").getAttribute("href"), "#/records/a");
   await click("Zoom in");
   assert.equal(await range(), "Dec 6, 2027 – Jan 5, 2028");
@@ -204,6 +217,19 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   await assertEmpty(/No dates in this period/);
   await click("Reset date range");
   await page.setViewportSize({width: 1280, height: 850});
+  await page.locator("main").evaluate(el => el.style.cssText = "width:390px;margin-left:400px");
+  await click("Reset date range");
+  const assertCentered = async el => {
+    const r = await el.boundingBox();
+    const box = await page.locator(".scroll").boundingBox();
+    const name = await page.locator(".scale .name").boundingBox();
+    const mid = (name.x + name.width + box.x + box.width) / 2;
+    assert.ok(Math.abs(r.x + r.width / 2 - mid) < 2, "center within plot independently of page offset");
+  };
+  await assertCentered(page.locator(".scale .line"));
+  await mark("a").click();
+  await click("Zoom in");
+  await assertCentered(mark("a"));
   await page.getByLabel("Show dates").uncheck();
   assert.equal(await page.locator(".name span").count(), 0);
   await page.evaluate(() => window.dispose());

@@ -40,8 +40,13 @@ function read(svg, options) {
     const id = d.merlionId, label = d.merlionLabel;
     const a = Number(d.merlionStart), b = Number(d.merlionEnd);
     const flags = d.merlionFlags.split(" ");
+    const anchor = el.closest("a");
+    const mark = {
+      a, b, id, label, detail: d.merlionDetail, href: anchor?.getAttribute("href"),
+      blank: anchor?.getAttribute("target") === "_blank",
+    };
     if (flags.includes("vert")) {
-      markers.push({ id, label, a });
+      markers.push({ ...mark, point: true, at: a });
       continue;
     }
     const lane = d.merlionSection || "Milestones";
@@ -56,12 +61,9 @@ function read(svg, options) {
     const point = a === b || flags.includes("milestone");
     const shape = point ? (["diamond", "square"].includes(style.shape) ? style.shape : "dot")
       : style.shape === "outline" ? "outline" : "bar";
-    const anchor = el.closest("a");
     rows.get(key).marks.push({
-      a, b, id, label, shape, point, at: point ? Math.floor((a + b) / 2) : a,
+      ...mark, shape, point, at: point ? Math.floor((a + b) / 2) : a,
       kind: style.kind ?? (d.merlionRow ? label : point ? "Milestone" : "Period"),
-      detail: d.merlionDetail, href: anchor?.getAttribute("href"),
-      blank: anchor?.getAttribute("target") === "_blank",
     });
   }
   return { lanes, markers };
@@ -90,15 +92,15 @@ p.name{max-width:90cqw}
 .track{position:relative;min-height:56px;margin:0 16px}
 .tick,.line{position:absolute;inset-block:0;border-left:1px solid var(--line);font-size:13px;white-space:nowrap;pointer-events:none}
 .tick span:not([hidden]){display:block;padding:9px 6px}.line{border-left:1px dashed var(--mint)}
-.line b{position:absolute;top:30px;color:var(--mint);font-size:12px;max-width:10em;overflow:hidden;text-overflow:ellipsis}
+.line button{pointer-events:auto;position:absolute;min-height:26px;padding:2px 4px;border:none;font-weight:600;color:var(--mint);font-size:12px;max-width:10em;overflow:hidden;text-overflow:ellipsis}
 .mark{position:absolute;display:grid;align-items:center;height:32px;min-height:0;transform:translateY(-50%);padding:0;border:none}
-.mark[data-selected]{outline:1px solid var(--mint)}.point{width:28px;justify-items:center;transform:translate(-50%,-50%)}
+button[data-selected]{outline:1px solid var(--mint)}.point{width:28px;justify-items:center;transform:translate(-50%,-50%)}
 i{display:inline-block;background:var(--mint);height:13px;width:13px;border-radius:50%;vertical-align:middle}
 .square{background:var(--ink);border-radius:2px}.diamond{border-radius:2px;transform:rotate(45deg);border:2px solid var(--mint);background:var(--surface)}
 .bar,.outline{width:100%;border-radius:8px;background:#69b5a8}.outline{background:transparent;border:2px dashed var(--mint)}
 .past{opacity:.65}.past.dot{background:transparent;border:2px solid var(--mint)}
 .row:focus-within .name,.row:has(.mark:hover) .name{background:var(--active)}
-footer,output{font-size:13px;color:var(--muted);overflow-wrap:anywhere}footer{gap:16px;margin:16px 0 10px}
+footer,output,.preview{font-size:13px;color:var(--muted);overflow-wrap:anywhere}footer{gap:16px;margin:16px 0 10px}
 footer i{margin-right:7px}footer .bar,footer .outline{width:32px}output{display:block;min-height:1.5em}
 @container(max-width:600px){section,button{font-size:13px}button{padding:6px 9px}.name{padding:10px}.name span{font-size:12px}}
 `;
@@ -155,7 +157,9 @@ export function attachTimeline(svg, options = {}) {
   const chart = add(scroll, "div", "chart");
   const legend = add(section, "footer", "");
   const panel = add(section, "output", "");
-  let start = originalStart, end = originalEnd, period = 0, selected, active, inspected;
+  const preview = add(section, "small", "preview");
+  const dates = m => m.a === m.b ? stamp(m.a) : stamp(m.a) + " – " + stamp(m.b);
+  let start = originalStart, end = originalEnd, period = 0, selected, active, inspected, pinned;
   const inside = t => start <= t && t < end;
   function center() {
     return inside(selected) ? selected : inside(today) ? today : start + Math.floor((end - start) / 2);
@@ -223,12 +227,41 @@ export function attachTimeline(svg, options = {}) {
     panel.append(link);
   }
 
+  // Hover and focus can preview another mark without changing the selected link.
+  function markButton(parent, caption, m, line, text) {
+    const el = button(parent, caption, text, () => {
+      pinned?.removeAttribute("data-selected");
+      pinned = el;
+      el.setAttribute("data-selected", "");
+      selected = m.point ? m.at : Math.floor((Math.max(start, m.a) + Math.min(end, m.b)) / 2);
+      preview.textContent = "";
+      inspect(m, line, text);
+    });
+    el.dataset.id = m.id;
+    const show = () => {
+      if (!pinned) inspect(m, line, text);
+      else preview.textContent = inspected === m ? "" : text;
+    };
+    el.onpointermove = event => { if (event.pointerType !== "touch") show(); };
+    el.onfocus = show;
+    el.onpointerleave = el.onblur = () => { preview.textContent = ""; };
+    el.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        el.click();
+        panel.querySelector("a")?.focus();
+      }
+    };
+    return el;
+  }
+
   function draw(recenter) {
     const x = scroll.scrollLeft, y = scroll.scrollTop;
     chart.replaceChildren();
     legend.replaceChildren();
     panel.textContent = "Focus or tap a mark for details.";
-    active = inspected = null;
+    active = inspected = pinned = null;
+    preview.textContent = "";
     range.textContent = start % DAY || end % DAY ? `${stamp(start)} – ${stamp(end)} (end excluded)`
       : end - start === DAY ? date(start) : `${date(start)} – ${date(end - 1)}`;
     prev.disabled = start === MIN;
@@ -255,10 +288,21 @@ export function attachTimeline(svg, options = {}) {
         const caption = add(tick, "span", "", text);
         if (ratio(t) > 1 - 0.75 / list.length) caption.hidden = true;
       }
+      let markerCount = 0;
       for (const m of markers) if (inside(m.a)) {
         const line = add(track, "div", "line");
         line.style.left = percent(m.a);
-        if (header) add(line, "b", "", m.label).style.transform = ratio(m.a) > .8 ? "translateX(-100%)" : "";
+        if (header) {
+          const text = [m.label, dates(m), m.detail].filter(Boolean).join(" · ");
+          const label = markButton(line, m.label, m, null, text);
+          label.style.top = 30 + 28 * markerCount++ + "px";
+          if (ratio(m.a) > .8) label.style.transform = "translateX(-100%)";
+        }
+      }
+      if (header) {
+        const height = Math.max(56, 30 + markerCount * 28);
+        track.style.minHeight = height + "px";
+        scroll.style.scrollPaddingTop = height + 6 + "px";
       }
       return { name, track };
     }
@@ -291,41 +335,26 @@ export function attachTimeline(svg, options = {}) {
         add(name, "strong", "", title);
         const edges = [], buttons = [];
         for (const m of items) {
-          const dates = m.a === m.b ? stamp(m.a) : stamp(m.a) + " – " + stamp(m.b);
+          const when = dates(m);
           const line = check.checked ? add(name, "span", "") : null;
           if (line) {
             add(line, "b", "", m.kind);
-            line.append(" · " + dates);
+            line.append(" · " + when);
           }
-          const text = [...new Set([title, m.kind, m.label, dates, m.detail].filter(Boolean))].join(" · ");
+          const text = [...new Set([title, m.kind, m.label, when, m.detail].filter(Boolean))].join(" · ");
           const left = Math.max(0, ratio(m.at) * width);
           const right = Math.min(width, ratio(m.b) * width);
           const hit = m.point ? left - 14 : Math.min(left, width - 4);
           let level = edges.findIndex(edge => edge + 4 <= hit);
           if (level < 0) level = edges.length;
           edges[level] = m.point ? left + 14 : Math.max(right, hit + 4);
-          const el = button(track, "", text, () => {
-            section.querySelector(".mark[data-selected]")?.removeAttribute("data-selected");
-            el.setAttribute("data-selected", "");
-            selected = m.point ? m.at : Math.floor((Math.max(start,m.a) + Math.min(end,m.b)) / 2);
-            inspect(m, line, text);
-          });
+          const el = markButton(track, "", m, line, text);
           el.className = m.point ? "mark point" : "mark";
-          el.dataset.id = m.id;
           el.style.left = m.point ? percent(m.at) : hit / width * 100 + "%";
           if (!m.point) el.style.width = (edges[level] - hit) / width * 100 + "%";
           const shape = m.shape + ((m.point ? m.at < today : m.b <= today) ? " past" : "");
           add(el, "i", shape);
           kinds.set(shape + "/" + m.kind, [shape, m.kind]);
-          el.onpointermove = event => { if (event.pointerType !== "touch") inspect(m, line, text); };
-          el.onfocus = () => inspect(m, line, text);
-          el.onkeydown = event => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              el.click();
-              panel.querySelector("a")?.focus();
-            }
-          };
           buttons.push([el, level]);
         }
         track.style.minHeight = Math.max(56, edges.length * 36 + 12) + "px";
@@ -339,17 +368,19 @@ export function attachTimeline(svg, options = {}) {
       item.append(shape.includes(" past") ? "Past · " + kind : kind);
     }
     scroll.scrollTop = recenter ? 0 : y;
-    scroll.scrollLeft = recenter ? scale.offsetLeft - chart.offsetLeft + ratio(center()) * width -
-      (scroll.clientWidth + scale.offsetLeft - chart.offsetLeft) / 2 : x;
+    // The track is relative to the sticky header, independent of the host's page position.
+    const gutter = scale.previousElementSibling.offsetWidth;
+    scroll.scrollLeft = recenter ? scale.offsetLeft + ratio(center()) * width -
+      (scroll.clientWidth + gutter) / 2 : x;
   }
   section.onkeydown = event => {
     if (event.key === "Escape") {
-      const mark = section.querySelector(".mark[data-selected]");
-      if (panel.contains(event.target)) mark?.focus();
-      mark?.removeAttribute("data-selected");
+      if (panel.contains(event.target)) pinned?.focus();
+      pinned?.removeAttribute("data-selected");
       active?.classList.remove("active");
-      selected = active = inspected = undefined;
+      selected = active = inspected = pinned = undefined;
       panel.replaceChildren();
+      preview.textContent = "";
     }
   };
   svg.replaceWith(host);
