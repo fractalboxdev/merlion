@@ -36,7 +36,7 @@ export default defineConfig({
           errorOnLocalLinks: true,
           exclude: ({ link, slug }) =>
             // Pages outside the docs collection.
-            ["/", "/playground/", "/examples/scroll-steps/", "/llms.txt", "/llms-full.txt"].includes(link) ||
+            ["/", "/playground/", "/examples/scroll-steps/", "/examples/timeline/", "/llms.txt", "/llms-full.txt"].includes(link) ||
             // "Edit in playground" links carry the diagram in the fragment, not an anchor.
             link.startsWith("/playground/#") ||
             // The validator keys pages by file name; the two spec indexes are README.md

@@ -108,3 +108,36 @@ Hover, tab to a mark or tap it to inspect its original UTC dates and plain text.
 Choose **Open record** to follow its link. Enter or Space moves focus to that
 action when available. Escape clears the selection. Row names stay at the left
 and dates stay at the bottom as you scroll.
+
+## Zoom and navigate a milestone timeline
+
+[Try the interactive timeline](/examples/timeline/). Select a mark, then use
+**+** to halve the visible date span or **−** to double it. **Month**,
+**Quarter** and **Year** cover the corresponding UTC calendar period.
+The arrows move one period at a time. **Reset** restores the initial window
+while keeping your lane filters. Click a lane heading to collapse its rows.
+
+Pass the complete schedule to `render` with `ganttRows` or `ganttDetails`.
+Set the initial window on the viewer. A renderer-level `ganttWindow` would
+omit tasks outside that window, making them unavailable when zooming out.
+
+```js
+import { attachTimeline } from "@fractalboxdev/merlion-view/timeline";
+
+// Use the mounted SVG from render, before calling any other viewer.
+const dispose = attachTimeline(document.querySelector("#schedule svg"), {
+  window: { start: Date.UTC(2026, 0), end: Date.UTC(2027, 0) },
+  titles: { Programme: "Funding programme" },
+  marks: {
+    apply: { kind: "Deadline", shape: "dot" },
+    decision: { kind: "Decision", shape: "diamond" },
+    course: { kind: "Cohort", shape: "bar" },
+  },
+});
+// Call dispose() to restore the original SVG.
+```
+
+`titles` maps stable row keys to visible names. `marks` maps task IDs to
+legend labels and shapes. Points accept `dot`, `diamond` or `square`.
+Ranges accept `bar` or `outline`. To center on a supplied vertical marker
+and dim past marks, pass its ID as `today`. The viewer never reads the clock.
