@@ -122,7 +122,7 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   assert.equal(result.error, null);
   const browser = await chromium.launch(process.env.MERLION_BENCH_CHROMIUM ? { executablePath: process.env.MERLION_BENCH_CHROMIUM } : {});
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 390, height: 760 }, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 600 }, hasTouch: true });
   page.setDefaultTimeout(4000);
   await page.route("**/*", route => {
     if (route.request().url().endsWith("/timeline.js"))
@@ -141,10 +141,30 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   const click = name => page.getByRole("button", { name, exact: true }).click();
   const range = () => page.locator("nav strong").textContent();
   const mark = id => page.locator(`[data-id="${id}"]`);
+  const assertEmpty = async message => {
+    const empty = page.locator("p.name");
+    assert.match(await empty.textContent(), message);
+    assert.ok(await empty.evaluate(el => {
+      const box = el.closest(".scroll").getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const r = text.getBoundingClientRect();
+      return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+    }), "empty state text must be visible inside the scrollport");
+  };
   assert.equal(await page.locator(".name strong").filter({ hasText: "Fellowship" }).count(), 2);
   assert.ok((await mark("a").boundingBox()).y + 32 <= (await mark("b").boundingBox()).y);
   assert.match(await page.locator("footer").textContent(), /Event/);
   assert.match(await page.locator(".name").allTextContents().then(lines => lines.join()), /Nov 1, 2027.*Apr 2, 2028/);
+  await mark("a").focus();
+  await page.keyboard.press("Enter");
+  assert.ok(await page.locator("output a").evaluate(link => {
+    const r = link.getBoundingClientRect();
+    return link.matches(":focus") && r.top >= 0 && r.bottom <= innerHeight;
+  }), "the focused record link must be on screen");
+  await page.keyboard.press("Escape");
+  assert.ok(await mark("a").evaluate(el => el.matches(":focus")));
+  assert.equal(await page.locator("[data-selected]").count(), 0);
   await mark("a").tap();
   assert.match(await page.locator("output").textContent(), /<b>plain<\/b>/);
   assert.equal(await page.locator("output b").count(), 0);
@@ -177,8 +197,12 @@ test("timeline zoom, calendar periods, lanes and record details at 390px", async
   await click("Funding lane");
   await click("Events");
   await click("Funding");
-  assert.match(await page.locator("p.name").textContent(), /Select a lane/);
+  await assertEmpty(/Select a lane/);
   await click("Funding");
+  await click("Next period");
+  await click("Next period");
+  await assertEmpty(/No dates in this period/);
+  await click("Reset date range");
   await page.setViewportSize({width: 1280, height: 850});
   await page.getByLabel("Show dates").uncheck();
   assert.equal(await page.locator(".name span").count(), 0);

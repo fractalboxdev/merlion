@@ -80,6 +80,7 @@ button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],button:enab
 .chart{min-width:calc(var(--col) + 700px)}
 .row{display:grid;grid-template-columns:var(--col) 1fr;border-bottom:1px solid var(--line)}
 .name{position:sticky;left:0;z-index:2;padding:14px;background:var(--surface);overflow-wrap:anywhere}
+p.name{max-width:90cqw}
 .name strong{display:block;font-weight:600}.name span{display:block;font-size:13px;color:var(--muted);margin-top:5px}
 .name span.active{color:var(--mint)}.name b{font-weight:600}
 .lane{display:block;text-align:left;background:var(--band);border:none;padding:0;width:100%;border-radius:0}
@@ -322,7 +323,7 @@ export function attachTimeline(svg, options = {}) {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               el.click();
-              panel.querySelector("a")?.focus({ preventScroll: true });
+              panel.querySelector("a")?.focus();
             }
           };
           buttons.push([el, level]);
@@ -343,7 +344,9 @@ export function attachTimeline(svg, options = {}) {
   }
   section.onkeydown = event => {
     if (event.key === "Escape") {
-      if (panel.contains(event.target)) section.querySelector(".mark[data-selected]")?.focus();
+      const mark = section.querySelector(".mark[data-selected]");
+      if (panel.contains(event.target)) mark?.focus();
+      mark?.removeAttribute("data-selected");
       active?.classList.remove("active");
       selected = active = inspected = undefined;
       panel.replaceChildren();
