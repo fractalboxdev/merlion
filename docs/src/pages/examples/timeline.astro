@@ -1,0 +1,59 @@
+---
+import { initSync, render } from "@fractalboxdev/merlion-wasm";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+initSync(readFileSync(createRequire(import.meta.url).resolve("@fractalboxdev/merlion-wasm/merlion.wasm")));
+const { svg } = render(`gantt
+  title Milestone timeline
+  section Funding
+  Application deadline :milestone, north, 2026-12-21, 0d
+  Programme start :milestone, start, 2027-01-15, 0d
+  Application deadline :milestone, venture, 2026-12-01, 0d
+  Programme :course, 2027-01-27, 2027-04-02
+  section Events
+  Open workshop :milestone, workshop, 2026-12-18, 0d
+  section BD
+  Partner interviews :probe, 2026-10-01, 2027-03-31
+  Today :vert, now, 2026-12-13, 0d`, {
+  ganttRows: { north: "n", start: "n", venture: "v", course: "v" },
+  ganttDetails: { north: "Applications close at noon UTC.", workshop: "Bring a draft proposal." },
+});
+if (!svg) throw new Error("Timeline example failed to render");
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Milestone timeline · Merlion</title>
+    <meta name="description" content="Compare deadlines, explore calendar periods and zoom into a selected milestone." />
+  </head>
+  <body>
+    <a href="/guides/gantt-diagrams/">Gantt guide</a>
+    <h1>Milestone timeline</h1>
+    <p>Select a mark to zoom around its date. Use the arrows to move through time or Reset to return to the full example.</p>
+    <main set:html={svg} />
+    <p>Sample schedule with Today fixed at December 13, 2026.</p>
+    <script>
+      import { attachTimeline } from "@fractalboxdev/merlion-view/timeline";
+      const svg = document.querySelector<SVGSVGElement>("main svg");
+      if (svg) attachTimeline(svg, {
+        window: { start: Date.UTC(2026, 9), end: Date.UTC(2027, 4) },
+        today: "now",
+        titles: { n: "North Fellowship", v: "Venture Lab 2027" },
+        marks: {
+          start: { shape: "diamond" },
+          workshop: { kind: "Event", shape: "square" },
+          probe: { kind: "Planned window", shape: "outline" },
+        },
+      });
+    </script>
+  </body>
+</html>
+<style>
+  body { max-width: 1240px; margin: 4vh auto; padding: 0 3vw; background: #141515; color: #f2f4f3; font: 15px/1.5 system-ui; }
+  a { color: #91e3d4; }
+  h1 { margin: .4em 0; font-size: 1.75rem; font-weight: 550; }
+  p { color: #b9c0bd; }
+</style>
