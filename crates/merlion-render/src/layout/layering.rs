@@ -231,6 +231,17 @@ mod tests {
     }
 
     #[test]
+    fn nested_member_limits_a_source_in_its_parent_cluster() {
+        // Source 4 could sink to layer 2, but the parent's only stationary
+        // member is node 1 in its child cluster, on layer 1.
+        let e = [(0, 1, 1), (1, 2, 1), (2, 3, 1), (4, 3, 1)];
+        let cl = clusters(&[None, Some(0)], &[None, Some(1), None, None, Some(0)]);
+        let mut l = run(5, &e);
+        sink_sources(5, &e, &cl, &mut l);
+        assert_eq!(l, [0, 1, 2, 3, 1]);
+    }
+
+    #[test]
     fn every_edge_points_down_on_random_dags() {
         let mut s: u64 = 5;
         let mut next = || {
