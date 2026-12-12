@@ -67,6 +67,26 @@ fn draw(g: &Gantt, o: &RenderOptions) -> String {
 }
 
 #[test]
+fn timeline_identifies_section_headings_separately_from_title() {
+    let mut g = model();
+    g.meta.title = Some("Schedule".into());
+    let opts = RenderOptions {
+        gantt_window: Some((0, calendar::DAY_MS * 7)),
+        ..Default::default()
+    };
+    let svg = draw(&g, &opts);
+    assert_well_formed(&svg);
+    assert!(svg.contains("data-merlion-plot-y="));
+    let marker = "data-merlion-section-heading=";
+    assert_eq!(svg.matches(marker).count(), 1);
+    let (_, section) = svg.split_once(marker).unwrap();
+    let (heading, _) = section.split_once("</g>").unwrap();
+    assert!(heading.contains("Build &amp; release"));
+    assert!(!heading.contains("Schedule"));
+    assert!(!draw(&g, &RenderOptions::default()).contains(marker));
+}
+
+#[test]
 fn all_statuses_have_real_shapes_labels_and_exact_timestamp_metadata() {
     let g = model();
     let svg = draw(&g, &RenderOptions::default());

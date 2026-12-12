@@ -590,3 +590,32 @@ fn timeline_keeps_dates_and_stacks_only_colliding_marks() {
     assert_eq!((a.plot.x, a.plot.w), (b.plot.x, b.plot.w));
     assert_eq!(a.tasks[..4], b.tasks);
 }
+
+#[test]
+fn timeline_narrow_bars_remain_visible_inside_the_window() {
+    let end = 365 * DAY;
+    let g = Gantt {
+        tasks: vec![
+            task("left", -DAY, 1),
+            task("short", DAY, DAY + 1000),
+            task("right", end - 1, end + DAY),
+            task("instant", end - 1, end - 1),
+            task("outside", end, end),
+        ],
+        ..Gantt::default()
+    };
+    let opts = RenderOptions {
+        gantt_window: Some((0, end)),
+        ..Default::default()
+    };
+    let l = layout(&g, &opts);
+    assert_eq!(l.tasks.len(), 4);
+    for mark in &l.tasks {
+        close(mark.bar.w, 2.0);
+    }
+    close(l.tasks[0].bar.x, l.plot.x);
+    close(l.tasks[1].bar.x, l.plot.x + l.plot.w / 365.0);
+    for mark in &l.tasks[2..] {
+        close(mark.bar.x + mark.bar.w, l.plot.x + l.plot.w);
+    }
+}

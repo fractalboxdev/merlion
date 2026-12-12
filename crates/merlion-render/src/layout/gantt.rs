@@ -569,10 +569,13 @@ pub fn layout_gantt(
                     x_at(t.end, start, end, plot),
                 )
             };
-            let bar_w = if opts.gantt_window.is_some() && !t.flags.milestone && t.end > t.start {
-                x1 - x0
+            // Keep subpixel ranges visible after SVG rounding. At the right
+            // boundary grow the minimum-width bar inward, never past the plot.
+            let bar_w = max(x1 - x0, 2.0);
+            let x0 = if opts.gantt_window.is_some() && !t.flags.milestone {
+                min(x0, plot.x + plot.w - 2.0)
             } else {
-                max(x1 - x0, 2.0)
+                x0
             };
             let label_x = if compact {
                 clamp(

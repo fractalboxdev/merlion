@@ -294,6 +294,7 @@ pub fn draw_gantt(
     attr(&mut out, "data-merlion-layout", &layout_hint(summary));
     if timeline {
         attr_num(&mut out, "data-merlion-plot-x", geom.plot.x);
+        attr_num(&mut out, "data-merlion-plot-y", geom.plot.y);
         let _ = write!(
             out,
             r#" data-merlion-window-start="{}" data-merlion-window-end="{}""#,
@@ -603,6 +604,9 @@ pub fn draw_gantt(
         out.push('\n');
     }
     for s in &geom.sections {
+        if timeline {
+            out.push_str(r#"<g data-merlion-section-heading="true">"#);
+        }
         text(
             &mut out,
             &s.text,
@@ -610,6 +614,9 @@ pub fn draw_gantt(
             &fg,
             &detail,
         );
+        if timeline {
+            out.push_str("</g>");
+        }
     }
     out.push_str("</g>\n</svg>\n");
     DrawOutput { svg: out, outline }
