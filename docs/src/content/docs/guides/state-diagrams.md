@@ -1,6 +1,6 @@
 ---
 title: State diagrams
-description: "stateDiagram-v2 in Merlion: transitions, composite and concurrent states, choice, fork and join, notes, the diagnostics that repair a broken source, theming and interaction."
+description: "stateDiagram-v2 in Merlion: transitions, composite and concurrent states, choice, fork, join, notes, repair diagnostics, theming and interaction."
 ---
 
 `stateDiagram` and `stateDiagram-v2` both draw a state machine. They parse to the same model and produce the same SVG: mermaid keeps two renderers and points the older header at the older one, but the difference there is appearance, and Merlion has one appearance.

@@ -3,11 +3,25 @@
   "version": "0.7.1",
   "description": "rehype plugin rendering Mermaid code blocks to static, themeable, accessible SVG at build time.",
   "license": "MIT",
+  "homepage": "https://merlion.fractalbox.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fractalboxdev/merlion.git",
     "directory": "packages/merlion-rehype"
   },
+  "keywords": [
+    "rehype",
+    "rehype-plugin",
+    "unified",
+    "markdown",
+    "mdx",
+    "mermaid",
+    "svg",
+    "static-svg",
+    "diagrams",
+    "no-puppeteer",
+    "zero-dependencies"
+  ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",

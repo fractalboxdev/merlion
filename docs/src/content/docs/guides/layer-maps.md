@@ -1,6 +1,6 @@
 ---
 title: Layer maps
-description: Draw zones of ordered rows of cards in stable columns from a JSON spec, aligned for row-by-row comparison, with the same fonts, themes, outline and viewer as Merlion diagrams.
+description: Draw zones of ordered card rows in aligned columns from a JSON spec for row-by-row comparison, with Merlion fonts, themes and viewer support.
 ---
 
 A layer map compares layers and boundaries, not flows. A `merlion-layer-map/1` JSON spec lists zones (boundaries) top to bottom, rows (comparison layers) inside each zone, and cards (items) in stable columns, plus optional adjacent zones beside the map. Merlion draws every card in the zone, row and column you wrote it in: nothing is reordered, no edge is drawn, and a column lines up across every row and every zone. The full contract is in [specs/layer-map.md](https://github.com/fractalboxdev/merlion/blob/main/specs/layer-map.md).

@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ site }) => {
   const lines = [
     "# Merlion",
     "",
-    "> Merlion renders Mermaid flowcharts to static, themeable, accessible SVG. The core is a no_std Rust library with zero dependencies, shipped as the `merlion` CLI and as a WebAssembly module with byte-identical output, plus a rehype plugin, an Astro integration and a pan-and-zoom web component.",
+    "> Merlion renders Mermaid diagrams (flowcharts, sequence, state, Gantt, quadrant charts and rings) and JSON-spec data charts, layer maps and architecture maps to static, themeable, accessible SVG. The core is a no_std Rust library with zero dependencies, shipped as the `merlion` CLI and as a WebAssembly module with byte-identical output, plus a rehype plugin, an Astro integration and a pan-and-zoom web component.",
     "",
     `The full text of every page is at ${new URL("/llms-full.txt", base).href}.`,
     "",

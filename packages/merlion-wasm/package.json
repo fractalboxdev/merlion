@@ -3,11 +3,26 @@
   "version": "0.7.1",
   "description": "Merlion's Mermaid-to-SVG renderer as WebAssembly, with hand-written glue and no dependencies.",
   "license": "MIT",
+  "homepage": "https://merlion.fractalbox.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fractalboxdev/merlion.git",
     "directory": "packages/merlion-wasm"
   },
+  "keywords": [
+    "mermaid",
+    "svg",
+    "wasm",
+    "webassembly",
+    "rust",
+    "diagram",
+    "flowchart",
+    "sequence-diagram",
+    "gantt",
+    "charts",
+    "static-svg",
+    "zero-dependencies"
+  ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",

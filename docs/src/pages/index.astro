@@ -57,7 +57,7 @@ const NEXT = [
   frontmatter={{
     title: "Merlion",
     description:
-      "Merlion renders Mermaid diagrams, data charts, layer maps and architecture maps to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.",
+      "Zero-dependency no_std Rust and WebAssembly renderer for Mermaid diagrams, data charts, layer maps and architecture maps as static, themeable SVG.",
     template: "splash",
     editUrl: false,
     hero: {
@@ -69,11 +69,16 @@ const NEXT = [
         { text: "Get started", link: "/getting-started/", icon: "right-arrow" },
         { text: "Open the playground", link: "/playground/", variant: "minimal" },
         { text: "Browse the gallery", link: "/gallery/", variant: "minimal" },
+        { text: "Star on GitHub", link: "https://github.com/fractalboxdev/merlion", icon: "external", variant: "minimal" },
       ],
     },
   }}
 >
   <MerlionMesh />
+  <div class="landing-install not-content" aria-label="Install commands">
+    <code>npm install @fractalboxdev/merlion-wasm</code>
+    <a href="/getting-started/#cli">CLI &amp; integrations →</a>
+  </div>
   <p class="landing-note not-content">
     Every picture on this page is the renderer's own SVG output, drawn when the site builds; no Mermaid runtime reaches the page. Switch
     the theme in the header and the pictures restyle through CSS alone.
@@ -144,8 +149,35 @@ const NEXT = [
     font-size: var(--sl-text-2xl);
     margin: 0;
   }
+  .landing-install {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.65rem;
+    background: var(--sl-color-gray-6);
+    font-size: var(--sl-text-sm);
+  }
+  .landing-install code {
+    font-family: var(--sl-font-mono, ui-monospace, monospace);
+    color: var(--sl-color-white);
+    background: transparent;
+    padding: 0;
+  }
+  .landing-install a {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .landing-install a:hover {
+    text-decoration: underline;
+  }
   .landing-note {
-    margin: 2.5rem 0 0;
+    margin: 1.5rem 0 0;
     color: var(--sl-color-gray-3);
     font-size: var(--sl-text-sm);
   }

@@ -1,6 +1,6 @@
 ---
 title: Diagrams from models
-description: A model asked for a diagram should write Mermaid, not SVG. Mermaid asks it for the graph alone; SVG also asks for geometry it cannot measure — which is why a small model needs this most. Merlion renders the result.
+description: "Why LLMs should write Mermaid instead of raw SVG: Mermaid names the graph; Merlion handles layout, text measurement, repair diagnostics and SVG output."
 ---
 
 Ask a model for a diagram and it can answer in two ways. In Mermaid it writes the graph: which nodes exist, which edges connect them, what each is called. In SVG it writes the graph *and the geometry* — every coordinate, every text width, every arrow route.

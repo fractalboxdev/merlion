@@ -3,11 +3,21 @@
   "version": "0.7.1",
   "description": "Light, dark and named themes, semantic-zoom rules and the Inter font stylesheet for Merlion SVG diagrams.",
   "license": "MIT AND OFL-1.1",
+  "homepage": "https://merlion.fractalbox.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fractalboxdev/merlion.git",
     "directory": "packages/merlion-themes"
   },
+  "keywords": [
+    "mermaid",
+    "svg",
+    "css-variables",
+    "themes",
+    "dark-mode",
+    "diagrams",
+    "charts"
+  ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",

@@ -2,12 +2,25 @@
 // whole site; the sitemap comes from Starlight's @astrojs/sitemap.
 import type { APIRoute } from "astro";
 
-const AI_CRAWLERS = ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended", "Applebot-Extended", "CCBot"];
+const AI_CRAWLERS = [
+  "OAI-SearchBot",
+  "ChatGPT-User",
+  "Claude-SearchBot",
+  "Claude-User",
+  "PerplexityBot",
+  "Perplexity-User",
+  "GPTBot",
+  "ClaudeBot",
+  "Google-Extended",
+  "Applebot-Extended",
+  "CCBot",
+];
 
 export const GET: APIRoute = ({ site }) => {
   const sitemap = new URL("/sitemap-index.xml", site ?? "https://merlion.fractalbox.dev").href;
   const body = [
     "User-agent: *",
+    "Content-Signal: search=yes, ai-input=yes, ai-train=yes",
     "Allow: /",
     "",
     ...AI_CRAWLERS.flatMap((ua) => [`User-agent: ${ua}`, "Allow: /", ""]),

@@ -1,6 +1,6 @@
 ---
 title: State lowering
-description: How a stateDiagram-v2 becomes a layered graph — the lowering, what it guarantees, what each of the seven layout phases does to a state machine, and where the notes go.
+description: "How stateDiagram-v2 lowers to a layered graph: guarantees, what each of the seven layout phases does to a state machine, and where notes sit."
 ---
 
 A state machine is graph-shaped: states are vertices, transitions are edges, composite states are containers. That is the shape the layered engine already takes, so Merlion gives state diagrams no layout engine of their own. `layout::state::lower` turns a `StateMachine` into the `Flowchart` the engine expects, plus the maps back to the model, and `layout_flowchart` runs over it unchanged.

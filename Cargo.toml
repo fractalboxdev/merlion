@@ -7,6 +7,7 @@ default-members = ["crates/merlion-render", "crates/merlion-cli"]
 version = "0.7.1"
 edition = "2021"
 license = "MIT"
+homepage = "https://merlion.fractalbox.dev/"
 repository = "https://github.com/fractalboxdev/merlion"
 rust-version = "1.85"
 

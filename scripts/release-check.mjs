@@ -5,11 +5,13 @@
 //   node scripts/release-check.mjs v0.2.0
 //   node scripts/release-check.mjs          the tag the packages' current version implies
 //
-// The packages version in lockstep: every packages/*/package.json carries the tag's
-// version, and every peer range on another @fractalboxdev/merlion-* package names exactly
-// that version, and every publishConfig names the public npm registry, public access and
-// provenance. Peers publish before the packages that name them, so an install never
-// resolves a peer range against a version the registry doesn't have yet.
+// The npm packages and Rust crates version in lockstep: every packages/*/package.json,
+// Cargo.toml [workspace.package], and crates/merlion-cli's dependency on merlion-render
+// carry the tag's version; every npm peer range on another @fractalboxdev/merlion-*
+// package names exactly that version; and every publishConfig names the public npm
+// registry, public access and provenance. Peers publish before the packages that name
+// them, so an install never resolves a peer range against a version the registry doesn't
+// have yet.
 // Exits 1 listing each mismatch.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +69,17 @@ export const check = (tag, root = ROOT) => {
         problems.push(`${dir} publishes before its peer ${peerDir}`);
       }
     }
+  }
+  const rootCargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+  const wsSection = /\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/.exec(rootCargo)?.[1] ?? "";
+  const cargoVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(wsSection)?.[1];
+  if (cargoVersion !== version) {
+    problems.push(`Cargo.toml: [workspace.package] version ${cargoVersion ?? "missing"}, tag ${tag}`);
+  }
+  const cliCargo = readFileSync(join(root, "crates/merlion-cli/Cargo.toml"), "utf8");
+  const renderDepVersion = /^\s*merlion-render\s*=\s*\{[^}]*\bversion\s*=\s*"([^"]+)"/m.exec(cliCargo)?.[1];
+  if (renderDepVersion !== version) {
+    problems.push(`crates/merlion-cli/Cargo.toml: merlion-render version ${renderDepVersion ?? "missing"}, tag ${tag}`);
   }
   return problems;
 };

@@ -3,11 +3,24 @@
   "version": "0.7.1",
   "description": "<merlion-view>: pan, zoom and fullscreen for any inline SVG diagram, plus click-to-highlight for Merlion flowcharts, sequence diagrams and state diagrams, a crosshair, legend toggle and brush for Merlion charts, slice readouts for Merlion donuts and pies, cell readouts for Merlion heatmaps, and a crosshair per panel for Merlion small multiples. No dependencies.",
   "license": "MIT",
+  "homepage": "https://merlion.fractalbox.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fractalboxdev/merlion.git",
     "directory": "packages/merlion-view"
   },
+  "keywords": [
+    "web-component",
+    "custom-element",
+    "svg",
+    "pan-zoom",
+    "mermaid",
+    "diagram",
+    "charts",
+    "gantt",
+    "interactive-svg",
+    "zero-dependencies"
+  ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",

@@ -3,6 +3,7 @@
 # repository's fixtures.
 /public/merlion.wasm
 /public/merlion-wasm.js
+/public/build.txt
 /public/gallery/
 /src/content/docs/gallery/
 /src/generated/
