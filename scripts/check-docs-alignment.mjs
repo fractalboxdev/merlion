@@ -2,8 +2,9 @@
 // README.md and the docs site agree (zero dependencies):
 //   1. every fenced code block in README's "## Quick start" section appears verbatim in
 //      docs/src/content/docs/getting-started.md;
-//   2. every relative link in README.md names a file or directory that exists;
-//   3. README and the docs overview page carry the same guarantees table.
+//   2. every relative Markdown link and HTML href/src/srcset in README.md names a file or
+//      directory that exists;
+//   3. when README carries a "## Guarantees" section, its table matches the docs overview page.
 // Exits 1 listing each mismatch.
 //
 //   node scripts/check-docs-alignment.mjs [README.md] [getting-started.md] [overview.md]
@@ -39,14 +40,34 @@ export const section = (md, heading) => {
   return lines.slice(start, end < 0 ? undefined : end).join("\n");
 };
 
-/** Relative link targets of Markdown links, without fragments, outside code. */
+const isRelativeTarget = (target) => target.length > 0 && !/^(?:[a-z][a-z0-9+.-]*:|#|\?|\/)/i.test(target);
+
+const stripQueryAndFragment = (target) => decodeURI(target.split(/[?#]/, 1)[0]);
+
+/** Relative link and asset targets of Markdown links and HTML href/src/srcset, outside code. */
 export const relativeLinks = (md) => {
   const prose = md.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "").replace(/`[^`\n]*`/g, "");
   const links = [];
   for (const m of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
     const target = m[1];
-    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(target)) continue;
-    links.push(decodeURI(target.split("#")[0]));
+    if (!isRelativeTarget(target)) continue;
+    links.push(stripQueryAndFragment(target));
+  }
+  for (const m of prose.matchAll(/\b(href|src|srcset)=(["'])((?:(?!\2)[\s\S])+?)\2/gi)) {
+    const attr = m[1].toLowerCase();
+    const raw = m[3];
+    if (attr === "srcset") {
+      // srcset lists comma-separated candidates with optional width/density descriptors (`path 2x`).
+      for (const part of raw.split(",")) {
+        const target = part.trim().split(/\s+/)[0] ?? "";
+        if (!isRelativeTarget(target)) continue;
+        links.push(stripQueryAndFragment(target));
+      }
+      continue;
+    }
+    const target = raw.trim();
+    if (!isRelativeTarget(target)) continue;
+    links.push(stripQueryAndFragment(target));
   }
   return links;
 };
@@ -73,7 +94,7 @@ export const check = (readmePath, gettingStartedPath, overviewPath) => {
   for (const link of relativeLinks(readme)) {
     if (!existsSync(resolve(dirname(readmePath), link))) problems.push(`${readmePath}: link to missing file ${link}`);
   }
-  if (overviewPath) {
+  if (overviewPath && section(readme, "Guarantees") !== null) {
     const a = guarantees(readme);
     const b = guarantees(readFileSync(overviewPath, "utf8"));
     if (a.length === 0 || a.join("\n") !== b.join("\n")) problems.push(`${readmePath}: the Guarantees table differs from ${overviewPath}`);
@@ -90,5 +111,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const problems = check(readme, gs, overview);
   for (const p of problems) console.error(p);
   if (problems.length) process.exitCode = 1;
-  else console.log("docs alignment: README quick start, links and guarantees match the docs site");
+  else console.log("docs alignment: README quick start, links and assets match the docs site");
 }

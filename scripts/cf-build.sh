@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the docs in Workers Builds, whose image has Node and pnpm but no Rust.
-# See README.md#docs-site for the build connection settings.
+# See docs/README.md for the build connection settings.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

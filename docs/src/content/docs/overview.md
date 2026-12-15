@@ -62,7 +62,7 @@ Render time is 0.19 ms at p50 and 0.76 ms at p95 per diagram, single run, native
 
 | Page | What it covers |
 |---|---|
-| [Getting started](/getting-started/) | CLI, WebAssembly, rehype and Astro, with the same commands as the README |
+| [Getting started](/getting-started/) | CLI, WebAssembly, rehype and Astro; the CLI and WebAssembly quick start matches the README |
 | [Guides](/guides/theming/) | Theming, roles and stylesheets, title + detail labels, stable layout, the viewer, diagnostics |
 | [How it works](/how-it-works/architecture/) | Packages, the render pipeline and each layout phase as flowcharts |
 | [Playground](/playground/) | A live editor over the WebAssembly build |
