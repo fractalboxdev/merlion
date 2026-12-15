@@ -1,38 +1,206 @@
-# Merlion
+<div align="center">
 
-Merlion renders Mermaid flowcharts, sequence, state and Gantt diagrams, quadrant charts, and data charts and layer maps from JSON specs, to static, themeable, accessible SVG. The core (`crates/merlion-render`) is a `no_std` Rust library with zero dependencies; the same code runs as the `merlion` CLI and as a WebAssembly module, and native and WASM output are byte-identical. Labels are `<text>`, colours are CSS custom properties, so light, dark and custom themes switch with CSS alone, and every SVG carries `role="img"`, a `<title>` and a generated `<desc>`. The output is safe to inline without a sanitiser.
+<a href="https://merlion.fractalbox.dev/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/hero-light.svg" />
+    <img alt="Merlion — Diagrams and charts, drawn as plain SVG" src="docs/assets/readme/hero-light.svg" width="100%" />
+  </picture>
+</a>
 
-Documentation: <https://merlion.fractalbox.dev/> (source in [docs/](docs/)). Design and contracts: [specs/](specs/README.md).
+<p>
+  <a href="https://merlion.fractalbox.dev/"><strong>Documentation</strong></a> &nbsp;·&nbsp;
+  <a href="https://merlion.fractalbox.dev/playground/"><strong>Playground</strong></a> &nbsp;·&nbsp;
+  <a href="https://merlion.fractalbox.dev/gallery/"><strong>Gallery</strong></a> &nbsp;·&nbsp;
+  <a href="https://merlion.fractalbox.dev/getting-started/"><strong>Getting started</strong></a> &nbsp;·&nbsp;
+  <a href="https://merlion.fractalbox.dev/overview/"><strong>Guarantees &amp; benchmarks</strong></a>
+</p>
 
-## Guarantees
+<p>
+  <strong>0</strong> runtime deps &nbsp;·&nbsp;
+  <strong>98.2%</strong> corpus fit at 720 px &nbsp;·&nbsp;
+  <strong>0.19 ms</strong> median render &nbsp;·&nbsp;
+  <strong>CLI &amp; WASM</strong> byte-identical
+</p>
 
-| Property | Contract |
-|---|---|
-| Output | One self-contained SVG per diagram: labels are `<text>`, colours are CSS custom properties over presentation-attribute defaults, with `role="img"`, `<title>` and a generated `<desc>` |
-| Safety | The SVG can be inlined without a sanitiser even when the source or the stylesheet is untrusted: no scripts, no source or stylesheet CSS text, no selectors that reach the host page |
-| Theming | Light, dark and custom themes switch by CSS alone; there is no re-render. One stylesheet themes roles and `classDef` colours on the page and, baked, in standalone SVG |
-| Runtime | Renders without a DOM or a browser; server and browser output are byte-identical for the same source, options and layout hint |
-| Dependencies | 0 runtime crates and 0 runtime npm packages |
-| Stability | Given the previous render as a layout hint, nodes that keep their layer across an edit keep their order and move at most `stability` (default 2) positions; the hint is dropped when fewer than half the nodes survive |
-| Fit | Layout takes the container width as an input; automatic orientation keeps the source direction when it fits and tries the other orientation before wrapping. `direction: "source"` fixes the direction |
+</div>
 
-## Status
+Merlion renders Mermaid diagrams and JSON-spec charts, layer maps and architecture maps to static, themeable, accessible SVG from one `no_std` Rust core (`crates/merlion-render`) — plain `<text>` labels, CSS custom properties, safe to inline without a sanitiser. Every diagram below is drawn by Merlion itself; full guides, live editing and benchmarks live at **[merlion.fractalbox.dev](https://merlion.fractalbox.dev/)**.
 
-Pre-1.0 ([roadmap](specs/roadmap.md)). Flowcharts, sequence diagrams, state diagrams, [Gantt schedules](docs/src/content/docs/guides/gantt-diagrams.md) and [quadrant charts](docs/src/content/docs/guides/quadrant-charts.md); any other header returns `E003`. A flowchart cycle that makes up a whole subgraph, or a whole group of connected nodes, is drawn as a [ring](docs/src/content/docs/guides/rings.md). [Charts](docs/src/content/docs/guides/charts.md) render from a `merlion-chart/1` JSON spec ([specs/chart.md](specs/chart.md)); inside `<merlion-view>` they get a crosshair readout, a legend toggle, a brush event and linked crosshairs ([specs/chart-interaction.md](specs/chart-interaction.md)). [Layer maps](docs/src/content/docs/guides/layer-maps.md) — zones of ordered rows of cards in aligned columns — render from a `merlion-layer-map/1` JSON spec ([specs/layer-map.md](specs/layer-map.md)). [Architecture maps](docs/src/content/docs/guides/architecture-maps.md) — stage columns of nested zones and icon items, with flows routed through the gutters and highlighted-path views — render from a `merlion-architecture/1` JSON spec ([specs/architecture-map.md](specs/architecture-map.md)). The npm packages publish to npm as `@fractalboxdev/merlion-*` ([releases](specs/supply-chain.md#releases)). Over the 390 flowcharts of the mermaid 12.0.0 corpus, Merlion renders 384, fits 98.2% of them in 720 px (mermaid-dagre 81.0%, mermaid-elk 82.3%) and moves surviving nodes less after a one-line edit than either (mean 0.054, p95 0.253), per [bench/results/2026-09-22-round2.md](bench/results/2026-09-22-round2.md) at commit `5392e69`.
+## Drawn from Mermaid
 
-| Package | Path |
-|---|---|
-| `merlion-render` (core) | `crates/merlion-render` |
-| `merlion` CLI | `crates/merlion-cli` |
-| `@fractalboxdev/merlion-wasm` | `crates/merlion-wasm`, `packages/merlion-wasm` |
-| `@fractalboxdev/merlion-rehype` | `packages/merlion-rehype` |
-| `@fractalboxdev/merlion-astro` | `packages/merlion-astro` |
-| `@fractalboxdev/merlion-view` (`<merlion-view>` pan and zoom) | `packages/merlion-view` |
-| `@fractalboxdev/merlion-themes` | `packages/merlion-themes` |
+Standard Mermaid syntax in a Markdown fence or `.mmd` file — flowcharts, sequence, state, Gantt, quadrant charts and rings (a cycle inside a subgraph draws as a ring with no extra syntax).
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/gallery/fixtures/#microservices">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-flowchart-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-flowchart-light.svg" />
+          <img alt="Flowchart: Microservices in tinted groups" src="docs/assets/readme/mermaid-flowchart-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/gallery/sequence-diagrams/#checkout-order">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-sequence-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-sequence-light.svg" />
+          <img alt="Sequence diagram: Checkout with a retry loop" src="docs/assets/readme/mermaid-sequence-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/flowcharts/"><strong>Flowchart</strong></a> · Microservices in tinted groups</td>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/sequence-diagrams/"><strong>Sequence</strong></a> · Checkout with a retry loop</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/guides/rings/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-ring-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-ring-light.svg" />
+          <img alt="Ring: A PDCA loop drawn as a ring" src="docs/assets/readme/mermaid-ring-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/gallery/state-diagrams/#media-player">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-state-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-state-light.svg" />
+          <img alt="State diagram: Media player states" src="docs/assets/readme/mermaid-state-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/rings/"><strong>Ring</strong></a> · A PDCA loop drawn as a ring</td>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/state-diagrams/"><strong>State</strong></a> · Media player states</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/gallery/gantt-diagrams/#calendar">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-gantt-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-gantt-light.svg" />
+          <img alt="Gantt diagram: Working days and release markers" src="docs/assets/readme/mermaid-gantt-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/gallery/quadrant-charts/#campaigns">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mermaid-quadrant-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mermaid-quadrant-light.svg" />
+          <img alt="Quadrant chart: Campaign reach and engagement" src="docs/assets/readme/mermaid-quadrant-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/gantt-diagrams/"><strong>Gantt</strong></a> · Working days and release markers</td>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/quadrant-charts/"><strong>Quadrant</strong></a> · Campaign reach and engagement</td>
+  </tr>
+</table>
+
+## Drawn from a JSON spec
+
+Versioned JSON specs for formats Mermaid has no syntax for: architecture maps (`merlion-architecture/1`), data charts (`merlion-chart/1`) and layer maps (`merlion-layer-map/1`).
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://merlion.fractalbox.dev/guides/architecture-maps/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-architecture-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-architecture-light.svg" />
+          <img alt="Architecture map: A data platform, zone by zone" src="docs/assets/readme/json-architecture-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/architecture-maps/"><strong>Architecture map</strong></a> · A data platform, zone by zone</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/guides/charts/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-chart-bars-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-chart-bars-light.svg" />
+          <img alt="Chart: Plan against actual, by quarter" src="docs/assets/readme/json-chart-bars-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/guides/charts/#donuts-and-pies">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-chart-donut-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-chart-donut-light.svg" />
+          <img alt="Chart: Ownership after the seed round, as a donut" src="docs/assets/readme/json-chart-donut-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/charts/"><strong>Chart</strong></a> · Plan against actual, by quarter</td>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/charts/#donuts-and-pies"><strong>Chart</strong></a> · Ownership after the seed round, as a donut</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/guides/charts/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-chart-range-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-chart-range-light.svg" />
+          <img alt="Chart: A rate inside its forecast band" src="docs/assets/readme/json-chart-range-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://merlion.fractalbox.dev/guides/charts/#a-dumbbell-step-by-step">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-chart-dumbbell-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-chart-dumbbell-light.svg" />
+          <img alt="Chart: Scores from January to June" src="docs/assets/readme/json-chart-dumbbell-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/charts/"><strong>Chart</strong></a> · A rate inside its forecast band</td>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/charts/#a-dumbbell-step-by-step"><strong>Chart</strong></a> · Scores from January to June</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://merlion.fractalbox.dev/guides/layer-maps/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/json-layer-map-dark.svg" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/json-layer-map-light.svg" />
+          <img alt="Layer map: A product's layers, column by column" src="docs/assets/readme/json-layer-map-light.svg" width="100%" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://merlion.fractalbox.dev/guides/layer-maps/"><strong>Layer map</strong></a> · A product's layers, column by column</td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="https://merlion.fractalbox.dev/gallery/"><strong>Browse 100+ rendered diagrams in the gallery →</strong></a> &nbsp;·&nbsp;
+  <a href="https://merlion.fractalbox.dev/playground/"><strong>Edit live in the playground →</strong></a>
+</p>
 
 ## Quick start
-
-The same commands, with what each produces, are in [Getting started](docs/src/content/docs/getting-started.md).
 
 ### CLI
 
@@ -43,17 +211,6 @@ echo 'flowchart LR
 merlion render docs/page.md -o out/      # every ```mermaid block of a Markdown file
 merlion check diagram.mmd --fix          # apply the parser's repairs to the file
 merlion render diagram.mmd --json        # {svg, outline, diagnostics, fuel_used, error}
-```
-
-Re-rendering onto an existing output file uses it as the layout hint, so nodes keep their positions across edits. `--font embed` inlines an Inter subset for standalone files. Exit codes: `0` rendered, `1` failed, `2` usage error, `3` input over a limit.
-
-Diagrams are coloured by default: decisions take `warn`, stores `store`, terminals `ok`, and each top-level subgraph the next series tint; `--no-auto-tone` draws everything neutral. Roles given with `class` or `:::` and one compiled stylesheet colour the rest ([roles and stylesheets](https://merlion.fractalbox.dev/guides/roles-and-stylesheets/)).
-
-### Stylesheet
-
-```sh
-merlion css site.css -o site.compiled.css  # page CSS: literal values, fixed selector shapes
-merlion render d.mmd --css site.css --theme dark -o d.svg  # bake one theme into a standalone SVG
 ```
 
 ### WebAssembly
@@ -70,104 +227,21 @@ initSync(readFileSync(new URL(import.meta.resolve("@fractalboxdev/merlion-wasm/m
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
-### rehype
+Also ships as `@fractalboxdev/merlion-rehype`, `@fractalboxdev/merlion-astro`, `@fractalboxdev/merlion-view` and `@fractalboxdev/merlion-themes` — see **[Getting started](https://merlion.fractalbox.dev/getting-started/)** for integrations, stylesheets and theming.
 
-```sh
-npm install @fractalboxdev/merlion-rehype @fractalboxdev/merlion-wasm
-```
+## Documentation
 
-```js
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkRehype from "remark-rehype";
-import rehypeStringify from "rehype-stringify";
-import rehypeMerlion from "@fractalboxdev/merlion-rehype";
+Read the full documentation at **[merlion.fractalbox.dev](https://merlion.fractalbox.dev/)**:
 
-const html = await unified()
-  .use(remarkParse)
-  .use(remarkRehype)
-  .use(rehypeMerlion, { width: 720, cacheDir: ".merlion", fontCss: true })
-  .use(rehypeStringify, { allowDangerousHtml: true })
-  .process("```mermaid\nflowchart LR\n  a --> b\n```\n");
-```
-
-### Astro
-
-```sh
-npm install @fractalboxdev/merlion-astro @fractalboxdev/merlion-rehype @fractalboxdev/merlion-themes @fractalboxdev/merlion-view @fractalboxdev/merlion-wasm
-```
-
-```js
-// astro.config.mjs
-import { defineConfig } from "astro/config";
-import merlion from "@fractalboxdev/merlion-astro";
-
-export default defineConfig({
-  integrations: [merlion({ stylesheet: "src/styles/diagrams.css" })],
-});
-```
-
-The docs site in [docs/](docs/) is an Astro Starlight site built this way: every diagram on it, including the ones in [specs/](specs/README.md), is a ```` ```mermaid ```` block rendered by Merlion at build time.
-
-## Tests
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-
-sh packages/merlion-wasm/scripts/build-wasm.sh
-pnpm install --ignore-scripts
-pnpm test                                               # every JS package over the built merlion.wasm, and README/docs alignment
-```
-
-## Docs site
-
-```sh
-sh packages/merlion-wasm/scripts/build-wasm.sh
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm --filter docs dev                                  # http://localhost:4321/
-pnpm --filter docs build                                # docs/dist/
-pnpm --filter docs run deploy                           # build, then wrangler deploy to Cloudflare Workers
-```
-
-`docs/scripts/prepare.mjs` runs before every dev server and build: it copies `merlion.wasm` and its glue into `docs/public/` for the playground generates the gallery pages from the test fixtures and the benchmark corpus, renders the landing page's tiles listed in `docs/src/gallery/landing.json` and the examples that open each format guide, listed in `docs/src/gallery/guides.json`, charts, layer maps and architecture maps included. A guide's ```` ```json ```` block that holds a whole chart, layer map or architecture map spec is drawn above the spec when the site builds. Deploying by hand needs `pnpm --filter docs exec wrangler login` or `CLOUDFLARE_API_TOKEN` (Account → Workers Scripts:Edit) with `CLOUDFLARE_ACCOUNT_ID`.
-
-For automatic deployment, connect this repository to the `merlion-docs` Worker in Settings → Builds using these [Workers Builds settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/):
-
-| Setting | Value |
+| Guide | Covers |
 |---|---|
-| Production branch | `main` |
-| Root directory | `docs` (contains `wrangler.jsonc`) |
-| Build command | `sh ../scripts/cf-build.sh` |
-| Deploy command | `pnpm exec wrangler deploy` |
-| Preview command (enable non-production branch builds) | `pnpm exec wrangler versions upload` |
-| Build variable `NODE_VERSION` | `22` (matches GitHub CI; Astro requires ≥22.12) |
-| Build variable `PNPM_VERSION` | `10.14.0` (matches `packageManager`) |
-| Build variable `SKIP_DEPENDENCY_INSTALL` | `true` |
+| [Getting started](https://merlion.fractalbox.dev/getting-started/) | CLI, WebAssembly, rehype, Astro and stylesheets |
+| [Format guides](https://merlion.fractalbox.dev/guides/flowcharts/) | Flowcharts, sequence, state, Gantt, quadrant, rings, charts, layer maps and architecture maps |
+| [Theming & roles](https://merlion.fractalbox.dev/guides/theming/) | CSS tokens, light/dark themes, stylesheets and [the viewer](https://merlion.fractalbox.dev/guides/viewer/) (`<merlion-view>` pan, zoom and chart interaction) |
+| [Overview & benchmarks](https://merlion.fractalbox.dev/overview/) | Output contract, safety guarantees and benchmark results against mermaid-dagre and mermaid-elk |
+| [How it works](https://merlion.fractalbox.dev/how-it-works/architecture/) | Workspace packages, render pipeline, layout phases and [design specs](https://merlion.fractalbox.dev/reference/specs/) |
 
-The build script runs from the repository root, installs the Rust toolchain and WASM target pinned in `rust-toolchain.toml`, compiles `merlion.wasm`, installs the workspace with `--frozen-lockfile --ignore-scripts`, and builds `docs/dist`. [Skipping Cloudflare's automatic dependency install](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/#skip-dependency-install) keeps installation under the script's control. Workers Builds supplies deployment credentials through its build connection; GitHub CI builds and dry-runs the Worker without deployment credentials. Production builds deploy on pushes to `main`; other branches upload a version for review without changing production traffic.
-
-## Benchmark and determinism
-
-The harness in [bench/](bench/README.md) scores Merlion against mermaid (dagre and ELK) on crossings, bends, stress, fit, compatibility and stability ([specs/benchmark.md](specs/benchmark.md)).
-
-```sh
-cargo build --release -p merlion-cli
-cd bench
-pnpm install --ignore-workspace
-pnpm bench run --renderers merlion,mermaid-dagre,mermaid-elk
-pnpm bench report
-pnpm bench determinism [--corpus <name>] [--font link|embed|system]   # CLI --batch vs WASM, byte for byte
-pnpm bench authoring generate --provider claude-cli --model <m>       # record one model's answers
-pnpm bench authoring score                                            # Mermaid against SVG, same diagrams
-```
-
-`pnpm bench determinism` renders a corpus with `merlion render --batch` and through the WASM module and fails on any difference. Nine corpora: `compat`, `compat-sequence`, `compat-state`, `compat-gantt` and `compat-quadrant` from the Mermaid sources, plus `sequence`, `state`, `gantt` and `quadrant`, the core's own fixtures. CI runs every corpus in all three font modes.
-
-`pnpm bench authoring` measures the premise the project rests on: that a model asked for a diagram should write Mermaid rather than SVG. Eighteen diagrams stated in prose beside the graph each one means are asked of a model in both formats, under the same readability requirement, and the answers are scored on cost, validity, fidelity to the declared graph and whether the labels fit — the last measured in Chromium, because text advance is the quantity a model writing SVG cannot compute ([specs/benchmark.md](specs/benchmark.md#authoring), evidence in [specs/research/llm-authoring.md](specs/research/llm-authoring.md)).
-
-Two models are recorded. Writing SVG instead of Mermaid costs both of them about **nine times the source** (9.5× for `claude-sonnet-5`, 9.2× for `google/gemma-4-31b`), and, where the provider counts one completion rather than a whole agentic run, **13× the output tokens**. Fidelity moves the other way with model size: the frontier model keeps every edge right in both formats and loses only node fidelity in SVG (0.918 against 1.000), while `google/gemma-4-31b`, run locally, loses 0.088 of edge fidelity in Mermaid and 0.130 in SVG, and leaves 24 of 253 labels outside their shapes against Sonnet's 1 of 257. Stating a graph degrades gently as the model shrinks; placing geometry degrades faster, which is the case for the renderer, per [bench/results/2026-09-24-authoring.md](bench/results/2026-09-24-authoring.md).
+Contributing, running workspace tests, regenerating README assets or deploying the docs site: see [docs/README.md](docs/README.md), [specs/](specs/README.md) and [bench/](bench/README.md).
 
 ## Licence
 

@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CURATED, KINDS, fence, galleryPage, gallerySections, landingEntries, playgroundOf, showcaseEntries } from "../scripts/prepare.mjs";
 import { readPlaygroundHash } from "@fractalboxdev/merlion-rehype/playground-read";
 import { formatOf } from "../src/lib/spec-figures.mjs";
-import { check } from "../../scripts/check-docs-alignment.mjs";
+import { check, relativeLinks } from "../../scripts/check-docs-alignment.mjs";
+import { README_DIAGRAMS } from "../../scripts/render-readme-assets.mjs";
 import { headingAndLead, specHref, specId, SPECS_BASE } from "../src/lib/specs.mjs";
 
 const mmd = (dir) => readdirSync(new URL(dir, import.meta.url)).filter((n) => n.endsWith(".mmd"));
@@ -88,17 +89,59 @@ test("the alignment check passes on the repository and fails on a drifted README
   assert.deepEqual(check(join(root, "README.md"), gs, overview), []);
 
   const dir = mkdtempSync(join(tmpdir(), "merlion-align-"));
-  const readme = join(dir, "README.md");
-  const drifted = readFileSync(join(root, "README.md"), "utf8")
-    .replace("cargo install --locked --git https://github.com/fractalboxdev/merlion merlion-cli\necho", "cargo install --git https://github.com/fractalboxdev/merlion merlion-cli\necho")
-    .replace("(specs/roadmap.md)", "(specs/missing.md)")
-    .replace("| Fit | Layout takes", "| Fit | The layout takes");
-  writeFileSync(readme, drifted);
-  const problems = check(readme, gs, overview);
-  assert.ok(problems.some((p) => /Quick start block "cargo install --git https:\/\/github\.com\/fractalboxdev\/merlion merlion-cli"/.test(p)), problems.join("\n"));
-  assert.ok(problems.some((p) => /missing file specs\/missing\.md/.test(p)), problems.join("\n"));
-  assert.ok(problems.some((p) => /Guarantees table differs/.test(p)), problems.join("\n"));
-  assert.ok(!existsSync(join(dir, "specs")));
+  try {
+    const readme = join(dir, "README.md");
+    const drifted = `${readFileSync(join(root, "README.md"), "utf8")
+      .replace("cargo install --locked --git https://github.com/fractalboxdev/merlion merlion-cli\necho", "cargo install --git https://github.com/fractalboxdev/merlion merlion-cli\necho")
+      .replace("(specs/README.md)", "(specs/missing.md)")
+      .replace("docs/assets/readme/hero-dark.svg", "docs/assets/readme/missing-dark.svg")}\n## Guarantees\n\n| Property | Contract |\n|---|---|\n| Fit | The layout takes |\n`;
+    writeFileSync(readme, drifted);
+    const problems = check(readme, gs, overview);
+    assert.ok(problems.some((p) => /Quick start block "cargo install --git https:\/\/github\.com\/fractalboxdev\/merlion merlion-cli"/.test(p)), problems.join("\n"));
+    assert.ok(problems.some((p) => /missing file specs\/missing\.md/.test(p)), problems.join("\n"));
+    assert.ok(problems.some((p) => /missing file docs\/assets\/readme\/missing-dark\.svg/.test(p)), problems.join("\n"));
+    assert.ok(problems.some((p) => /Guarantees table differs/.test(p)), problems.join("\n"));
+    assert.ok(!existsSync(join(dir, "specs")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("relativeLinks strips queries and fragments and handles HTML href, src and srcset", () => {
+  const sample = [
+    "[doc](docs/README.md?plain=1#top)",
+    "<a href=\"docs/a,b.md?x=1\">comma</a>",
+    "<a href=\"docs/it's.md\">quote</a>",
+    "<a href=\"?tab=readme\">query-only</a>",
+    "<img src=\"docs/my file.svg?raw=1\" />",
+    "<source srcset=\"docs/a.svg 1x, docs/b.svg?v=2 2x, https://example.com/c.svg 3x\" />",
+  ].join("\n");
+  assert.deepEqual(relativeLinks(sample), [
+    "docs/README.md",
+    "docs/a,b.md",
+    "docs/it's.md",
+    "docs/my file.svg",
+    "docs/a.svg",
+    "docs/b.svg",
+  ]);
+});
+
+test("every README showcase asset comes from landing.json, has light and dark SVGs, and is embedded with no orphans", () => {
+  const root = new URL("../../", import.meta.url).pathname;
+  const { tiles } = landingEntries();
+  const tileFiles = new Set(tiles.map((t) => t.file));
+  const expected = new Set(["hero-light.svg", "hero-dark.svg"]);
+  for (const d of README_DIAGRAMS) {
+    assert.ok(tileFiles.has(d.file), `${d.id}: ${d.file} is not in landing.json`);
+    expected.add(`${d.id}-light.svg`);
+    expected.add(`${d.id}-dark.svg`);
+  }
+  const onDisk = new Set(readdirSync(join(root, "docs/assets/readme")).filter((f) => f.endsWith(".svg")));
+  assert.deepEqual([...onDisk].sort(), [...expected].sort());
+  const referenced = new Set(relativeLinks(readFileSync(join(root, "README.md"), "utf8")));
+  for (const f of expected) {
+    assert.ok(referenced.has(`docs/assets/readme/${f}`), `README.md does not embed docs/assets/readme/${f}`);
+  }
 });
 
 /** Starlight's heading id for plain heading text. */
