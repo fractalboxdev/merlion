@@ -7,6 +7,7 @@
     "node": ">=20.6"
   },
   "scripts": {
+    "ci:local": "shachi-ci --from-commit",
     "test": "pnpm -r --if-present test && node scripts/check-docs-alignment.mjs && node scripts/release-check.mjs > /dev/null",
     "docs": "pnpm --filter docs dev",
     "docs:build": "pnpm --filter docs build",

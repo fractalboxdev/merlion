@@ -37,22 +37,7 @@ jobs:
       - name: Zero runtime dependencies
         # merlion-render has an empty [dependencies] table; merlion-cli and merlion-wasm
         # depend on merlion-render only; every npm package has "dependencies": {}.
-        run: |
-          deps() { awk '/^\[dependencies\]/{f=1;next} /^\[/{f=0} f && NF && !/^[[:space:]]*#/' "$1"; }
-          fail=0
-          if [ -n "$(deps crates/merlion-render/Cargo.toml)" ]; then
-            echo "::error file=crates/merlion-render/Cargo.toml::[dependencies] must be empty"; fail=1
-          fi
-          for c in crates/merlion-cli/Cargo.toml crates/merlion-wasm/Cargo.toml; do
-            if deps "$c" | grep -v '^merlion-render[[:space:]]*='; then
-              echo "::error file=$c::only merlion-render is allowed in [dependencies]"; fail=1
-            fi
-          done
-          for p in packages/*/package.json; do
-            # shellcheck disable=SC2016 # the backticks are JavaScript, not shell
-            node -e 'const p=require("./"+process.argv[1]); const d=p.dependencies; if (!d || Object.keys(d).length) { console.log(`::error file=${process.argv[1]}::"dependencies" must be {}`); process.exit(1) }' "$p" || fail=1
-          done
-          exit "$fail"
+        run: sh scripts/check-runtime-deps.sh
 
   wasm-js:
     runs-on: ubuntu-latest
@@ -100,12 +85,7 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: Every corpus, native vs WASM, every font mode
         working-directory: bench
-        run: |
-          for corpus in compat compat-sequence compat-state compat-gantt compat-quadrant sequence state gantt quadrant rings; do
-            for font in link embed system; do
-              pnpm bench determinism --corpus "$corpus" --font "$font"
-            done
-          done
+        run: sh ../scripts/check-determinism.sh
 
   parity:
     # Stylesheet parity (specs/benchmark.md): the plain SVG with the compiled page CSS in
@@ -174,11 +154,7 @@ jobs:
         run: pnpm --filter docs check
       - name: Every diagram rendered
         # A mermaid block the integration could not render stays a code block.
-        run: |
-          if grep -rl 'data-language="mermaid"\|class="language-mermaid"' docs/dist --include='*.html'; then
-            echo "::error::unrendered mermaid blocks in the pages above"; exit 1
-          fi
-          echo "$(grep -o '<svg[^>]*class="merlion ' -r docs/dist --include='*.html' | wc -l) diagrams rendered"
+        run: sh scripts/check-rendered-docs.sh
       - name: Worker config
         working-directory: docs
         run: pnpm exec wrangler deploy --dry-run

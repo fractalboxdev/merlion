@@ -243,6 +243,15 @@ Read the full documentation at **[merlion.fractalbox.dev](https://merlion.fracta
 
 Contributing, running workspace tests, regenerating README assets or deploying the docs site: see [docs/README.md](docs/README.md), [specs/](specs/README.md) and [bench/](bench/README.md).
 
+## Local CI
+
+With `shachi-ci` on your PATH, run `pnpm run ci:local` to check a clean copy of `HEAD`.
+Use Node 22.12+, the pinned pnpm and Rust toolchains, ShellCheck and `rsvg-convert`.
+The [manifest](.shachi-ci.json) installs Chromium through Playwright and checks the docs Worker with a dry run.
+
+Run `shachi-ci --dry-run` to inspect the plan for uncommitted changes. Run `shachi-ci` to execute it in place.
+Only run trusted code. Both modes execute commands on your machine.
+
 ## Licence
 
 MIT. The embedded Inter subset is under the SIL Open Font License 1.1; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [specs/licensing.md](specs/licensing.md).
