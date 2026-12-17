@@ -10,7 +10,7 @@ cargo build --release -p merlion-cli # from the repository root, for the merlion
 pnpm bench run [--renderers merlion,mermaid-dagre,mermaid-elk] [--corpus compat] [--limit N] [--out-svgs] [--no-edits]
 pnpm bench report [--input results/<file>.json] [--out <file>.md]
 pnpm bench compare --base results/<base>.json --candidate results/<candidate>.json [--renderer merlion] [--out <file>.md]
-pnpm bench parity [--limit N] [--require-rsvg]   # stylesheet parity, after the release build
+pnpm bench parity [--limit N] [--require-rsvg] [--workers N]   # stylesheet parity, after the release build
 pnpm bench sequence [--limit N] [--out-svgs]    # compat-sequence against mermaid, writes results/<date>-sequence-baseline.md
 pnpm bench state [--limit N] [--out-svgs]       # compat-state against mermaid, writes results/<date>-state-baseline.md
 pnpm bench gantt [--limit N] [--out-svgs] [--min-compat PERCENT] # complete Gantt schedule/content comparison
@@ -109,6 +109,8 @@ Time-only formats normalize a common day origin. Day-of-month formats without mo
 | rsvg-convert | The baked SVG at `-z 2`, sampled at points chosen on the reference |
 
 Compared per element (every path, rect, circle, ellipse, line, polygon, text and tspan outside `<defs>`, plus marker contents): computed `fill` and `stroke` through a canvas `fillStyle` round trip to 8-bit sRGB (±1 per channel, paint opacity folded into alpha), `stroke-dasharray`, and the product of `opacity` up the tree. Pixel samples: up to three interior fill points per shape that are the topmost element there and clear of every label's box (widened for font differences), up to three points on each stroke kept 1 px inside a dash, and one interior point per marker instance. A sample counts only where the reference screenshot shows the element's own opaque paint, so occluded and antialiased points are dropped and reported as a count. Text is compared by ink, because glyph outlines differ between Chromium's and librsvg's font stacks: one box per text element (per tspan when tspans carry their own fill), and inside it a pixel within ±8 per channel of the computed fill must appear in the rsvg-convert raster whenever the reference screenshot shows one. The run also bakes every named theme of `merlion-themes.css` and fails on a stylesheet warning.
+
+The gate uses up to four workers by default. Each owns a pair of Chromium pages and compares a batch of diagrams. Set `--workers` to a number from 1 to 4 to limit parallelism. Results follow theme and input order regardless of which worker finishes first.
 
 Output: a summary on stdout and every mismatch in `target/parity/report.json`. Without rsvg-convert on `PATH` the pixel target is reported as skipped; CI passes `--require-rsvg`.
 

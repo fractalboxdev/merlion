@@ -6,7 +6,7 @@
  *   pnpm bench report [--input results/<file>.json] [--out <file>.md]
  *   pnpm bench compare --base results/<base>.json --candidate results/<candidate>.json [--renderer merlion] [--out <file>.md]
  *   pnpm bench determinism [--corpus compat|compat-sequence|compat-state|compat-gantt|compat-quadrant|sequence|state|gantt|quadrant|rings] [--font link|embed|system]
- *   pnpm bench parity [--limit N] [--require-rsvg]
+ *   pnpm bench parity [--limit N] [--require-rsvg] [--workers N]
  *   pnpm bench sequence [--limit N] [--out-svgs]
  *   pnpm bench state [--limit N] [--out-svgs]
  *   pnpm bench gantt [--limit N] [--out-svgs] [--min-compat PERCENT]
@@ -85,8 +85,13 @@ const determinismCmd = Command.make("determinism", { corpus: determinismCorpus, 
 
 const parityLimit = Options.integer("limit").pipe(Options.optional, Options.withDescription("Check only the first N diagrams"));
 const requireRsvg = Options.boolean("require-rsvg").pipe(Options.withDescription("Fail instead of skipping when rsvg-convert is not on PATH"));
-const parityCmd = Command.make("parity", { limit: parityLimit, requireRsvg }, (o) =>
-  parity({ limit: o.limit, requireRsvg: o.requireRsvg }).pipe(Effect.asVoid),
+const parityWorkers = Options.integer("workers").pipe(
+  Options.withSchema(Schema.Int.pipe(Schema.between(1, 4))),
+  Options.withDefault(4),
+  Options.withDescription("Concurrent Chromium page pairs (1–4)"),
+);
+const parityCmd = Command.make("parity", { limit: parityLimit, requireRsvg, workers: parityWorkers }, (o) =>
+  parity(o).pipe(Effect.asVoid),
 ).pipe(
   Command.withDescription("Stylesheet parity: page CSS in Chromium vs baked SVG with no host CSS, without <style>, and through rsvg-convert"),
 );

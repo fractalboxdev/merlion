@@ -13,7 +13,47 @@ import {
   themesOf,
   uniformAt,
 } from "../src/parity/compare.ts";
+import { emptyCounts, mergeCounts } from "../src/parity/gate.ts";
 import { decodePng } from "../src/parity/png.ts";
+
+describe("parity worker results", () => {
+  it("combines every target in input order and counts unrendered diagrams once across themes", () => {
+    const total = emptyCounts(true);
+    const mismatch = { property: "fill", label: "node", reference: "red", target: "blue", theme: "root" };
+    for (const diagram of ["z", "a"]) {
+      const part = emptyCounts(true);
+      part.diagrams = 1;
+      part.elements = 3;
+      part.notRendered.add("missing");
+      for (const target of [part.baked, part.attributes, part.rsvg!]) {
+        target.compared = 4;
+        target.mismatches.push({ ...mismatch, diagram });
+      }
+      Object.assign(part.rsvg!, {
+        sampledElements: 2, unsampledElements: 1, rejectedSamples: 3, textCompared: 5, textRejected: 6,
+        unsampledByKind: { "node:rect": 1 },
+      });
+      mergeCounts(total, part);
+    }
+    expect(total.diagrams).toBe(2);
+    expect(total.elements).toBe(6);
+    expect([...total.notRendered]).toEqual(["missing"]);
+    for (const target of [total.baked, total.attributes, total.rsvg!]) {
+      expect(target.compared).toBe(8);
+      expect(target.mismatches.map((m) => m.diagram)).toEqual(["z", "a"]);
+    }
+    expect(total.rsvg).toMatchObject({
+      sampledElements: 4, unsampledElements: 2, rejectedSamples: 6, textCompared: 10, textRejected: 12,
+      unsampledByKind: { "node:rect": 2 },
+    });
+  });
+
+  it("preserves a skipped pixel target", () => {
+    const total = emptyCounts(false);
+    mergeCounts(total, emptyCounts(false));
+    expect(total.rsvg).toBeNull();
+  });
+});
 
 const crc32 = (bytes: Uint8Array): number => {
   let c = 0xffffffff;

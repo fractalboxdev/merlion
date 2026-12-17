@@ -18,7 +18,7 @@
  * no warning.
  */
 import { Command, FileSystem, Path } from "@effect/platform";
-import { Console, Effect, Option, Schema } from "effect";
+import { Array as Arr, Console, Effect, Option, Pool, Schema } from "effect";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chromium, type Page } from "playwright";
@@ -38,7 +38,7 @@ import {
   themesOf,
   uniformAt,
 } from "./compare.ts";
-import { decodePng, type Raster } from "./png.ts";
+import { decodePng } from "./png.ts";
 
 export class ParityFailed extends Schema.TaggedError<ParityFailed>()("ParityFailed", {
   message: Schema.String,
@@ -145,7 +145,7 @@ const PROBE = readFileSync(new URL("./probe.js", import.meta.url), "utf8");
 
 const load = async (page: Page, html: string, css: string, size: { width: number; height: number }): Promise<void> => {
   await page.setViewportSize({ width: Math.max(1600, size.width), height: Math.max(1200, size.height) });
-  await page.unroute("**/*");
+  await page.unroute(`${HOST}/**`);
   await page.route(`${HOST}/**`, (route) => {
     const url = route.request().url();
     if (url.endsWith("/page.css")) return route.fulfill({ contentType: "text/css", body: css });
@@ -192,7 +192,42 @@ export const summarise = (r: ParityResult): string => {
   ].join("\n");
 };
 
-export const parity = (opts: { readonly limit: Option.Option<number>; readonly requireRsvg: boolean }) =>
+export const emptyCounts = (rsvg: boolean) => ({
+  diagrams: 0,
+  elements: 0,
+  notRendered: new Set<string>(),
+  baked: tally(),
+  attributes: tally(),
+  rsvg: rsvg
+    ? { ...tally(), sampledElements: 0, unsampledElements: 0, rejectedSamples: 0, unsampledByKind: {} as Record<string, number>, textCompared: 0, textRejected: 0 }
+    : null,
+});
+
+type Counts = ReturnType<typeof emptyCounts>;
+
+const mergeTally = (total: TargetTally, part: TargetTally) => {
+  total.compared += part.compared;
+  for (const mismatch of part.mismatches) total.mismatches.push(mismatch);
+};
+
+export const mergeCounts = (total: Counts, part: Counts) => {
+  total.diagrams += part.diagrams;
+  total.elements += part.elements;
+  for (const name of part.notRendered) total.notRendered.add(name);
+  mergeTally(total.baked, part.baked);
+  mergeTally(total.attributes, part.attributes);
+  if (total.rsvg && part.rsvg) {
+    mergeTally(total.rsvg, part.rsvg);
+    for (const k of ["sampledElements", "unsampledElements", "rejectedSamples", "textCompared", "textRejected"] as const) {
+      total.rsvg[k] += part.rsvg[k];
+    }
+    for (const [kind, count] of Object.entries(part.rsvg.unsampledByKind)) {
+      total.rsvg.unsampledByKind[kind] = (total.rsvg.unsampledByKind[kind] ?? 0) + count;
+    }
+  }
+};
+
+export const parity = (opts: { readonly limit: Option.Option<number>; readonly requireRsvg: boolean; readonly workers: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -270,20 +305,7 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
 
     if (!rsvgAvailable && opts.requireRsvg) return yield* fail("rsvg-convert is not on PATH (--require-rsvg)");
 
-    const result: ParityResult = {
-      diagrams: 0,
-      themes: themes.map(themeKey),
-      elements: 0,
-      notRendered: [],
-      baked: tally(),
-      attributes: tally(),
-      rsvg: rsvgAvailable
-        ? { ...tally(), sampledElements: 0, unsampledElements: 0, rejectedSamples: 0, unsampledByKind: {}, textCompared: 0, textRejected: 0 }
-        : null,
-      themesCssBaked,
-    };
-    const mutable = result as { -readonly [K in keyof ParityResult]: ParityResult[K] };
-    const notRendered = new Set<string>();
+    const total = emptyCounts(rsvgAvailable);
 
     const browser = yield* Effect.acquireRelease(
       Effect.tryPromise({ try: () => chromium.launch(process.env.MERLION_BENCH_CHROMIUM ? { executablePath: process.env.MERLION_BENCH_CHROMIUM } : {}), catch: (e) => fail(`chromium launch failed: ${String(e)}`) }),
@@ -297,8 +319,12 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
         },
         catch: (e) => fail(`page: ${String(e)}`),
       });
-    const refPage = yield* newPage(SCALE);
-    const plainPage = yield* newPage(1);
+    const chunks = Arr.chunksOf(names, CHUNK);
+    const workers = Math.min(opts.workers, Math.max(1, chunks.length));
+    const pages = yield* Pool.make({
+      acquire: Effect.all({ refPage: newPage(SCALE), plainPage: newPage(1) }),
+      size: workers,
+    });
     const promise = <A>(what: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => fail(`${what}: ${String(e)}`) });
 
     for (const theme of themes) {
@@ -306,13 +332,14 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
       const bakedDir = path.join(work, `baked-${key}`);
       const pngDir = path.join(work, `png-${key}`);
       yield* fs.makeDirectory(pngDir, { recursive: true });
-      for (let c = 0; c < names.length; c += CHUNK) {
+      const checkChunk = (inputs: readonly string[]) => Effect.gen(function* () {
+        const result = emptyCounts(rsvgAvailable);
         const chunk: { name: string; plain: string; baked: string }[] = [];
-        for (const name of names.slice(c, c + CHUNK)) {
+        for (const name of inputs) {
           const plain = yield* readSvg(plainDir, name);
           const baked = yield* readSvg(bakedDir, name);
           if (Option.isNone(plain) && Option.isNone(baked)) {
-            notRendered.add(name);
+            result.notRendered.add(name);
             continue;
           }
           if (Option.isNone(plain) || Option.isNone(baked)) {
@@ -321,7 +348,8 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
           }
           chunk.push({ name, plain: plain.value, baked: baked.value });
         }
-        if (chunk.length === 0) continue;
+        if (chunk.length === 0) return result;
+        const { refPage, plainPage } = yield* Pool.get(pages);
         const size = chunk.reduce(
           (acc, d) => {
             const { w, h } = viewBox(d.plain);
@@ -332,13 +360,6 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
 
         yield* promise("reference page", () => load(refPage, pageHtml(theme, true, chunk.map((d) => ({ name: d.name, svg: d.plain }))), pageCss, size));
         const reference = yield* promise("reference probe", () => probe(refPage, rsvgAvailable));
-        const shots: Raster[] = [];
-        if (rsvgAvailable) {
-          for (let i = 0; i < chunk.length; i++) {
-            const png = yield* promise("screenshot", () => refPage.locator(".parity-d").nth(i).screenshot({ animations: "disabled" }));
-            shots.push(decodePng(new Uint8Array(png)));
-          }
-        }
         yield* promise("baked page", () => load(plainPage, pageHtml(theme, false, chunk.map((d) => ({ name: d.name, svg: d.baked }))), pageCss, size));
         const baked = yield* promise("baked probe", () => probe(plainPage, false));
         yield* promise("attribute page", () => load(plainPage, pageHtml(theme, false, chunk.map((d) => ({ name: d.name, svg: withoutStyle(d.baked) }))), pageCss, size));
@@ -346,26 +367,29 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
 
         for (const [i, d] of chunk.entries()) {
           const ref = reference[i];
-          if (ref === undefined) continue;
+          if (ref === undefined) return yield* fail(`Missing reference probe for ${d.name} [${key}]`);
           const refRecords = ref.elements.map(toRecord);
           if (theme === themes[0]) {
-            mutable.diagrams += 1;
+            result.diagrams += 1;
           }
-          mutable.elements += refRecords.length;
+          result.elements += refRecords.length;
           add(result.baked, compareElements(refRecords, (baked[i]?.elements ?? []).map(toRecord), TOLERANCE), d.name, key);
           add(result.attributes, compareElements(refRecords, (attributes[i]?.elements ?? []).map(toRecord), TOLERANCE), d.name, key);
 
           if (result.rsvg !== null) {
-            const shot = shots[i];
             const pngPath = path.join(pngDir, `${d.name}.png`);
-            const code = yield* Command.make("rsvg-convert", "-z", String(SCALE), "-f", "png", "-o", pngPath, path.join(bakedDir, `${d.name}.svg`)).pipe(
-              Command.exitCode,
-              Effect.orElseSucceed(() => 1),
-            );
-            if (code !== 0 || shot === undefined) {
+            const [png, code] = yield* Effect.all([
+              promise("screenshot", () => refPage.locator(".parity-d").nth(i).screenshot({ animations: "disabled" })),
+              Command.make("rsvg-convert", "-z", String(SCALE), "-f", "png", "-o", pngPath, path.join(bakedDir, `${d.name}.svg`)).pipe(
+                Command.exitCode,
+                Effect.orElseSucceed(() => 1),
+              ),
+            ], { concurrency: 2 });
+            if (code !== 0) {
               result.rsvg.mismatches.push({ diagram: d.name, theme: key, label: "diagram", property: "rsvg-convert", reference: "rendered", target: `exit ${code}` });
               continue;
             }
+            const shot = decodePng(png);
             const raster = decodePng(new Uint8Array(yield* fs.readFile(pngPath)));
             const samples: PixelSample[] = [];
             const sampled = new Set<number>();
@@ -410,9 +434,22 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
             }
           }
         }
-      }
+        return result;
+      }).pipe(Effect.scoped);
+      // Effect.forEach returns input order, including when a later chunk finishes first.
+      const counts = yield* Effect.forEach(chunks, checkChunk, { concurrency: workers });
+      for (const part of counts) mergeCounts(total, part);
     }
-    mutable.notRendered = [...notRendered];
+    const result: ParityResult = {
+      diagrams: total.diagrams,
+      themes: themes.map(themeKey),
+      elements: total.elements,
+      notRendered: [...total.notRendered],
+      baked: total.baked,
+      attributes: total.attributes,
+      rsvg: total.rsvg,
+      themesCssBaked,
+    };
 
     yield* fs.writeFileString(path.join(work, "report.json"), JSON.stringify(result, null, 2));
     yield* Console.log(summarise(result));

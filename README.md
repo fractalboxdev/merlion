@@ -245,12 +245,13 @@ Contributing, running workspace tests, regenerating README assets or deploying t
 
 ## Local CI
 
-With `shachi-ci` on your PATH, run `pnpm run ci:local` to check a clean copy of `HEAD`.
-Use Node 22.12+, the pinned pnpm and Rust toolchains, ShellCheck and `rsvg-convert`.
-The [manifest](.shachi-ci.json) installs Chromium through Playwright and checks the docs Worker with a dry run.
+Use `shachi-ci` on your PATH, Node 22.12+, the pinned pnpm and Rust toolchains and ShellCheck.
+Both commands run the [manifest](.shachi-ci.json) on your machine in a clean copy of `HEAD`. Only run trusted code.
 
-Run `shachi-ci --dry-run` to inspect the plan for uncommitted changes. Run `shachi-ci` to execute it in place.
-Only run trusted code. Both modes execute commands on your machine.
+- `pnpm run ci:fast` builds the CLI, WASM and docs, checks types and size budgets, and runs the Rust and JavaScript tests during development.
+- `pnpm run ci:local` runs the full suite before merge. It also installs Chromium through Playwright and runs determinism, browser, stylesheet parity and compatibility checks. Install `rsvg-convert` for the pixel comparisons.
+
+Append `--dry-run` to either command to inspect the plan. For uncommitted changes, `shachi-ci` runs the full suite in place. Its WASM build rewrites the checksum in `packages/merlion-wasm/package.json`.
 
 ## Licence
 
