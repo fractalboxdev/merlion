@@ -11,10 +11,10 @@
           { "label": "clippy", "command": "cargo clippy --workspace --all-targets --locked -- -D warnings", "dependsOn": [] },
           { "label": "rust-test", "command": "cargo test --workspace --locked", "dependsOn": ["clippy"] },
           { "label": "wasm-debug", "command": "cargo build --locked -p merlion-wasm --target wasm32-unknown-unknown", "dependsOn": ["rust-test"] },
-          { "label": "runtime-deps", "command": "sh scripts/check-runtime-deps.sh", "dependsOn": [] },
+          { "label": "runtime-deps", "command": "node scripts/check-runtime-deps.mjs", "dependsOn": [] },
           { "label": "shellcheck", "command": "shellcheck scripts/*.sh packages/*/scripts/*.sh", "dependsOn": [] },
           { "label": "cli", "command": "CARGO_SLOT=off cargo build --locked --release -p merlion-cli && target/release/merlion --version", "dependsOn": ["shellcheck"] },
-          { "label": "docs-build", "command": "cd docs && CARGO_SLOT=off sh ../scripts/cf-build.sh", "dependsOn": ["shellcheck"] },
+          { "label": "docs-build", "command": "command -v rustup && cd docs && CARGO_SLOT=off sh ../scripts/cf-build.sh", "dependsOn": ["shellcheck"] },
           { "label": "docs-alignment", "command": "node scripts/check-docs-alignment.mjs", "dependsOn": ["docs-build"] },
           { "label": "docs-typecheck", "command": "pnpm --filter docs check", "dependsOn": ["docs-build"] },
           { "label": "docs-render", "command": "sh scripts/check-rendered-docs.sh", "dependsOn": ["docs-build"] },
@@ -25,9 +25,9 @@
           { "label": "bench-install", "command": "cd bench && pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts", "dependsOn": ["test"] },
           { "label": "chromium", "command": "cd bench && pnpm exec playwright install chromium", "dependsOn": ["bench-install"] },
           { "label": "determinism", "command": "cd bench && sh ../scripts/check-determinism.sh", "dependsOn": ["cli", "chromium"], "timeoutSec": 1800 },
-          { "label": "viewer", "command": "cd bench && pnpm test:viewer && node --test test/gantt.browser.mjs", "dependsOn": ["cli", "chromium"] },
-          { "label": "parity", "command": "cd bench && pnpm bench parity --require-rsvg", "dependsOn": ["cli", "chromium"], "timeoutSec": 1800 },
-          { "label": "gantt", "command": "cd bench && pnpm bench gantt --min-compat 90", "dependsOn": ["cli", "chromium"] },
+          { "label": "viewer", "command": "unset MERLION_BIN MERLION_BENCH_CHROMIUM && cd bench && pnpm test:viewer && node --test test/gantt.browser.mjs", "dependsOn": ["cli", "chromium"] },
+          { "label": "parity", "command": "unset MERLION_BENCH_CHROMIUM && cd bench && pnpm bench parity --require-rsvg", "dependsOn": ["cli", "chromium"], "timeoutSec": 1800 },
+          { "label": "gantt", "command": "unset MERLION_BENCH_CHROMIUM && cd bench && pnpm bench gantt --min-compat 90", "dependsOn": ["cli", "chromium"] },
           { "label": "quadrant", "command": "cd bench && pnpm bench quadrant --min-compat 95", "dependsOn": ["cli", "chromium"] }
         ]
       }

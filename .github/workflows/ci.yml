@@ -37,7 +37,7 @@ jobs:
       - name: Zero runtime dependencies
         # merlion-render has an empty [dependencies] table; merlion-cli and merlion-wasm
         # depend on merlion-render only; every npm package has "dependencies": {}.
-        run: sh scripts/check-runtime-deps.sh
+        run: node scripts/check-runtime-deps.mjs
 
   wasm-js:
     runs-on: ubuntu-latest

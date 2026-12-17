@@ -245,13 +245,13 @@ Contributing, running workspace tests, regenerating README assets or deploying t
 
 ## Local CI
 
-Use `shachi-ci` on your PATH, Node 22.12+, the pinned pnpm and Rust toolchains and ShellCheck.
+Use `shachi-ci` on your PATH, Node 22.12+, rustup, the pinned pnpm and Rust toolchains and ShellCheck.
 Both commands run the [manifest](.shachi-ci.json) on your machine in a clean copy of `HEAD`. Only run trusted code.
 
 - `pnpm run ci:fast` builds the CLI, WASM and docs, checks types and size budgets, and runs the Rust and JavaScript tests during development.
 - `pnpm run ci:local` runs the full suite before merge. It also installs Chromium through Playwright and runs determinism, browser, stylesheet parity and compatibility checks. Install `rsvg-convert` for the pixel comparisons.
 
-Append `--dry-run` to either command to inspect the plan. For uncommitted changes, `shachi-ci` runs the full suite in place. Its WASM build rewrites the checksum in `packages/merlion-wasm/package.json`.
+Append `--dry-run` to either command to inspect the plan. For uncommitted changes, `shachi-ci` runs the full suite in place. It updates the tracked WASM checksum in `packages/merlion-wasm/package.json` and writes dated Gantt and quadrant baselines under `bench/results/`, including any tracked files with the same date.
 
 ## Licence
 
