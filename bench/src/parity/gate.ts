@@ -19,10 +19,11 @@
  */
 import { Command, FileSystem, Path } from "@effect/platform";
 import { Array as Arr, Console, Effect, Option, Pool, Schema } from "effect";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import { COMPAT_DIR, MERLION_BIN, REPO_DIR } from "../paths.ts";
+import { parseBatchSummary } from "../renderers/merlion.ts";
 import {
   type Comparison,
   compareElements,
@@ -155,8 +156,27 @@ const load = async (page: Page, html: string, css: string, size: { width: number
   await page.addScriptTag({ content: PROBE });
 };
 
-const probe = (page: Page, withSamples: boolean): Promise<ProbeDiagram[]> =>
-  page.evaluate((w) => (window as unknown as { parityProbe: (w: boolean) => ProbeDiagram[] }).parityProbe(w), withSamples);
+export const probesMatch = (expected: readonly { name: string }[], actual: readonly { name: string }[]) =>
+  actual.length === expected.length && expected.every((d, i) => actual[i]?.name === d.name);
+
+const probe = async (page: Page, withSamples: boolean, expected: readonly { name: string }[]): Promise<ProbeDiagram[]> => {
+  const actual = await page.evaluate((w) => (window as unknown as { parityProbe: (w: boolean) => ProbeDiagram[] }).parityProbe(w), withSamples);
+  if (!probesMatch(expected, actual)) throw new Error("diagram names or count differ from the input batch");
+  return actual;
+};
+
+export const batchFailure = (
+  run: Pick<SpawnSyncReturns<string>, "status" | "signal" | "error" | "stdout">,
+  names: readonly string[],
+): string | undefined => {
+  if (run.error) return run.error.message;
+  if (run.signal) return `signal ${run.signal}`;
+  if (run.status !== 0 && run.status !== 1) return `exit ${run.status}`;
+  const summary = parseBatchSummary(run.stdout);
+  if (summary.size !== names.length || names.some((name) => !summary.has(name))) return "incomplete batch summary";
+  if (run.status === 1 && ![...summary.values()].some((d) => !d.ok)) return "exit 1 without a diagram failure";
+  return undefined;
+};
 
 export interface ParityResult {
   readonly diagrams: number;
@@ -227,6 +247,27 @@ export const mergeCounts = (total: Counts, part: Counts) => {
   }
 };
 
+export const checkTheme = <E, R>(
+  chunks: readonly (readonly string[])[],
+  workers: number,
+  theme: string,
+  requireRsvg: boolean,
+  check: (chunk: readonly string[]) => Effect.Effect<Counts, E, R>,
+) => Effect.gen(function* () {
+  const parts = yield* Effect.forEach(chunks, check, { concurrency: workers });
+  const counts = emptyCounts(parts.some((part) => part.rsvg !== null));
+  for (const [i, part] of parts.entries()) {
+    // Missing SVGs are detected before the browser comparisons. Restore their input order.
+    const inputs = chunks[i]!;
+    part.baked.mismatches.sort((a, b) => inputs.indexOf(a.diagram) - inputs.indexOf(b.diagram));
+    mergeCounts(counts, part);
+  }
+  if (!counts.baked.compared || !counts.attributes.compared || (requireRsvg && !counts.rsvg?.compared)) {
+    return yield* new ParityFailed({ message: `No comparisons for a required target [${theme}]: ${JSON.stringify(counts)}` });
+  }
+  return counts;
+});
+
 export const parity = (opts: { readonly limit: Option.Option<number>; readonly requireRsvg: boolean; readonly workers: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -244,22 +285,22 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
 
     const work = path.join(REPO_DIR, "target", "parity");
     const rel = (p: string) => path.relative(REPO_DIR, p);
-    yield* fs.remove(work, { recursive: true }).pipe(Effect.ignore);
+    if (yield* fs.exists(work)) yield* fs.remove(work, { recursive: true });
     yield* fs.makeDirectory(path.join(work, "src"), { recursive: true });
 
     // Inputs: the compat corpus plus the role fixtures, in one directory for --batch.
     const compat = (yield* fs.readDirectory(COMPAT_DIR)).filter((f) => f.endsWith(".mmd")).sort();
     const roles = (yield* fs.readDirectory(path.join(REPO_DIR, ROLES_DIR))).filter((f) => f.endsWith(".mmd")).sort();
-    let names: string[] = [];
+    const allNames: string[] = [];
     for (const f of roles) {
       yield* fs.copyFile(path.join(REPO_DIR, ROLES_DIR, f), path.join(work, "src", `roles-${f}`));
-      names.push(`roles-${f.slice(0, -4)}`);
+      allNames.push(`roles-${f.slice(0, -4)}`);
     }
     for (const f of compat) {
       yield* fs.copyFile(path.join(COMPAT_DIR, f), path.join(work, "src", f));
-      names.push(f.slice(0, -4));
+      allNames.push(f.slice(0, -4));
     }
-    names = Option.match(opts.limit, { onNone: () => names, onSome: (n) => names.slice(0, n) });
+    const names = Option.match(opts.limit, { onNone: () => allNames, onSome: (n) => allNames.slice(0, n) });
 
     // The gate's stylesheet compiles with no dropped declaration.
     const pageCssPath = path.join(work, "page.css");
@@ -285,9 +326,15 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
       themesCssBaked.push(t);
     }
 
-    // Renders: plain once, baked once per theme. Exit 1 only means some diagrams failed.
+    // The batch includes all files, even when --limit narrows browser comparisons.
     const batch = (out: string, ...extra: string[]) =>
-      Effect.sync(() => spawnSync(MERLION_BIN, ["render", "--batch", rel(path.join(work, "src")), "-o", rel(out), "--no-hint", ...extra], { cwd: REPO_DIR, stdio: "ignore" }).status);
+      Effect.gen(function* () {
+        const result = spawnSync(MERLION_BIN, ["render", "--batch", rel(path.join(work, "src")), "-o", rel(out), "--no-hint", "--json-summary", ...extra], {
+          cwd: REPO_DIR, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+        });
+        const error = batchFailure(result, allNames);
+        if (error) return yield* fail(`batch ${rel(out)}: ${error}`);
+      });
     const plainDir = path.join(work, "plain");
     yield* batch(plainDir);
     const themeKey = (t: string | null) => t ?? "root";
@@ -359,11 +406,11 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
         );
 
         yield* promise("reference page", () => load(refPage, pageHtml(theme, true, chunk.map((d) => ({ name: d.name, svg: d.plain }))), pageCss, size));
-        const reference = yield* promise("reference probe", () => probe(refPage, rsvgAvailable));
+        const reference = yield* promise("reference probe", () => probe(refPage, rsvgAvailable, chunk));
         yield* promise("baked page", () => load(plainPage, pageHtml(theme, false, chunk.map((d) => ({ name: d.name, svg: d.baked }))), pageCss, size));
-        const baked = yield* promise("baked probe", () => probe(plainPage, false));
+        const baked = yield* promise("baked probe", () => probe(plainPage, false, chunk));
         yield* promise("attribute page", () => load(plainPage, pageHtml(theme, false, chunk.map((d) => ({ name: d.name, svg: withoutStyle(d.baked) }))), pageCss, size));
-        const attributes = yield* promise("attribute probe", () => probe(plainPage, false));
+        const attributes = yield* promise("attribute probe", () => probe(plainPage, false, chunk));
 
         for (const [i, d] of chunk.entries()) {
           const ref = reference[i];
@@ -436,9 +483,7 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
         }
         return result;
       }).pipe(Effect.scoped);
-      // Effect.forEach returns input order, including when a later chunk finishes first.
-      const counts = yield* Effect.forEach(chunks, checkChunk, { concurrency: workers });
-      for (const part of counts) mergeCounts(total, part);
+      mergeCounts(total, yield* checkTheme(chunks, workers, key, opts.requireRsvg, checkChunk));
     }
     const result: ParityResult = {
       diagrams: total.diagrams,
@@ -455,8 +500,9 @@ export const parity = (opts: { readonly limit: Option.Option<number>; readonly r
     yield* Console.log(summarise(result));
     const all = [...result.baked.mismatches, ...result.attributes.mismatches, ...(result.rsvg?.mismatches ?? [])];
     if (all.length > 0) {
-      const head = all.slice(0, 20).map((m) => `${m.diagram} [${m.theme}] ${m.label} ${m.property}: reference ${m.reference}, target ${m.target}`);
-      return yield* fail(`${all.length} mismatches (full list in ${rel(path.join(work, "report.json"))}):\n${head.join("\n")}`);
+      // Clean CI checkouts are temporary. The retained log includes each target's mismatches.
+      yield* Console.error(JSON.stringify(result));
+      return yield* fail(`${all.length} mismatches (full list in ${rel(path.join(work, "report.json"))})`);
     }
     return result;
   }).pipe(Effect.scoped);
