@@ -1,6 +1,6 @@
 ---
 title: Flowcharts
-description: "flowchart and graph in Merlion: direction, node shapes, edges and their lengths, subgraphs, classDef and roles, accessible titles, and where Merlion's drawing differs from mermaid's."
+description: "Mermaid flowchart and graph in Merlion: direction, shapes, edges, subgraphs, classDef roles, accessible titles and layout differences from mermaid.js."
 ---
 
 `flowchart` and `graph` both open a flowchart. They parse to the same model and draw the same diagram. Merlion reads the syntax mermaid 12.0.0 documents and draws the same nodes, edges, labels and clusters; the positions are its own.

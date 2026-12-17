@@ -1,6 +1,6 @@
 ---
 title: Rings
-description: A flowchart cycle that makes up a whole subgraph or a whole connected group of nodes is drawn as a ring, with arcs between neighbours and straight links to the rest of the diagram.
+description: A flowchart cycle that makes up a whole subgraph or connected group draws as a ring, with arcs between neighbours and straight links to the rest.
 ---
 
 A flywheel, a PDCA loop or a release cycle is a cycle, and the loop is the point of the diagram. Laid out in layers, a cycle becomes a column with one long edge running back to the top. Merlion draws two kinds of cycle as a ring instead, from plain Mermaid with no new syntax:

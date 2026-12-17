@@ -1,6 +1,6 @@
 ---
 title: Crossing minimisation
-description: Phase 3 orders every layer in four passes, layer sweeps, exact refinement for k ≤ 8, a local pass and a cluster-sides pass, each drawing from a fixed fuel budget.
+description: Phase 3 orders each layer in four passes — layer sweeps, exact refinement for k ≤ 8, local swaps and cluster sides — inside a fixed fuel budget.
 ---
 
 Phase 3 decides the left-to-right order of the nodes in every layer, and with it how many edges cross. Minimising crossings between layers is NP-hard even for two layers, so Merlion runs one mandatory heuristic pass and three optional passes that improve its result while fuel lasts. Every pass keeps two constraints: each cluster occupies one contiguous span of every layer, with sibling clusters in the same order in all layers, and under a [layout hint](/how-it-works/layout/stable-layout/) surviving nodes keep their hinted order.

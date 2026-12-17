@@ -3,6 +3,7 @@
   "version": "0.7.1",
   "description": "Astro integration: Mermaid to static, themeable SVG at build time via @fractalboxdev/merlion-rehype.",
   "license": "MIT",
+  "homepage": "https://merlion.fractalbox.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fractalboxdev/merlion.git",
@@ -15,7 +16,15 @@
   },
   "keywords": [
     "astro-integration",
-    "mermaid"
+    "astro",
+    "starlight",
+    "mermaid",
+    "svg",
+    "static-svg",
+    "markdown",
+    "diagrams",
+    "charts",
+    "zero-dependencies"
   ],
   "type": "module",
   "exports": {

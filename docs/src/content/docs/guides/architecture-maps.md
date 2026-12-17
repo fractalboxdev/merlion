@@ -1,6 +1,6 @@
 ---
 title: Architecture maps
-description: Draw reference architectures from a JSON spec, with stage columns, nested zones, icon lists and cards, numbered flows routed through the gutters, and highlighted-path views, as compact static SVG.
+description: Draw reference architectures from a JSON spec with stage columns, nested zones, numbered gutter flows and highlighted paths as static SVG.
 ---
 
 An architecture map draws the diagrams that platform reference architectures use: stage columns, a platform boundary holding panels under header bars, lists and grids of components with icons, numbered flows, a feedback flow around the map, and highlighted-path variants of one base map. A `merlion-architecture/1` JSON spec places every zone and item on a grid you choose, so the stages stay in the order you wrote them, and Merlion routes the flows through the gaps between them. The full contract is in [specs/architecture-map.md](https://github.com/fractalboxdev/merlion/blob/main/specs/architecture-map.md).

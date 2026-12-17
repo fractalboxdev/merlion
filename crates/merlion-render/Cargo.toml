@@ -1,10 +1,15 @@
 [package]
 name = "merlion-render"
-description = "Renders Mermaid diagrams to static, themeable, accessible SVG. no_std, zero dependencies."
+description = "Renders Mermaid diagrams, data charts, layer maps and architecture maps to static, themeable, accessible SVG. no_std, zero dependencies."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/merlion-render"
+readme = "README.md"
+keywords = ["mermaid", "svg", "diagram", "flowchart", "no-std"]
+categories = ["visualization", "graphics", "no-std"]
 rust-version.workspace = true
 
 # Zero runtime dependencies (specs/supply-chain.md). CI fails if this table is non-empty.

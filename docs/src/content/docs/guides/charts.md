@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: Draw bar, line, area, dot, interval, candlestick, waterfall, histogram, rule, span, donut, pie and heatmap charts, and small multiples of them, from a JSON spec of rows, with the same fonts, themes and accessibility as Merlion diagrams.
+description: Draw bar, line, area, candlestick, waterfall, histogram, donut, heatmap and small-multiple SVG charts from a JSON spec with Merlion themes.
 ---
 
 A chart is data, so Merlion reads it as data: a `merlion-chart/1` JSON spec of rows, and marks that name the fields to draw. Each value is written once. The bar, its label, its tooltip and the text outline all show the same text, and the SVG carries it in `data-merlion-*` attributes so anyone can check a mark against its row. The full contract is in [specs/chart.md](https://github.com/fractalboxdev/merlion/blob/main/specs/chart.md).

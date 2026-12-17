@@ -9,7 +9,7 @@
   "scripts": {
     "ci": "shachi-ci --from-commit",
     "ci:fast": "shachi-ci --from-commit --skip bench-install,chromium,determinism,viewer,parity,gantt,quadrant",
-    "test": "pnpm -r --if-present test && node --test scripts/check-runtime-deps.test.mjs && node scripts/check-docs-alignment.mjs && node scripts/release-check.mjs > /dev/null",
+    "test": "pnpm -r --if-present test && node --test scripts/check-runtime-deps.test.mjs scripts/release.test.mjs && node scripts/check-docs-alignment.mjs && node scripts/release-check.mjs > /dev/null",
     "docs": "pnpm --filter docs dev",
     "docs:build": "pnpm --filter docs build",
     "docs:deploy": "pnpm --filter docs run deploy",

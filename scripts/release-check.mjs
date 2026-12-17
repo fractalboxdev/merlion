@@ -5,12 +5,15 @@
 //   node scripts/release-check.mjs v0.2.0
 //   node scripts/release-check.mjs          the tag the packages' current version implies
 //
-// The packages version in lockstep: every packages/*/package.json carries the tag's
-// version, and every peer range on another @fractalboxdev/merlion-* package names exactly
-// that version, and every publishConfig names the public npm registry, public access and
-// provenance. Peers publish before the packages that name them, so an install never
-// resolves a peer range against a version the registry doesn't have yet.
+// The npm packages and Rust crates version in lockstep: every packages/*/package.json,
+// Cargo.toml [workspace.package], and crates/merlion-cli's dependency on merlion-render
+// carry the tag's version; every npm peer range on another @fractalboxdev/merlion-*
+// package names exactly that version; and every publishConfig names the public npm
+// registry, public access and provenance. Peers publish before the packages that name
+// them, so an install never resolves a peer range against a version the registry doesn't
+// have yet.
 // Exits 1 listing each mismatch.
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +31,24 @@ export const PUBLISH_ORDER = [
   "packages/merlion-rehype",
   "packages/merlion-astro",
 ];
+
+export const checkCrates = (version, workspaceVersion, packages) => {
+  const problems = [];
+  const compare = (field, actual) => {
+    if (actual !== version) problems.push(`${field} version ${actual ?? "missing"}, tag v${version}`);
+  };
+  compare("Cargo.toml [workspace.package]", workspaceVersion);
+  for (const name of ["merlion-render", "merlion-cli"]) {
+    const pkg = packages.find((p) => p.name === name);
+    compare(name, pkg?.version);
+    if (name === "merlion-cli") {
+      // Cargo normalises a bare dependency version to a caret requirement.
+      const dep = pkg?.dependencies.find((d) => d.name === "merlion-render" && d.kind === null);
+      compare("merlion-cli dependency merlion-render", dep?.req.replace(/^[=^]/, ""));
+    }
+  }
+  return problems;
+};
 
 export const check = (tag, root = ROOT) => {
   const problems = [];
@@ -68,7 +89,13 @@ export const check = (tag, root = ROOT) => {
       }
     }
   }
-  return problems;
+  const rootCargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+  const wsSection = /\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/.exec(rootCargo)?.[1] ?? "";
+  const cargoVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(wsSection)?.[1];
+  const metadata = execFileSync("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], {
+    cwd: root, encoding: "utf8",
+  });
+  return problems.concat(checkCrates(version, cargoVersion, JSON.parse(metadata).packages));
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

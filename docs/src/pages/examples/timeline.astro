@@ -1,4 +1,5 @@
 ---
+import ExampleHead from "../../components/ExampleHead.astro";
 import { initSync, render } from "@fractalboxdev/merlion-wasm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,14 +21,15 @@ const { svg } = render(`gantt
   ganttDetails: { north: "Applications close at noon UTC.", workshop: "Bring a draft proposal." },
 });
 if (!svg) throw new Error("Timeline example failed to render");
+
+const title = "Milestone timeline · Merlion";
+const description =
+  "Compare deadlines, explore calendar periods and zoom into a selected milestone.";
 ---
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>Milestone timeline · Merlion</title>
-    <meta name="description" content="Compare deadlines, explore calendar periods and zoom into a selected milestone." />
+    <ExampleHead title={title} description={description} />
   </head>
   <body>
     <a href="/guides/gantt-diagrams/">Gantt guide</a>

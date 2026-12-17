@@ -27,6 +27,7 @@
 //      src/gallery/guides.json rendered the same way, keyed by the guide's id.
 //
 //   node scripts/prepare.mjs
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -155,7 +156,7 @@ export const gallerySections = () => {
       from: "crates/merlion-render/tests/fixtures/state/",
       title: "State diagrams",
       description:
-        "Every state diagram fixture of the Merlion core's test suite: composite and concurrent states, choice, fork and join, notes, directions, styles and LLM-style repairs.",
+        "State diagram fixtures from the Merlion test suite: composite and concurrent states, choice, fork, join, notes, styles and LLM repairs.",
       intro: [
         "Every file in `crates/merlion-render/tests/fixtures/state/`. A `stateDiagram-v2` lowers to the same layered graph a flowchart uses, so these run through the seven layout phases with no engine of their own ([how it works](/how-it-works/state-lowering/)).",
         "The five `llm-` sources carry the mistakes a language model makes — `->` for `-->`, a transition label with no `:`, a composite state left open, a stray `}` — and render through the parser's repairs ([State diagrams](/guides/state-diagrams/#diagnostics)).",
@@ -193,7 +194,15 @@ export const gallerySections = () => {
       description: "Twelve diagrams from the mermaid 12.0.0 compatibility corpus, rendered by Merlion: large graphs, nested subgraphs, classes and edge labels.",
       intro:
         "Twelve diagrams from `bench/corpus/compat/`, the benchmark's compatibility corpus drawn from the mermaid repository at tag `mermaid@12.0.0` (MIT; see `THIRD_PARTY_NOTICES.md`). They are chosen for range: size, nested subgraphs, classes and styles, edge labels.",
-      entries: CURATED.map((stem) => ({ title: stem, source: readFileSync(join(COMPAT, `${stem}.mmd`), "utf8") })),
+      entries: CURATED.map((stem) => ({
+        title: stem,
+        // Upstream mermaid demo fixtures include relative click targets (`flowchart.html#link-clicked`)
+        // that resolve to 404 under /gallery/mermaid-corpus/; rewrite them to the Flowcharts guide.
+        source: readFileSync(join(COMPAT, `${stem}.mmd`), "utf8").replaceAll(
+          '"flowchart.html#link-clicked"',
+          '"/guides/flowcharts/"',
+        ),
+      })),
     },
   ];
 };
@@ -345,6 +354,18 @@ const main = async () => {
   mkdirSync(PUBLIC, { recursive: true });
   copyFileSync(file, join(PUBLIC, "merlion.wasm"));
   copyFileSync(join(WASM_DIR, "index.js"), join(PUBLIC, "merlion-wasm.js"));
+
+  let commit = process.env.WORKERS_CI_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || "";
+  if (!commit) {
+    try {
+      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      commit = "";
+    }
+  }
+  const marker = join(PUBLIC, "build.txt");
+  if (commit) writeFileSync(marker, `${commit}\n`);
+  else rmSync(marker, { force: true });
 
   const sections = gallerySections();
   rmSync(GALLERY, { recursive: true, force: true });

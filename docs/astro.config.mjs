@@ -21,13 +21,16 @@ export default defineConfig({
     starlight({
       title: "Merlion",
       description:
-        "Merlion renders Mermaid diagrams, data charts, layer maps and architecture maps to static, themeable, accessible SVG from a no_std Rust core shipped as a CLI and as WebAssembly.",
+        "Zero-dependency no_std Rust and WebAssembly renderer for Mermaid diagrams, data charts, layer maps and architecture maps as static, themeable SVG.",
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/fractalboxdev/merlion" }],
       editLink: { baseUrl: "https://github.com/fractalboxdev/merlion/edit/main/docs/" },
       lastUpdated: false,
       customCss: ["./src/styles/starlight.css"],
-      // A format guide opens with rendered examples (src/gallery/guides.json).
-      components: { MarkdownContent: "./src/components/MarkdownContent.astro" },
+      // Head adds normalized titles, og:image and JSON-LD; MarkdownContent adds guide showcases.
+      components: {
+        Head: "./src/components/Head.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
+      },
       head: [
         { tag: "link", attrs: { rel: "alternate", type: "text/plain", href: "/llms.txt", title: "llms.txt" } },
       ],
