@@ -215,7 +215,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft'); then
+            if [ "$draft" != false ]; then
+              echo "::error::Release $TAG is still a draft. Check its assets and publication state before retrying."
+              exit 1
+            fi
             gh release download "$TAG" --dir "$RUNNER_TEMP/existing" --pattern 'merlion-*' --pattern merlion.wasm --pattern SHA256SUMS
             node scripts/release-publish.mjs verify "$RUNNER_TEMP/existing"
             exit 0
