@@ -21,20 +21,28 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.verify-tag.outputs.commit }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Tag signed by a maintainer and reachable from main
+        id: verify-tag
         # The signers file comes from main, so a tagged commit can't vouch for itself.
         run: |
           git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/main:refs/remotes/origin/main"
           git show origin/main:.github/allowed_signers > "$RUNNER_TEMP/allowed_signers"
-          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/allowed_signers" verify-tag "$TAG"
-          git merge-base --is-ancestor "$TAG^{commit}" origin/main
+          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/allowed_signers" verify-tag "refs/tags/$TAG"
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          test "$commit" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$commit" origin/main
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install --profile minimal
       - name: Tag matches every package version
         run: node scripts/release-check.mjs "$TAG"
 
@@ -50,6 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.verify.outputs.commit }}
           persist-credentials: false
       - run: rustup toolchain install
       - name: Build merlion.wasm
@@ -96,6 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.verify.outputs.commit }}
           persist-credentials: false
       - run: rustup toolchain install --profile minimal
       - name: Add target ${{ matrix.target }}
@@ -124,7 +134,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [build, build-cli]
+    needs: [verify, build, build-cli]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -136,7 +146,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.verify.outputs.commit }}
           persist-credentials: false
+      - run: rustup toolchain install --profile minimal
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -156,14 +168,15 @@ jobs:
           cmp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/merlion.wasm" "$RUNNER_TEMP/wasm/wasm-macos-15/merlion.wasm"
           cp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/merlion.wasm" packages/merlion-wasm/merlion.wasm
           node packages/merlion-wasm/scripts/record-sha256.mjs packages/merlion-wasm
-          (cd packages/merlion-wasm && sha256sum merlion.wasm) > "$RUNNER_TEMP/SHA256SUMS"
-          (cd "$RUNNER_TEMP/cli" && sha256sum merlion-*) >> "$RUNNER_TEMP/SHA256SUMS"
+          cp packages/merlion-wasm/merlion.wasm "$RUNNER_TEMP/cli/"
+          (cd "$RUNNER_TEMP/cli" && sha256sum merlion.wasm merlion-* > SHA256SUMS)
+          node scripts/release-publish.mjs verify "$RUNNER_TEMP/cli"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: packages/merlion-wasm/merlion.wasm
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/cli/*
+          subject-path: ${{ runner.temp }}/cli/merlion-*
       - run: corepack enable
       - name: Install workspace (no install scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -172,7 +185,8 @@ jobs:
       - name: Pack
         # pnpm pack rewrites workspace: ranges to the released version.
         run: |
-          for dir in $(node scripts/release-check.mjs "$TAG"); do
+          packages=$(node scripts/release-check.mjs "$TAG")
+          for dir in $packages; do
             pnpm --dir "$dir" pack --pack-destination "$RUNNER_TEMP/dist"
           done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -187,7 +201,8 @@ jobs:
         run: |
           version=${TAG#v}
           case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
-          for dir in $(node scripts/release-check.mjs "$TAG"); do
+          packages=$(node scripts/release-check.mjs "$TAG")
+          for dir in $packages; do
             name=$(node -p "require('./$dir/package.json').name")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version already published"
@@ -201,37 +216,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "release $TAG exists"
+            gh release download "$TAG" --dir "$RUNNER_TEMP/existing" --pattern 'merlion-*' --pattern merlion.wasm --pattern SHA256SUMS
+            node scripts/release-publish.mjs verify "$RUNNER_TEMP/existing"
             exit 0
           fi
           prerelease=""
           case "$TAG" in *-*) prerelease=1 ;; esac
           gh release create "$TAG" --verify-tag --generate-notes ${prerelease:+--prerelease} \
-            packages/merlion-wasm/merlion.wasm "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP"/cli/*
-      - name: Install Rust toolchain for crates.io publish
-        run: rustup toolchain install --profile minimal
+            "$RUNNER_TEMP"/cli/*
       - name: Authenticate with crates.io (trusted publishing)
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-        run: |
-          version=${TAG#v}
-          published() {
-            curl -fsS -A "merlion-release" "https://crates.io/api/v1/crates/$1/$version" >/dev/null 2>&1
-          }
-          if published merlion-render; then
-            echo "merlion-render@$version already published"
-          else
-            cargo publish --locked -p merlion-render
-            for _ in $(seq 1 18); do
-              published merlion-render && break
-              sleep 5
-            done
-          fi
-          if published merlion-cli; then
-            echo "merlion-cli@$version already published"
-          else
-            cargo publish --locked -p merlion-cli
-          fi
+        run: node scripts/release-publish.mjs crates

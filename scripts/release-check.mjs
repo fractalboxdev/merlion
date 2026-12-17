@@ -13,6 +13,7 @@
 // them, so an install never resolves a peer range against a version the registry doesn't
 // have yet.
 // Exits 1 listing each mismatch.
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,24 @@ export const PUBLISH_ORDER = [
   "packages/merlion-rehype",
   "packages/merlion-astro",
 ];
+
+export const checkCrates = (version, workspaceVersion, packages) => {
+  const problems = [];
+  const compare = (field, actual) => {
+    if (actual !== version) problems.push(`${field} version ${actual ?? "missing"}, tag v${version}`);
+  };
+  compare("Cargo.toml [workspace.package]", workspaceVersion);
+  for (const name of ["merlion-render", "merlion-cli"]) {
+    const pkg = packages.find((p) => p.name === name);
+    compare(name, pkg?.version);
+    if (name === "merlion-cli") {
+      // Cargo normalises a bare dependency version to a caret requirement.
+      const dep = pkg?.dependencies.find((d) => d.name === "merlion-render" && d.kind === null);
+      compare("merlion-cli dependency merlion-render", dep?.req.replace(/^[=^]/, ""));
+    }
+  }
+  return problems;
+};
 
 export const check = (tag, root = ROOT) => {
   const problems = [];
@@ -73,15 +92,10 @@ export const check = (tag, root = ROOT) => {
   const rootCargo = readFileSync(join(root, "Cargo.toml"), "utf8");
   const wsSection = /\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/.exec(rootCargo)?.[1] ?? "";
   const cargoVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(wsSection)?.[1];
-  if (cargoVersion !== version) {
-    problems.push(`Cargo.toml: [workspace.package] version ${cargoVersion ?? "missing"}, tag ${tag}`);
-  }
-  const cliCargo = readFileSync(join(root, "crates/merlion-cli/Cargo.toml"), "utf8");
-  const renderDepVersion = /^\s*merlion-render\s*=\s*\{[^}]*\bversion\s*=\s*"([^"]+)"/m.exec(cliCargo)?.[1];
-  if (renderDepVersion !== version) {
-    problems.push(`crates/merlion-cli/Cargo.toml: merlion-render version ${renderDepVersion ?? "missing"}, tag ${tag}`);
-  }
-  return problems;
+  const metadata = execFileSync("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], {
+    cwd: root, encoding: "utf8",
+  });
+  return problems.concat(checkCrates(version, cargoVersion, JSON.parse(metadata).packages));
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
