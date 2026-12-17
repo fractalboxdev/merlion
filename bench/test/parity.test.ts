@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Deferred, Effect } from "effect";
 import {
   compareElements,
   compareInk,
@@ -13,7 +14,90 @@ import {
   themesOf,
   uniformAt,
 } from "../src/parity/compare.ts";
+import { batchFailure, checkTheme, emptyCounts, mergeCounts, probesMatch } from "../src/parity/gate.ts";
 import { decodePng } from "../src/parity/png.ts";
+
+describe("parity worker results", () => {
+  it("rejects broken batches and accepts a complete per-file failure report", () => {
+    const run = { signal: null, status: 1, stdout: "" };
+    expect(batchFailure({ ...run, error: new Error("ENOENT") }, ["one"])).toBe("ENOENT");
+    expect(batchFailure({ ...run, signal: "SIGTERM", status: null }, ["one"])).toBe("signal SIGTERM");
+    expect(batchFailure({ ...run, status: 2 }, ["one"])).toBe("exit 2");
+    expect(batchFailure(run, ["one"])).toBe("incomplete batch summary");
+    const stdout = JSON.stringify({ file: "one.mmd", ok: false, micros: 0, fuel_used: 0, diagnostics: [], error: { kind: "parse" } });
+    expect(batchFailure({ ...run, stdout }, ["one"])).toBeUndefined();
+  });
+
+  it("requires each probe to match the input count and order", () => {
+    const expected = [{ name: "one" }, { name: "two" }];
+    expect(probesMatch(expected, expected)).toBe(true);
+    expect(probesMatch(expected, expected.slice(1))).toBe(false);
+    expect(probesMatch(expected, [...expected].reverse())).toBe(false);
+  });
+
+  it.effect("rejects a theme with no comparisons or missing required raster samples", () => Effect.gen(function* () {
+    const counts = emptyCounts(true);
+    const check = (required: boolean) => checkTheme([["one"]], 1, "dark", required, () => Effect.succeed(counts));
+    expect((yield* Effect.flip(check(false))).message).toContain("dark");
+    counts.baked.compared = counts.attributes.compared = 1;
+    expect((yield* Effect.flip(check(true))).message).toContain("dark");
+    expect((yield* check(false)).baked.compared).toBe(1);
+  }));
+
+  it.effect("orders missing SVGs and paint mismatches even when the second chunk finishes first", () => Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const result = yield* checkTheme([["z", "missing"], ["a"]], 2, "root", false, ([name]) => Effect.gen(function* () {
+      const part = emptyCounts(false);
+      const mismatch = { theme: "root", label: "node", property: "fill", reference: "red", target: "blue" };
+      if (name === "z") {
+        part.baked.mismatches.push({ ...mismatch, diagram: "missing", property: "rendered" });
+        yield* Deferred.await(ready);
+      }
+      part.baked.mismatches.push({ ...mismatch, diagram: name! });
+      part.baked.compared = part.attributes.compared = 1;
+      if (name === "a") yield* Deferred.succeed(ready, undefined);
+      return part;
+    }));
+    expect(result.baked.mismatches.map((m) => m.diagram)).toEqual(["z", "missing", "a"]);
+  }));
+
+  it("combines every target in input order and counts unrendered diagrams once across themes", () => {
+    const total = emptyCounts(true);
+    const mismatch = { property: "fill", label: "node", reference: "red", target: "blue", theme: "root" };
+    for (const diagram of ["z", "a"]) {
+      const part = emptyCounts(true);
+      part.diagrams = 1;
+      part.elements = 3;
+      part.notRendered.add("missing");
+      for (const target of [part.baked, part.attributes, part.rsvg!]) {
+        target.compared = 4;
+        target.mismatches.push({ ...mismatch, diagram });
+      }
+      Object.assign(part.rsvg!, {
+        sampledElements: 2, unsampledElements: 1, rejectedSamples: 3, textCompared: 5, textRejected: 6,
+        unsampledByKind: { "node:rect": 1 },
+      });
+      mergeCounts(total, part);
+    }
+    expect(total.diagrams).toBe(2);
+    expect(total.elements).toBe(6);
+    expect([...total.notRendered]).toEqual(["missing"]);
+    for (const target of [total.baked, total.attributes, total.rsvg!]) {
+      expect(target.compared).toBe(8);
+      expect(target.mismatches.map((m) => m.diagram)).toEqual(["z", "a"]);
+    }
+    expect(total.rsvg).toMatchObject({
+      sampledElements: 4, unsampledElements: 2, rejectedSamples: 6, textCompared: 10, textRejected: 12,
+      unsampledByKind: { "node:rect": 2 },
+    });
+  });
+
+  it("preserves a skipped pixel target", () => {
+    const total = emptyCounts(false);
+    mergeCounts(total, emptyCounts(false));
+    expect(total.rsvg).toBeNull();
+  });
+});
 
 const crc32 = (bytes: Uint8Array): number => {
   let c = 0xffffffff;
