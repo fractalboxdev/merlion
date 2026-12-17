@@ -5,7 +5,7 @@
   "scripts": {
     "gallery": "node scripts/prepare.mjs",
     "dev": "node scripts/prepare.mjs && astro dev",
-    "build": "node scripts/prepare.mjs && astro build",
+    "build": "node scripts/prepare.mjs && astro build && node --test test/metadata.build.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "deploy": "pnpm run build && wrangler deploy",

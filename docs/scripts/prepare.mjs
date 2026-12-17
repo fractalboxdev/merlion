@@ -363,7 +363,9 @@ const main = async () => {
       commit = "";
     }
   }
-  if (commit) writeFileSync(join(PUBLIC, "build.txt"), `${commit}\n`);
+  const marker = join(PUBLIC, "build.txt");
+  if (commit) writeFileSync(marker, `${commit}\n`);
+  else rmSync(marker, { force: true });
 
   const sections = gallerySections();
   rmSync(GALLERY, { recursive: true, force: true });

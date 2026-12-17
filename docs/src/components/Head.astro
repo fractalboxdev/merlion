@@ -9,27 +9,28 @@ const ogImageUrl = new URL("/og-merlion.png", site).href;
 const ogImageAlt = "Merlion — Diagrams and charts, drawn as plain SVG";
 
 const HOME_TITLE = "Merlion — Rust & WASM Mermaid SVG Renderer";
-const SITE_SUFFIX = " | Merlion";
+const section = pathname.startsWith("/guides/") ? "guides"
+  : pathname.startsWith("/gallery/") && pathname !== "/gallery/" ? "gallery"
+  : /^\/reference\/specs\/(?!adr\/).+/.test(pathname) ? "specs"
+  : "";
+const suffix = section ? ` | Merlion ${section}` : " | Merlion";
 const MAX_TITLE_LEN = 60;
 
 const clipTitle = (full: string): string => {
   if (pathname === "/") return HOME_TITLE;
-  if (full.length <= MAX_TITLE_LEN) return full;
-  if (full.endsWith(SITE_SUFFIX)) {
-    const budget = MAX_TITLE_LEN - SITE_SUFFIX.length;
-    const base = full.slice(0, -SITE_SUFFIX.length);
-    const trimmed = base.slice(0, budget - 1).replace(/\s+\S*$/, "");
-    return `${trimmed || base.slice(0, budget - 1)}…${SITE_SUFFIX}`;
-  }
-  return `${full.slice(0, MAX_TITLE_LEN - 1).replace(/\s+\S*$/, "")}…`;
+  const base = full.replace(/ \| Merlion$/, "");
+  const budget = MAX_TITLE_LEN - suffix.length;
+  if (base.length <= budget) return base + suffix;
+  const clipped = base.slice(0, budget - 1);
+  return `${clipped.replace(/\s+\S*$/, "") || clipped}…${suffix}`;
 };
 
 const normalizedHead = head.map((item) => {
   if (item.tag === "title" && typeof item.content === "string") {
     return { ...item, content: clipTitle(item.content) };
   }
-  if (item.tag === "meta" && item.attrs?.property === "og:title" && pathname === "/") {
-    return { ...item, attrs: { ...item.attrs, content: HOME_TITLE } };
+  if (item.tag === "meta" && item.attrs?.property === "og:title" && typeof item.attrs.content === "string") {
+    return { ...item, attrs: { ...item.attrs, content: clipTitle(item.attrs.content) } };
   }
   return item;
 });
@@ -96,15 +97,9 @@ if (pathname === "/" || pathname === "/overview/") {
   pathname.startsWith("/guides/") ||
   pathname.startsWith("/how-it-works/")
 ) {
-  const segments = pathname.split("/").filter(Boolean);
   const crumbs = [
     { "@type": "ListItem", position: 1, name: "Merlion", item: new URL("/", site).href },
-    ...segments.map((seg, idx) => ({
-      "@type": "ListItem",
-      position: idx + 2,
-      name: idx === segments.length - 1 ? pageTitle : seg.replace(/-/g, " "),
-      item: new URL(`/${segments.slice(0, idx + 1).join("/")}/`, site).href,
-    })),
+    { "@type": "ListItem", position: 2, name: pageTitle, item: pageUrl },
   ];
   graph.push(
     {
@@ -130,7 +125,9 @@ const jsonLd = JSON.stringify({ "@context": "https://schema.org", "@graph": grap
 );
 ---
 
-{normalizedHead.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
+{normalizedHead.map(({ tag: Tag, attrs, content }) =>
+  Tag === "title" ? <title {...attrs}>{content}</title> : <Tag {...attrs} set:html={content} />
+)}
 {
   !hasOgImage && (
     <>
