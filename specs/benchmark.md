@@ -14,7 +14,7 @@ Merlion also renders JSON specs for [charts](chart.md), [layer maps](layer-map.m
 | Measure | What the score means |
 |---|---|
 | Cost | Source bytes and output tokens per diagram. The report separates reasoning tokens when available. |
-| Validity | Share of answers that produce a drawing. The report also checks whether Mermaid 12.0.0 accepts each Mermaid answer. |
+| Validity | A Mermaid answer counts if Merlion renders it. A standalone SVG answer counts if it contains an opening `<svg` tag, even if Chromium fails to measure it. The report checks Mermaid 12.0.0 acceptance separately. |
 | Fidelity | Node and edge F1 against the reference graph, matching nodes by label. The scorer checks edge labels separately. |
 | Legibility | Chromium measures label overflow, overlapping shapes and clipping outside the SVG `viewBox`. The report counts unmeasurable drawings separately. |
 
@@ -72,4 +72,4 @@ The report compares `compat` and `edits` separately. It counts increases, ties a
 
 ## Output
 
-From `bench/`, `pnpm bench run` writes `results/<date>-<commit>.json`. `pnpm bench report` writes the Markdown summary beside it. [Recorded reports](../bench/results/) include per-diagram failures.
+From `bench/`, `pnpm bench run` writes `results/<date>-<commit>.json`. `pnpm bench report --input results/<date>-<commit>.json` writes the Markdown summary beside it. [Recorded reports](../bench/results/) include per-diagram failures.
