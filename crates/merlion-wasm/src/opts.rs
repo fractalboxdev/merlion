@@ -262,7 +262,13 @@ pub fn render_options(src: &[u8]) -> Result<RenderOptions, String> {
                 Value::Bool(b) => o.auto_tone = b,
                 _ => return Err("`autoTone` must be a boolean".into()),
             },
-            "idPrefix" => o.id_prefix = Some(string_of(&key, &v)?.to_string()),
+            "idPrefix" => {
+                let p = string_of(&key, &v)?;
+                if !merlion_render::ids::is_valid_id_prefix(p) {
+                    return Err("`idPrefix` must match [a-z][a-z0-9-]{0,31}".into());
+                }
+                o.id_prefix = Some(p.to_string());
+            }
             "hint" => o.hint = Some(string_of(&key, &v)?.to_string()),
             "fuel" => match v {
                 // Integers up to 2^53 are exact in f64 and in JavaScript.
@@ -425,6 +431,19 @@ mod tests {
         ] {
             let e = render_options(bad).unwrap_err();
             assert!(e.contains("palette"), "{e}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_id_prefix_is_an_error() {
+        for bad in [
+            &br#"{"idPrefix":"1a"}"#[..],
+            br#"{"idPrefix":"A"}"#,
+            br#"{"idPrefix":""}"#,
+            br#"{"idPrefix":"a23456789012345678901234567890123"}"#,
+        ] {
+            let e = render_options(bad).unwrap_err();
+            assert!(e.contains("`idPrefix`"), "{e}");
         }
     }
 

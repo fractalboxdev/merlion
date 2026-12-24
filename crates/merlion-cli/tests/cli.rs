@@ -1275,3 +1275,19 @@ fn state_check_locates_diagnostics_and_fix_applies_the_repair() {
     assert!(err.starts_with("bad.mmd:2:"), "{err}");
     assert_eq!(o.status.code(), Some(1), "{err}");
 }
+
+#[test]
+fn an_invalid_id_prefix_is_a_usage_error() {
+    let dir = tempdir("id-prefix");
+    for bad in ["1a", "A", "a_b", "", "a23456789012345678901234567890123"] {
+        let o = merlion(&dir, &["render", "--id-prefix", bad], Some(VALID));
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(stderr(&o).contains("`--id-prefix` must match"), "{bad}");
+        assert!(stdout(&o).is_empty(), "{bad}");
+    }
+    if core_renders() {
+        let o = merlion(&dir, &["render", "--id-prefix", "d-1"], Some(VALID));
+        assert_eq!(o.status.code(), Some(0));
+        assert!(stdout(&o).contains(" id=\"d-1\""));
+    }
+}

@@ -45,7 +45,7 @@ Task labels occupy a measured column beside the timeline. Axis labels use measur
 
 ## SVG and accessibility
 
-The output contains SVG text and shapes with the same CSS tokens as other Merlion diagrams. It has a title and a generated text alternative listing sections, task dates and statuses. The Markdown plugin uses `accTitle`, then the Gantt `title`, then a front-matter title for its caption.
+The output contains SVG text and shapes with the same CSS tokens as other Merlion diagrams. It has a title and a generated text alternative listing sections, task dates and statuses. The Markdown plugin captions the figure with the SVG `<title>`: `accTitle`, then the Gantt `title`, then a front-matter title.
 
 Gantt tasks carry schedule metadata for downstream tools; they have no task-details popover.
 

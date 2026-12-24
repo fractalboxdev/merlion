@@ -67,6 +67,6 @@ With no configuration, the quadrants are the accent mixed into the background at
 
 ## SVG and accessibility
 
-Each point is a group carrying `data-merlion-id` (its name), `data-merlion-x` and `data-merlion-y`, with a `<title>` tooltip. The SVG's text alternative lists the axes, the quadrant labels and every point with its coordinates and quadrant. The Markdown plugin uses `accTitle`, then the chart `title`, then a front-matter title for its caption.
+Each point is a group carrying `data-merlion-id` (its name), `data-merlion-x` and `data-merlion-y`, with a `<title>` tooltip. The SVG's text alternative lists the axes, the quadrant labels and every point with its coordinates and quadrant. The Markdown plugin captions the figure with the SVG `<title>`: `accTitle`, then the chart `title`, then a front-matter title.
 
 The [quadrant chart contract](/reference/specs/quadrant/) records the layout, the SVG classes and where the output differs from mermaid's. Mermaid's language reference is the [official quadrant chart documentation](https://mermaid.js.org/syntax/quadrantChart.html).

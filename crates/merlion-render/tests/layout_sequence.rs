@@ -761,3 +761,137 @@ fn nowrap_keeps_a_label_on_one_line_and_widens_the_gap() {
         a.width
     );
 }
+
+#[test]
+fn rows_after_a_create_clear_the_new_head_box() {
+    let long = "please start a brand new worker process now";
+    for next in [
+        "N->>A: Hi!".to_string(),
+        "A->>N: Hi!".to_string(),
+        format!("N->>N: {long}"),
+        format!("B->>B: {long}"),
+        "Note over N: ready".to_string(),
+    ] {
+        let src = format!(
+            "sequenceDiagram\nparticipant A\nparticipant B\ncreate participant N\nA->>+N: {long}\n{next}\n"
+        );
+        let o = RenderOptions::default();
+        let po = merlion_render::parse::ParseOptions {
+            strict: false,
+            limits: o.limits,
+        };
+        let mut d = merlion_render::diag::Diagnostics::new(false);
+        let Ok(merlion_render::model::Diagram::Sequence(seq)) =
+            merlion_render::parse::parse(&src, &po, &mut d)
+        else {
+            panic!("sequence diagram");
+        };
+        let g = run(&seq);
+        let head = &g.participants[2].head;
+        let clear = |x: f64, y: f64, w: f64, h: f64| {
+            x + w <= head.x + EPS
+                || x >= head.x + head.w - EPS
+                || y + h <= head.y + EPS
+                || y >= head.y + head.h - EPS
+        };
+        for (x, y, l) in g.messages.iter().filter_map(|m| m.label.as_ref()) {
+            let (w, h) = merlion_render::geometry::chip_size(l);
+            assert!(
+                clear(x - w / 2.0, y - h / 2.0, w, h),
+                "{next}: label {x},{y}"
+            );
+        }
+        for n in &g.notes {
+            let b = &n.box_;
+            assert!(clear(b.x, b.y, b.w, b.h), "{next}: note");
+        }
+    }
+}
+
+/// Everything but labels and notes that a `create`d head box must stay clear of: fragment
+/// frame edges and dividers, arrows, number badges and self-message brackets.
+#[test]
+fn frames_arrows_and_badges_clear_a_new_head_box() {
+    for body in [
+        "create participant N\nA->>N: hi\nloop every minute\nA->>B: hi\nend",
+        "loop l\ncreate participant N\nA->>N: hi\nend",
+        "alt a\ncreate participant N\nA->>N: hi\nelse b\nA->>B: hi\nend",
+        "create participant N as a<br/>b<br/>c<br/>d<br/>e\nA->>N: hi\nN->>A:\nA->>B:",
+        "autonumber\ncreate participant N\nA->>N: hi\nN->>N: x\nN->>A:",
+    ] {
+        let src = format!("sequenceDiagram\nparticipant A\nparticipant B\n{body}\n");
+        let o = RenderOptions::default();
+        let po = merlion_render::parse::ParseOptions {
+            strict: false,
+            limits: o.limits,
+        };
+        let mut d = merlion_render::diag::Diagnostics::new(false);
+        let Ok(merlion_render::model::Diagram::Sequence(seq)) =
+            merlion_render::parse::parse(&src, &po, &mut d)
+        else {
+            panic!("sequence diagram");
+        };
+        let g = run(&seq);
+        let head = &g.participants[2].head;
+        let crosses = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            x0 < head.x + head.w - EPS
+                && x1 > head.x + EPS
+                && y0 < head.y + head.h - EPS
+                && y1 > head.y + EPS
+        };
+        for f in &g.fragments {
+            let b = &f.box_;
+            let edges = [b.y, b.y + b.h];
+            for y in edges.into_iter().chain(f.sections.iter().map(|s| s.y)) {
+                assert!(!crosses(b.x, y, b.x + b.w, y), "{body}: frame line at {y}");
+            }
+        }
+        // The first message is the creating one, whose row the box sits on.
+        for m in g.messages.iter().skip(1) {
+            if m.self_loop {
+                assert!(
+                    !crosses(m.from.0, m.from.1, m.from.0 + 40.0, m.to.1),
+                    "{body}: bracket"
+                );
+            } else {
+                let (x0, x1) = (m.from.0.min(m.to.0), m.from.0.max(m.to.0));
+                assert!(
+                    !crosses(x0, m.from.1 - 4.0, x1, m.to.1 + 4.0),
+                    "{body}: arrow"
+                );
+            }
+            if let Some((x, y)) = m.number {
+                assert!(
+                    !crosses(x - 9.0, y - 9.0, x + 9.0, y + 9.0),
+                    "{body}: badge"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bar_closed_by_a_pushed_row_ends_on_that_row() {
+    let src = "sequenceDiagram\nparticipant A\nparticipant B\nactivate B\n\
+               create participant N as a<br/>b<br/>c<br/>d<br/>e\nA->>N: hi\nB-->>-N: done\n";
+    let o = RenderOptions::default();
+    let po = merlion_render::parse::ParseOptions {
+        strict: false,
+        limits: o.limits,
+    };
+    let mut d = merlion_render::diag::Diagnostics::new(false);
+    let Ok(merlion_render::model::Diagram::Sequence(seq)) =
+        merlion_render::parse::parse(src, &po, &mut d)
+    else {
+        panic!("sequence diagram");
+    };
+    let g = run(&seq);
+    let bar = &g.activations[0].bar;
+    // The bar runs `ROW_GAP / 2` past the arrow that deactivates it.
+    assert!(
+        (bar.y + bar.h - (g.messages[1].from.1 + 6.0)).abs() < EPS,
+        "bar ends at {}, arrow at {}",
+        bar.y + bar.h,
+        g.messages[1].from.1
+    );
+}

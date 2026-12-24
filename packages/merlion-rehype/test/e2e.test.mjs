@@ -35,6 +35,22 @@ test("quadrant captions agree with the rendered title across metadata statement 
   }
 });
 
+// Sources whose caption once differed from the SVG's accessible name.
+test("captions follow the SVG <title> for every diagram type", async () => {
+  for (const [source, expected] of [
+    ["sequenceDiagram\ntitle Checkout\nA->>B: hi\n", "Checkout"],
+    ["sequenceDiagram\ntitle: Checkout\nA->>B: hi\n", "Checkout"],
+    ["sequenceDiagram\naccTitle: A & <B>\nA->>B: hi\n", "A &#x26; &#x3C;B>"],
+    ["stateDiagram-v2\naccTitle: Door\n[*] --> Open\n", "Door"],
+    ["flowchart LR\n  a[\"x\naccTitle: not a statement\"] --> b\n", null],
+    ["flowchart LR\n  a --> b\n", null],
+  ]) {
+    const file = await pipeline({}).process(`\`\`\`mermaid\n${source}\`\`\`\n`);
+    const html = String(file);
+    assert.equal(/<figcaption>(.*?)<\/figcaption>/s.exec(html)?.[1] ?? null, expected, source);
+  }
+});
+
 test("quadrant captions preserve front-matter accessible title precedence", async () => {
   for (const [source, expected] of [
     ["---\naccTitle: Accessible\ntitle: Front matter\n---\nquadrantChart\ntitle Revenue\n", "Accessible"],

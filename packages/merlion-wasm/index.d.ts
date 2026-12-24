@@ -24,7 +24,10 @@ export interface RenderOptions {
   font?: "link" | "embed" | "system";
   /** Every warning and repair becomes an error. */
   strict?: boolean;
-  /** SVG root id, `[a-z][a-z0-9-]{0,31}`; pass one per diagram when a page holds several. */
+  /**
+   * SVG root id, `[a-z][a-z0-9-]{0,31}`; pass one per diagram when a page holds several.
+   * Any other value throws a `TypeError` naming the option.
+   */
   idPrefix?: string;
   /**
    * The previous SVG of this diagram, for stable layout; over 1 MiB it is ignored with I022.

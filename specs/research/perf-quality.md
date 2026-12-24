@@ -17,11 +17,7 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 
 | Priority | Defect | Where |
 |---|---|---|
-| 1 | Two or more labelled self-loops on one node stack their labels on each other and over the node. | `layout/pipeline.rs`, self-loop labels all take `y = cy` |
-| 2 | A state note can cover a transition label, against [state.md](../state.md). | `layout/pipeline.rs`, edge label placement |
-| 3 | The message label after `create participant` overlaps the new participant's box, against [sequence.md](../sequence.md). | `layout/sequence.rs` |
-| 4 | The rehype figure caption disagrees with the SVG `<title>` in five cases, such as `title` in a sequence diagram. It re-parses the source in JavaScript. | `packages/merlion-rehype/session.js`, `diagramTitle`: read the title from the rendered SVG instead |
-| 5 | An invalid `idPrefix` is silently replaced by the hash id, so two identical diagrams can collide. | CLI `--id-prefix`, WASM options |
+| 1 | The upper half of a `create`d head box taller than its creating row (a name of about five lines) can cover the preceding message label or fragment frame edge. | `layout/sequence.rs`, `mark` centres the box on the creating row |
 
 ## Product decisions
 

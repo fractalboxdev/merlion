@@ -71,7 +71,7 @@ Every SVG carries `role="img"`, a `<title>` and a `<desc>`, both referenced by `
 |---|---|
 | `<title>` | `accTitle`, else the front-matter `title`, else "Flowchart diagram" |
 | `<desc>` | `accDescr`, else a generated outline of the graph |
-| `<figcaption>` (rehype, Astro) | `accTitle`, else the front-matter `title`; omitted without either |
+| `<figcaption>` (rehype, Astro) | the SVG `<title>`; omitted without a title in the source |
 
 ```text
 flowchart LR

@@ -370,11 +370,11 @@ fn node_extent(base: &Base, m: &Meas, dir: Direction, v: usize) -> Extent {
         for &le in loops {
             if let Some(Some(l)) = m.edge_label.get(le) {
                 let (cw, ch) = chip_size(l);
-                let (lo, lt) = axes(dir, cw, ch);
+                let (lo, _) = axes(dir, cw, ch);
                 lab_o = max(lab_o, lo);
-                e.thick = max(e.thick, lt + 2.0 * LABEL_CLEAR);
             }
         }
+        e.thick = max(e.thick, loop_stack(m, dir, loops) + 2.0 * LABEL_CLEAR);
         if lab_o > 0.0 {
             e.right += LOOP_LABEL_GAP + lab_o + LABEL_CLEAR;
         }
@@ -387,6 +387,20 @@ fn node_extent(base: &Base, m: &Meas, dir: Direction, v: usize) -> Extent {
         e.thick = max(e.thick, max(finite_or(r.thick, 0.0), 0.0));
     }
     e
+}
+
+/// Layer-axis extent of a node's self-loop labels, stacked in edge order with
+/// [`LABEL_CLEAR`] between them; 0 without labels.
+fn loop_stack(m: &Meas, dir: Direction, loops: &[usize]) -> f64 {
+    let (mut total, mut count) = (0.0, 0usize);
+    for &e in loops {
+        if let Some(Some(l)) = m.edge_label.get(e) {
+            let (cw, ch) = chip_size(l);
+            total += axes(dir, cw, ch).1;
+            count += 1;
+        }
+    }
+    total + LABEL_CLEAR * count.saturating_sub(1) as f64
 }
 
 fn label_extent(m: &Meas, dir: Direction, e: usize) -> Option<Extent> {
@@ -1200,6 +1214,81 @@ fn place_label(
     )
 }
 
+/// Moves every edge label that covers one of `boxes` — drawn after the layout, such as a
+/// state note — along its edge until it clears them, the nodes, the cluster titles and
+/// the other labels. A label that covers none, or finds no such spot, stays. Returns the
+/// screen boxes of the moved chips.
+pub(super) fn move_labels_off(
+    geo: &mut Geometry,
+    chart: &Flowchart,
+    boxes: &[(f64, f64, f64, f64)],
+    fuel: &mut Fuel,
+) -> Vec<(f64, f64, f64, f64)> {
+    let mut moved = Vec::new();
+    for e in 0..geo.edges.len() {
+        let Some(label) = geo.edges[e].label.as_ref() else {
+            continue;
+        };
+        let (cw, ch) = chip_size(&label.label);
+        let chip = centred(label.x, label.y, cw, ch, 0.0);
+        if !boxes.iter().any(|&b| boxes_overlap(b, chip)) {
+            continue;
+        }
+        let points = |i: usize| -> Vec<(f64, f64)> {
+            geo.edges[i].points.iter().map(|p| (p.x, p.y)).collect()
+        };
+        let mut obstacles: Vec<BoxF> = boxes.to_vec();
+        obstacles.extend(geo.nodes.iter().map(|n| centred(n.x, n.y, n.w, n.h, 0.0)));
+        obstacles.extend(
+            geo.clusters
+                .iter()
+                .filter(|c| c.label.width > 0.0)
+                .map(|c| centred(c.label_x, c.label_y, c.label.width, c.label.height, 0.0)),
+        );
+        let mut avoid = chart.edges.get(e).map_or_else(Vec::new, |edge| {
+            marker_boxes(&points(e), edge.arrow_start, edge.arrow_end)
+        });
+        for i in (0..geo.edges.len()).filter(|&i| i != e) {
+            avoid.extend(points(i).windows(2).map(|s| {
+                (
+                    min(s[0].0, s[1].0) - 0.5,
+                    min(s[0].1, s[1].1) - 0.5,
+                    max(s[0].0, s[1].0) + 0.5,
+                    max(s[0].1, s[1].1) + 0.5,
+                )
+            }));
+        }
+        let placed: Vec<BoxF> = geo
+            .edges
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != e)
+            .filter_map(|(_, other)| other.label.as_ref())
+            .map(|l| {
+                let (w, h) = chip_size(&l.label);
+                centred(l.x, l.y, w, h, LABEL_CLEAR / 2.0)
+            })
+            .collect();
+        let found = place_label(&points(e), cw, ch, &obstacles, &avoid, &placed, fuel);
+        let Some((x, y)) = found else { continue };
+        let to = centred(x, y, cw, ch, 0.0);
+        // `place_label` falls back to a covering position when it has none.
+        if obstacles
+            .iter()
+            .chain(&placed)
+            .any(|&b| boxes_overlap(b, to))
+        {
+            continue;
+        }
+        if let Some(l) = geo.edges[e].label.as_mut() {
+            l.x = x;
+            l.y = y;
+            moved.push(to);
+        }
+    }
+    moved
+}
+
 /// Phases 5 (wrap translation), 6 and 7 for one set of coordinates: node, edge,
 /// label and cluster geometry in the screen frame. `part_of[l]` is the wrap part of
 /// layer `l` (all zero without wrapping).
@@ -1446,11 +1535,19 @@ fn finish(
                 *slot = pts.into_iter().map(fin).collect();
             }
         }
+        // A label beside the outermost loop alone sits close to it. Otherwise the labels
+        // stand further out, so none of them touches another label's loop.
+        let labelled = |e: &usize| matches!(m.edge_label.get(*e), Some(Some(_)));
+        let alone =
+            loops.iter().filter(|e| labelled(e)).count() == 1 && loops.last().is_some_and(labelled);
+        let gap = if alone { LOOP_LABEL_GAP } else { LABEL_CLEAR };
+        let mut along = cy - loop_stack(m, dir, loops) / 2.0;
         for &e in loops {
             if let Some(Some(l)) = m.edge_label.get(e) {
                 let (cw, ch) = chip_size(l);
-                let (lo, _) = axes(dir, cw, ch);
-                label_at[e] = Some(fin((outer + LOOP_LABEL_GAP + lo / 2.0, cy)));
+                let (lo, lt) = axes(dir, cw, ch);
+                label_at[e] = Some(fin((outer + gap + lo / 2.0, along + lt / 2.0)));
+                along += lt + LABEL_CLEAR;
             }
         }
     }
