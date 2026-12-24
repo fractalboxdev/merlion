@@ -1,8 +1,10 @@
 #!/bin/sh
-# Builds merlion.wasm from crates/merlion-wasm (specs/integrations.md#fractalboxdevmerlion-wasm).
+# Builds merlion.wasm and merlion-node.wasm from crates/merlion-wasm (specs/integrations.md#fractalboxdevmerlion-wasm).
 #
-#   scripts/build-wasm.sh              release build: writes merlion.wasm and records its
-#                                      SHA-256 in package.json under merlion.wasmSha256
+#   scripts/build-wasm.sh              release build: writes merlion.wasm (browser, size
+#                                      optimised) and merlion-node.wasm (Node, speed
+#                                      optimised) and records their SHA-256 in package.json
+#                                      under merlion.wasmSha256 and merlion.nodeWasmSha256
 #   scripts/build-wasm.sh --test-trap  test build with the `trap` export: writes
 #                                      test/merlion-test.wasm; package.json is untouched
 #
@@ -40,8 +42,11 @@ export CARGO_ENCODED_RUSTFLAGS
 if [ "$mode" = "release" ]; then
   CARGO_TARGET_DIR="$target_dir"
   export CARGO_TARGET_DIR
-  cargo build --locked --profile release-wasm --target wasm32-unknown-unknown -p merlion-wasm
-  cp "$target_dir/wasm32-unknown-unknown/release-wasm/merlion_wasm.wasm" "$pkg_dir/merlion.wasm"
+  for build in release-wasm:merlion.wasm release-wasm-node:merlion-node.wasm; do
+    profile=${build%:*}
+    cargo build --locked --profile "$profile" --target wasm32-unknown-unknown -p merlion-wasm
+    cp "$target_dir/wasm32-unknown-unknown/$profile/merlion_wasm.wasm" "$pkg_dir/${build#*:}"
+  done
   node "$pkg_dir/scripts/record-sha256.mjs" "$pkg_dir"
 else
   # A separate target dir keeps the feature build from invalidating the release one.

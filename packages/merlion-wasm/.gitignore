@@ -1,3 +1,4 @@
-# Build outputs of scripts/build-wasm.sh; the release attests merlion.wasm, git does not carry it.
+# Build outputs of scripts/build-wasm.sh; the release attests the two modules, git does not carry them.
 /merlion.wasm
+/merlion-node.wasm
 /test/merlion-test.wasm

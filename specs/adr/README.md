@@ -33,6 +33,7 @@
 | [0029](0029-local-crossing-minimisation.md) | Adjacent swaps for local crossing minimisation | Accepted |
 | [0030](0030-cluster-sides.md) | A cluster-sides pass for long edges between sibling clusters | Accepted |
 | [0031](0031-fuel-for-scaling-paths.md) | Cheaper charges on the scaling paths, and `I036` when fuel runs out | Proposed |
+| [0032](0032-node-wasm-module.md) | A second, speed-optimised WASM module for Node | Proposed |
 
 Follow-ups of ADR-0019: a Mermaid `block-beta` adapter and a Mermaid `architecture-beta` adapter onto the architecture-map model, and a view switcher in the viewer.
 

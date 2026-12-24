@@ -106,9 +106,11 @@ interface RenderResult {
   - checks every returned pointer and length against `memory.buffer.byteLength` before reading, and decodes with `new TextDecoder("utf-8", { fatal: true })`;
   - on any trap (allocation failure, `unreachable`, stack exhaustion) discards the instance and instantiates a new one from the cached `WebAssembly.Module`, then returns `{ svg: null, outline: null, diagnostics: [<E001 InternalError>] }`, because a trapped instance's allocator state is undefined;
   - serialises calls: `render` is not re-entrant on one instance.
-- The package's `dependencies` field is empty and it has no install scripts. `package.json` records the `.wasm` file's SHA-256 under `merlion.wasmSha256`. That value sits in the same tarball as the file, so it proves nothing by itself; it is the value to compare against the release's build attestation and published checksums ([supply-chain.md](supply-chain.md#releases)).
+- The package's `dependencies` field is empty and it has no install scripts. `package.json` records each `.wasm` file's SHA-256, under `merlion.wasmSha256` and `merlion.nodeWasmSha256`. Each value sits in the same tarball as its file, so it proves nothing by itself; it is the value to compare against the release's build attestation and published checksums ([supply-chain.md](supply-chain.md#releases)).
 
 ### Size
+
+The package ships two builds of the same crate behind the same glue ([ADR-0032](adr/0032-node-wasm-module.md)): `merlion.wasm` for browsers and `merlion-node.wasm` for Node.
 
 A browser downloads and compiles `merlion.wasm` before its first render, so its build profile, `release-wasm`, favours size over speed: `opt-level = "z"` and `strip = true`, on top of the release profile's LTO, single codegen unit and `panic = "abort"`.
 
@@ -122,9 +124,10 @@ Render times are per diagram, the best of five runs in Node over the 787 diagram
 
 - `strip = true` removes the `name` custom section: the function names a debugger or a stack trace shows, 677,715 B of the unstripped build. A trap still returns `E001`; a stack trace names functions by index.
 - With symbols stripped, `opt-level = "z"` saves 135 KB gzipped compared with `"s"` and adds about 0.09 ms to the median render. On a 10 Mbit/s link, this saves about 110 ms on a cold browser download, the added render time of roughly 1,200 diagrams.
-- The rehype plugin and Astro integration load the same module from disk. The extra render time accumulates at build time, and readers receive inline SVG without downloading the renderer.
-- For each diagram in the test corpora and each font mode (`link`, `embed`, `system`), the determinism gate requires the native and WASM renderers to produce byte-identical SVGs or both return no SVG ([benchmark.md](benchmark.md)).
-- `pnpm size` fails when `merlion.wasm` exceeds 720 KiB gzipped at level 9 (`packages/merlion-wasm/scripts/size.mjs`), the same check the viewer modules have ([viewer.md](viewer.md#constraints)). CI runs it after `build-wasm.sh`.
+- The rehype plugin and Astro integration load `merlion-node.wasm` from disk (`release-wasm-node`: `opt-level = 3`, `strip = true`); readers receive inline SVG without downloading either module. On 2026-12-24 it was 2,845,521 B raw and 1,053,007 B gzipped, against 1,951,013 B and 705,194 B for `merlion.wasm`, and rendered the 811 compat diagrams 2.4 to 2.9 times faster.
+- Both modules return the same results for the same call. `packages/merlion-wasm/test/modules.test.mjs` compares them over the core's fixtures of every diagram and spec type and at the nesting limits.
+- For each diagram in the test corpora and each font mode (`link`, `embed`, `system`), the determinism gate requires the native renderer and each of the two modules to produce byte-identical SVGs or both return no SVG ([benchmark.md](benchmark.md)).
+- `pnpm size` fails when `merlion.wasm` exceeds 720 KiB, or `merlion-node.wasm` 1,100 KiB, gzipped at level 9 (`packages/merlion-wasm/scripts/size.mjs`), the same kind of check the viewer modules have ([viewer.md](viewer.md#constraints)). CI runs it after `build-wasm.sh`.
 
 ## `@fractalboxdev/merlion-rehype`
 

@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { VFile } from "vfile";
-import { loadWasmRender } from "../wasm.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findWasm, loadWasmRender } from "../wasm.js";
 import rehypeMerlion, { svgCaption } from "../index.js";
 import { idPrefix } from "../fnv.js";
 import { readPlaygroundHash } from "../playground-read.js";
@@ -201,6 +204,15 @@ test("deep trees are walked without recursion", async () => {
 
 test("without `render`, a missing WASM package fails with an install hint", async () => {
   await assert.rejects(loadWasmRender("@fractalboxdev/merlion-wasm-absent"), /merlion-wasm-absent is not installed/);
+});
+
+test("the default renderer loads the Node module, else the browser module", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "merlion-wasm-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  for (const name of ["a.wasm", "merlion.wasm", "merlion-node.wasm"]) {
+    writeFileSync(join(dir, name), "");
+    assert.equal(findWasm(dir), join(dir, name));
+  }
 });
 
 test("rejects invalid options", () => {

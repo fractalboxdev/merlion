@@ -38,13 +38,15 @@
     },
     "./worker.js": "./worker.js",
     "./merlion.wasm": "./merlion.wasm",
+    "./merlion-node.wasm": "./merlion-node.wasm",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "index.d.ts",
     "worker.js",
-    "merlion.wasm"
+    "merlion.wasm",
+    "merlion-node.wasm"
   ],
   "sideEffects": [
     "./worker.js"
@@ -59,6 +61,7 @@
   },
   "dependencies": {},
   "merlion": {
-    "wasmSha256": "4ca76407f9964e9fbceb8c740ebc335d50c69592159a6100c32b9d84e916be3b"
+    "wasmSha256": "4ca76407f9964e9fbceb8c740ebc335d50c69592159a6100c32b9d84e916be3b",
+    "nodeWasmSha256": ""
   }
 }

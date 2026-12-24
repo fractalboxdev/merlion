@@ -140,13 +140,13 @@ jobs:
       - run: rustup toolchain install
       - name: Shellcheck
         run: shellcheck scripts/*.sh packages/*/scripts/*.sh
-      - name: Build merlion.wasm and record its SHA-256
+      - name: Build both WASM modules and record their SHA-256
         run: sh packages/merlion-wasm/scripts/build-wasm.sh
       # Corepack provides the pnpm version pinned in package.json#packageManager.
       - run: corepack enable
       - name: Install workspace (no install scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: JS tests against the built merlion.wasm
+      - name: JS tests against the built WASM modules
         run: pnpm test
       - name: Viewer and WASM size budgets
         run: pnpm size
@@ -165,14 +165,14 @@ jobs:
           node-version: 22
       - run: rustup toolchain install
       - run: corepack enable
-      - name: Build the CLI and merlion.wasm
+      - name: Build the CLI and both WASM modules
         run: |
           cargo build --locked --release -p merlion-cli
           sh packages/merlion-wasm/scripts/build-wasm.sh
       - name: Install the bench harness (no install scripts)
         working-directory: bench
         run: pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
-      - name: Every corpus, native vs WASM, every font mode
+      - name: Every corpus, native vs both WASM modules, every font mode
         working-directory: bench
         run: sh ../scripts/check-determinism.sh
 

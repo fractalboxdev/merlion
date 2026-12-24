@@ -4,11 +4,7 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 
 ## Performance
 
-| Priority | Opportunity | Evidence | Approach and catch |
-|---|---|---|---|
-| 1 | **A speed-optimised WASM for Node.** `merlion-rehype` and `merlion-astro` load the size-optimised browser module. | `opt-level = 3` renders the compat corpus 2.6–2.9× faster than `z`, with identical SVG. It is 1,025 KB gzip against 693 KB. | Ship a second module for Node only; the browser budget (720 KiB) rules out replacing the first. Costs packaging and a second determinism gate. The absolute saving is under 1.5 ms per typical diagram. |
-
-Items 2–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md)). Still open from them:
+Items 1–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md), [ADR-0032](../adr/0032-node-wasm-module.md)). Still open from items 2–6:
 
 - Label placement among hundreds of edges at one node or node pair still scans every nearby box; several hundred parallel labelled edges still exhaust the default fuel and overlap (now reported as `I036`). A uniform grid was slower on parallel edges.
 - Layer maps and architecture maps do not emit `I036`.

@@ -23,3 +23,9 @@ panic = "abort"
 inherits = "release"
 opt-level = "z"
 strip = true
+
+# The second module, for Node, which loads it from disk: speed over size.
+[profile.release-wasm-node]
+inherits = "release"
+opt-level = 3
+strip = true

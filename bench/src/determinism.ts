@@ -4,7 +4,8 @@
  *
  * Renders every diagram of a corpus twice: natively in one `merlion render --batch` process
  * (into `target/determinism/<corpus>/<font>/`, with `--no-hint` so earlier output never acts
- * as a layout hint), and through `packages/merlion-wasm` loaded with `initSync`. Fails when
+ * as a layout hint), and through `packages/merlion-wasm` loaded with `initSync`, once with the
+ * browser module and once with the Node module. Fails when
  * any diagram differs, including one that renders on one target and fails on the other.
  *
  * One corpus per diagram type on each side: `compat`, `compat-sequence`, `compat-state`,
@@ -32,6 +33,9 @@ import {
 
 export const FONT_MODES = ["link", "embed", "system"] as const;
 export type FontMode = (typeof FONT_MODES)[number];
+
+/** The two builds of the renderer that ship (specs/integrations.md#size). */
+export const WASM_MODULES = ["merlion.wasm", "merlion-node.wasm"] as const;
 
 /** The directories the check renders, one per corpus name. */
 export const CORPORA = {
@@ -95,9 +99,12 @@ export const determinism = (corpus: Corpus, font: FontMode) =>
     const path = yield* Path.Path;
     const fail = (message: string) => new DeterminismFailed({ message });
 
-    const wasmPath = path.join(MERLION_WASM_DIR, "merlion.wasm");
     if (!(yield* fs.exists(MERLION_BIN))) return yield* fail("target/release/merlion not built (cargo build --release -p merlion-cli)");
-    if (!(yield* fs.exists(wasmPath))) return yield* fail("packages/merlion-wasm/merlion.wasm not built (sh packages/merlion-wasm/scripts/build-wasm.sh)");
+    for (const module of WASM_MODULES) {
+      if (!(yield* fs.exists(path.join(MERLION_WASM_DIR, module)))) {
+        return yield* fail(`packages/merlion-wasm/${module} not built (sh packages/merlion-wasm/scripts/build-wasm.sh)`);
+      }
+    }
 
     const dir = CORPORA[corpus];
     const files = (yield* fs.readDirectory(dir)).filter((f) => f.endsWith(".mmd")).sort();
@@ -123,17 +130,21 @@ export const determinism = (corpus: Corpus, font: FontMode) =>
       try: async () => (await import(pathToFileURL(path.join(MERLION_WASM_DIR, "index.js")).href)) as WasmModule,
       catch: (e) => fail(`cannot load packages/merlion-wasm/index.js: ${String(e)}`),
     });
-    const bytes = yield* fs.readFile(wasmPath);
-    yield* Effect.try({ try: () => wasm.initSync(bytes), catch: (e) => fail(`initSync failed: ${String(e)}`) });
-    const viaWasm = new Map<string, string | null>();
-    for (const [i, name] of names.entries()) {
-      const source = yield* fs.readFileString(path.join(dir, files[i] ?? ""));
-      viaWasm.set(name, wasm.render(source, { font }).svg);
-    }
+    const results: Comparison[] = [];
+    for (const module of WASM_MODULES) {
+      const bytes = yield* fs.readFile(path.join(MERLION_WASM_DIR, module));
+      yield* Effect.try({ try: () => wasm.initSync(bytes), catch: (e) => fail(`initSync of ${module} failed: ${String(e)}`) });
+      const viaWasm = new Map<string, string | null>();
+      for (const [i, name] of names.entries()) {
+        const source = yield* fs.readFileString(path.join(dir, files[i] ?? ""));
+        viaWasm.set(name, wasm.render(source, { font }).svg);
+      }
 
-    const result = compareRenders(names, native, viaWasm);
-    yield* Console.log(summaryLine(result, corpus, font));
-    if (result.differing.length > 0) return yield* fail(`differing: ${result.differing.join(", ")}`);
-    if (result.identical === 0) return yield* fail("no diagram rendered on both targets");
-    return result;
+      const result = compareRenders(names, native, viaWasm);
+      yield* Console.log(`${module}: ${summaryLine(result, corpus, font)}`);
+      if (result.differing.length > 0) return yield* fail(`${module} differing: ${result.differing.join(", ")}`);
+      if (result.identical === 0) return yield* fail(`${module}: no diagram rendered on both targets`);
+      results.push(result);
+    }
+    return results;
   });
