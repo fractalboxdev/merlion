@@ -200,7 +200,7 @@ A row cursor starts below the tallest head box plus `ROW_GAP` and advances per i
 
 The arrow of a message row sits at the row's bottom, its label centred above it. A message's endpoints are the activation-bar edges of its participants when a bar is open there, else the lifelines. A message that `create`s its target ends at the near edge of the head box it opens, since that box sits on this very row and the lifeline starts below it.
 
-That head box is centred on its row, so its lower half reaches into the rows that follow. A following message label, self-message bracket or note that would cross it horizontally moves down until it clears the box, and the rows after it follow. A row that passes beside the box keeps the table's height.
+That head box is centred on its row, so its lower half reaches into the rows that follow. A following message line or label, number badge, self-message bracket, note, or fragment frame edge or divider that would cross it horizontally moves down until it clears the box, and the rows after it follow; an arrow clears it by half an arrowhead, 5 px. A row or frame that passes beside the box keeps the table's height. A frame's header is placed before the items that give the frame its width, so a diagram with both a `create` and a fragment is walked twice: the first walk yields each frame's horizontal extent, which no clearance changes.
 
 ### Activations, lifelines, create and destroy
 

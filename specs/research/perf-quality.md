@@ -13,7 +13,13 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 | 5 | **Label placement for many parallel labelled edges** (`layout/pipeline.rs`, `place_label`). | 64 parallel edges exhaust the fuel and leave 4 overlapping label pairs with no diagnostic. | Index placed boxes spatially, and report when an optional pass stops for lack of fuel. |
 | 6 | **Scaling checks.** The corpus is small (p95 5 ms), so none of the above shows in the benchmark or CI. | No test sets a fuel or time ceiling on large inputs for these paths. | Generated large cases that assert `fuel_used` ceilings, which are deterministic on shared runners. |
 
-## Product decisions
+## Rendering and API quality
+
+| Priority | Defect | Where |
+|---|---|---|
+| 1 | The upper half of a `create`d head box taller than its creating row (a name of about five lines) can cover the preceding message label or fragment frame edge. | `layout/sequence.rs`, `mark` centres the box on the creating row |
+
+
 
 Both behave as specified, and both may surprise a user.
 

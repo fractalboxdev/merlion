@@ -1272,7 +1272,12 @@ pub(super) fn move_labels_off(
         let found = place_label(&points(e), cw, ch, &obstacles, &avoid, &placed, fuel);
         let Some((x, y)) = found else { continue };
         let to = centred(x, y, cw, ch, 0.0);
-        if boxes.iter().any(|&b| boxes_overlap(b, to)) {
+        // `place_label` falls back to a covering position when it has none.
+        if obstacles
+            .iter()
+            .chain(&placed)
+            .any(|&b| boxes_overlap(b, to))
+        {
             continue;
         }
         if let Some(l) = geo.edges[e].label.as_mut() {

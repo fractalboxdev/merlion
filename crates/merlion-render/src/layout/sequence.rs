@@ -54,6 +54,8 @@ pub const LABEL_PAD: (f64, f64) = (6.0, 2.0);
 pub const SELF_HEIGHT: f64 = 34.0;
 /// How far a self-message reaches right of its own lifeline.
 pub const SELF_WIDTH: f64 = 40.0;
+/// Half the height of an arrowhead.
+const ARROW_HALF: f64 = 5.0;
 /// Padding inside a note box, per side.
 pub const NOTE_PAD: (f64, f64) = (10.0, 8.0);
 /// Space between a fragment box and the content it encloses.
@@ -576,6 +578,10 @@ struct Build<'a> {
     /// `(left, right, bottom)` of every head box a `create` has opened. A box is centred
     /// on its creating row, so its lower half reaches into the rows that follow.
     born: Vec<(f64, f64, f64)>,
+    /// `(left, right)` of every fragment frame in pre-order, from a first walk: the
+    /// header is placed before the items that give the frame its width. Empty when no
+    /// frame can meet a `create`d head box.
+    frame_x: Vec<(f64, f64)>,
     messages: Vec<MessageGeom>,
     notes: Vec<NoteGeom>,
     fragments: Vec<FragmentGeom>,
@@ -607,6 +613,7 @@ impl<'a> Build<'a> {
             created: vec![None; n],
             destroyed: vec![None; n],
             born: Vec::new(),
+            frame_x: Vec::new(),
             messages: vec![
                 MessageGeom {
                     from: (0.0, 0.0),
@@ -776,7 +783,9 @@ impl<'a> Build<'a> {
             // A label taller than the bracket starts above it.
             let rise = min((SELF_HEIGHT - lh) / 2.0 - CHIP_PAD.1, 0.0);
             let right = c + SELF_WIDTH + LABEL_PAD.0 + lw + CHIP_PAD.0;
-            self.y += self.clearance(c, right, ROW_GAP + rise);
+            // The number badge is centred on the bracket's upper end.
+            let badge = if self.numbered { -NUMBER_R } else { 0.0 };
+            self.y += self.clearance(c, right, ROW_GAP + min(rise, badge));
             let h = max(SELF_HEIGHT, lh) + 2.0 * ROW_GAP;
             let top = self.y + ROW_GAP;
             let bottom = top + SELF_HEIGHT;
@@ -833,26 +842,35 @@ impl<'a> Build<'a> {
                 let half = self.head_w(msg.to) / 2.0;
                 ext.span(self.centre(msg.to) - half, self.centre(msg.to) + half);
             }
-            if msg.deactivate {
-                self.close(msg.from, arrow + ROW_GAP / 2.0);
-            }
             let mid = (sx + tx) / 2.0;
+            let step = if rightwards { NUMBER_R } else { -NUMBER_R };
+            // The row moves down until its line, label and number badge clear every
+            // head box a `create` opened above it.
+            // The margin keeps the arrowhead off the box's edge.
+            let mut push = self.clearance(min(sx, tx), max(sx, tx), h - ARROW_HALF);
             if label.is_some() {
                 let half = lw / 2.0 + CHIP_PAD.0;
                 let top = h - ROW_GAP - lh - CHIP_PAD.1;
-                let push = self.clearance(mid - half, mid + half, top);
-                if push > 0.0 {
-                    self.y += push;
-                    arrow += push;
-                    // The bar this message opened starts on its row.
-                    if msg.activate {
-                        self.lower_open(msg.to, push);
-                    }
+                push = max(push, self.clearance(mid - half, mid + half, top));
+            }
+            if self.numbered {
+                let x = sx + step;
+                let badge = self.clearance(x - NUMBER_R, x + NUMBER_R, h - NUMBER_R);
+                push = max(push, badge);
+            }
+            if push > 0.0 {
+                self.y += push;
+                arrow += push;
+                // The bar this message opened starts on its row.
+                if msg.activate {
+                    self.lower_open(msg.to, push);
                 }
+            }
+            if msg.deactivate {
+                self.close(msg.from, arrow + ROW_GAP / 2.0);
             }
             ext.span(min(sx, tx), max(sx, tx));
             ext.span(mid - lw / 2.0, mid + lw / 2.0);
-            let step = if rightwards { NUMBER_R } else { -NUMBER_R };
             ext.span(sx + step - NUMBER_R, sx + step + NUMBER_R);
             self.y += h;
             self.mark(msg, arrow);
@@ -941,6 +959,10 @@ impl<'a> Build<'a> {
             sections: Vec::new(),
         });
 
+        let frame = self.frame_x.get(at).copied();
+        if let Some((x0, x1)) = frame {
+            self.y += self.clearance(x0, x1, 0.0);
+        }
         let top = self.y;
         self.y += FRAGMENT_TAB + header.height + FRAGMENT_PAD;
         let mut ext = Extent::EMPTY;
@@ -949,6 +971,9 @@ impl<'a> Build<'a> {
             if i > 0 {
                 let label = labels.get(i).cloned().unwrap_or_default();
                 self.y += ROW_GAP / 2.0;
+                if let Some((x0, x1)) = frame {
+                    self.y += self.clearance(x0, x1, 0.0);
+                }
                 let y = self.y;
                 self.y += label.height + ROW_GAP / 2.0;
                 dividers.push((y, label));
@@ -956,6 +981,9 @@ impl<'a> Build<'a> {
             ext.join(self.walk(&s.items, depth + 1));
         }
         self.y += FRAGMENT_PAD;
+        if let Some((x0, x1)) = frame {
+            self.y += self.clearance(x0, x1, 0.0);
+        }
         let bottom = self.y;
 
         if ext.is_empty() {
@@ -1011,6 +1039,16 @@ impl<'a> Build<'a> {
 /// geometry.
 fn build(seq: &Sequence, m: &Meas, gaps: &[f64]) -> SequenceGeometry {
     let mut b = Build::new(seq, m, gaps);
+    // Only `y` depends on the clearances, so a first walk finds each frame's `x`.
+    if seq.participants.iter().any(|p| p.created_by.is_some()) && !m.section.is_empty() {
+        let mut first = Build::new(seq, m, gaps);
+        first.walk(&seq.items, 0);
+        b.frame_x = first
+            .fragments
+            .iter()
+            .map(|f| (f.box_.x, f.box_.x + f.box_.w))
+            .collect();
+    }
     b.walk(&seq.items, 0);
     let body = b.y;
     // An activation still open at the end closes at the last row.
