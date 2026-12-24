@@ -19,7 +19,7 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 |---|---|---|
 | 1 | The upper half of a `create`d head box taller than its creating row (a name of about five lines) can cover the preceding message label or fragment frame edge. | `layout/sequence.rs`, `mark` centres the box on the creating row |
 
-
+## Product decisions
 
 Both behave as specified, and both may surprise a user.
 
