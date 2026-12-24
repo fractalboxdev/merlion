@@ -51,7 +51,7 @@ The `edits` corpus contains 106 pairs of flowcharts. Each edit adds a node, adds
 | Fit | Aspect ratio and share of drawings at most 720 px wide |
 | Stability | Mean and p95 movement of surviving nodes as a fraction of the original drawing's diagonal. Merlion uses the previous SVG as a layout hint. |
 | Speed | Median and p95 render time, plus Merlion's fuel usage per diagram |
-| Determinism | Native and WebAssembly builds must produce identical SVG bytes or both fail for each input in each font mode (`link`, `embed`, `system`). |
+| Determinism | Native and both WebAssembly builds (`bench determinism`; `bench run` checks the browser module) must produce identical SVG bytes or both fail for each input in each font mode (`link`, `embed`, `system`). |
 | Stylesheet parity | SVGs with embedded styles, presentation attributes alone and librsvg output must match the Chromium reference with linked CSS. |
 
 The [benchmark harness](../bench/README.md#metrics) defines the formulas, tolerances and checks for each diagram type.

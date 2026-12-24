@@ -1,11 +1,13 @@
 // The release job validates archived CLI bytes against the checksums from the same
-// release. Only the WASM binary must also match the current build byte for byte.
+// release. Only the two WASM modules must also match the current build byte for byte.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+
+export const WASM_ASSETS = ["merlion.wasm", "merlion-node.wasm"];
 
 const archives = [
   "x86_64-unknown-linux-gnu.tar.gz",
@@ -15,15 +17,16 @@ const archives = [
   "x86_64-pc-windows-msvc.zip",
 ];
 
-export const verifyAssets = (tag, read, wasm) => {
+/** `build(name)` returns the bytes of a module from the verified build. */
+export const verifyAssets = (tag, read, build) => {
   const sums = read("SHA256SUMS").toString().trimEnd().split("\n");
-  const expected = ["merlion.wasm", ...archives.map((suffix) => `merlion-${tag}-${suffix}`)];
-  if (sums.length !== expected.length) throw new Error("Expected six entries in SHA256SUMS");
+  const expected = [...WASM_ASSETS, ...archives.map((suffix) => `merlion-${tag}-${suffix}`)];
+  if (sums.length !== expected.length) throw new Error("Expected seven entries in SHA256SUMS");
   for (const name of expected) {
     const bytes = read(name);
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (!bytes.length || !sums.includes(`${digest}  ${name}`)) throw new Error(`Invalid SHA256SUMS entry for ${name}`);
-    if (name === "merlion.wasm" && !bytes.equals(wasm)) throw new Error("Released WASM differs from the verified build");
+    if (WASM_ASSETS.includes(name) && !bytes.equals(build(name))) throw new Error(`Released ${name} differs from the verified build`);
   }
 };
 
@@ -58,7 +61,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { TAG } = process.env;
   if (!TAG?.startsWith("v")) throw new Error("Missing release tag");
   if (process.argv[2] === "verify") {
-    verifyAssets(TAG, (name) => readFileSync(join(process.argv[3], name)), readFileSync("packages/merlion-wasm/merlion.wasm"));
+    verifyAssets(TAG, (name) => readFileSync(join(process.argv[3], name)), (name) => readFileSync(join("packages/merlion-wasm", name)));
   } else if (process.argv[2] === "crates") {
     await publishCrates(TAG.slice(1), published, (name) =>
       // The pack job verified the packaged sources; nothing compiles with the token set.

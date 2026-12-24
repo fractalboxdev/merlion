@@ -17,9 +17,10 @@ test("release versions include both crates, the workspace and the CLI dependency
   assert.match(checkCrates(version, version, [renderer, stale])[0], /dependency merlion-render/);
 });
 
-test("an existing release needs all five CLI archives and matching WASM", () => {
+test("an existing release needs all five CLI archives and both matching WASM modules", () => {
   const names = [
     "merlion.wasm",
+    "merlion-node.wasm",
     "merlion-v1.2.3-x86_64-unknown-linux-gnu.tar.gz",
     "merlion-v1.2.3-aarch64-unknown-linux-gnu.tar.gz",
     "merlion-v1.2.3-aarch64-apple-darwin.tar.gz",
@@ -33,15 +34,18 @@ test("an existing release needs all five CLI archives and matching WASM", () => 
     assert.ok(files.has(name), `Missing ${name}`);
     return files.get(name);
   };
-  const verify = () => verifyAssets("v1.2.3", read, read("merlion.wasm"));
+  const verify = () => verifyAssets("v1.2.3", read, read);
   verify();
-  assert.throws(() => verifyAssets("v1.2.3", read, Buffer.from("different")), /WASM differs/);
-  files.set(names[1], Buffer.from("corrupt"));
+  for (const module of ["merlion.wasm", "merlion-node.wasm"]) {
+    const build = (name) => (name === module ? Buffer.from("different") : read(name));
+    assert.throws(() => verifyAssets("v1.2.3", read, build), new RegExp(`${module} differs`));
+  }
+  files.set(names[2], Buffer.from("corrupt"));
   assert.throws(verify, /Invalid SHA256SUMS/);
-  files.delete(names[1]);
+  files.delete(names[2]);
   assert.throws(verify, /Missing merlion/);
   files.set("SHA256SUMS", Buffer.from(""));
-  assert.throws(verify, /six entries/);
+  assert.throws(verify, /seven entries/);
 });
 
 test("only a registry 404 permits publishing a missing version", async () => {

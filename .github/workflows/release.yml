@@ -1,4 +1,4 @@
-# Publishes the npm packages, crates.io crates, attested merlion.wasm and prebuilt CLI
+# Publishes the npm packages, crates.io crates, attested WASM modules and prebuilt CLI
 # binaries for a signed v* tag (specs/supply-chain.md#releases). Tag pushes are the only
 # trigger; only the publish job, gated by the protected `release` environment, holds write
 # permissions. No caches.
@@ -47,7 +47,8 @@ jobs:
         run: node scripts/release-check.mjs "$TAG"
 
   build:
-    # Two runner images on two OS families; publish fails unless both .wasm files match.
+    # Two runner images on two OS families; publish fails unless both runners produce the same
+    # .wasm files.
     needs: verify
     strategy:
       matrix:
@@ -61,7 +62,7 @@ jobs:
           ref: ${{ needs.verify.outputs.commit }}
           persist-credentials: false
       - run: rustup toolchain install
-      - name: Build merlion.wasm
+      - name: Build merlion.wasm and merlion-node.wasm
         run: |
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
@@ -69,7 +70,9 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: wasm-${{ matrix.os }}
-          path: packages/merlion-wasm/merlion.wasm
+          path: |
+            packages/merlion-wasm/merlion.wasm
+            packages/merlion-wasm/merlion-node.wasm
           if-no-files-found: error
           retention-days: 7
 
@@ -163,16 +166,19 @@ jobs:
           merge-multiple: true
       - name: Both WASM builds byte-identical; record SHA256SUMS
         run: |
-          cmp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/merlion.wasm" "$RUNNER_TEMP/wasm/wasm-macos-15/merlion.wasm"
-          cp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/merlion.wasm" packages/merlion-wasm/merlion.wasm
+          for module in merlion.wasm merlion-node.wasm; do
+            cmp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/$module" "$RUNNER_TEMP/wasm/wasm-macos-15/$module"
+            cp "$RUNNER_TEMP/wasm/wasm-ubuntu-24.04/$module" packages/merlion-wasm/
+            cp "packages/merlion-wasm/$module" "$RUNNER_TEMP/cli/"
+          done
           node packages/merlion-wasm/scripts/record-sha256.mjs packages/merlion-wasm
-          cp packages/merlion-wasm/merlion.wasm "$RUNNER_TEMP/cli/"
+          # merlion-* covers merlion-node.wasm.
           (cd "$RUNNER_TEMP/cli" && sha256sum merlion.wasm merlion-* > SHA256SUMS)
           node scripts/release-publish.mjs verify "$RUNNER_TEMP/cli"
       - run: corepack enable
       - name: Install workspace (no install scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Package tests over the release merlion.wasm
+      - name: Package tests over the release WASM modules
         run: pnpm --filter "./packages/*" test
       - name: Verify the crates build from their packaged sources
         run: cargo package --locked -p merlion-render -p merlion-cli
@@ -229,14 +235,16 @@ jobs:
           path: ${{ runner.temp }}/dist
       - name: Verify the downloaded assets against SHA256SUMS
         run: |
-          cp "$RUNNER_TEMP/cli/merlion.wasm" packages/merlion-wasm/merlion.wasm
+          cp "$RUNNER_TEMP/cli/merlion.wasm" "$RUNNER_TEMP/cli/merlion-node.wasm" packages/merlion-wasm/
           node scripts/release-publish.mjs verify "$RUNNER_TEMP/cli"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: packages/merlion-wasm/merlion.wasm
+          subject-path: |
+            packages/merlion-wasm/merlion.wasm
+            packages/merlion-wasm/merlion-node.wasm
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/cli/merlion-*
+          subject-path: ${{ runner.temp }}/cli/merlion-v*
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/dist/*.tgz
@@ -259,7 +267,7 @@ jobs:
             tarball="$RUNNER_TEMP/dist/$(echo "$name" | tr -d @ | tr / -)-$version.tgz"
             npm publish "$tarball" --tag "$dist_tag" --access public --provenance
           done
-      - name: GitHub release with merlion.wasm, CLI binaries and checksums
+      - name: GitHub release with the WASM modules, CLI binaries and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

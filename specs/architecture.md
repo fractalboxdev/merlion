@@ -35,7 +35,7 @@ The diagram model is one tagged enum per diagram type (`Flowchart`, `Sequence`, 
 | `merlion-render` | Rust library (crates.io), `#![no_std]` + `alloc` | Parse, measure, layout, draw; the stylesheet compiler. No I/O. |
 | `merlion-cli` | Rust binary (crates.io); the installed command is `merlion` | Argument parsing, file and stdin I/O, reading layout hints from files |
 | `merlion-wasm` | Rust `cdylib` → `.wasm`, `publish = false` | Raw `extern "C"` exports over the core; ships only inside `@fractalboxdev/merlion-wasm` |
-| `@fractalboxdev/merlion-wasm` | npm | The `.wasm` file plus hand-written JS glue and `.d.ts` |
+| `@fractalboxdev/merlion-wasm` | npm | The browser module `merlion.wasm` and the Node module `merlion-node.wasm` ([ADR-0032](adr/0032-node-wasm-module.md)), plus hand-written JS glue and `.d.ts` |
 | `@fractalboxdev/merlion-rehype` | npm | rehype plugin over `@fractalboxdev/merlion-wasm` |
 | `@fractalboxdev/merlion-astro` | npm | Astro integration registering the rehype plugin |
 | `@fractalboxdev/merlion-view` | npm | `<merlion-view>` web component, independent of the renderer; it loads `interact.js` for Merlion diagrams, layer maps and architecture maps, and `interact-chart.js` for Merlion charts, which loads `interact-arc.js` for donuts and pies, `interact-cell.js` for heatmaps and `interact-facet.js` for small multiples ([viewer.md](viewer.md#interaction)) |
@@ -71,7 +71,7 @@ Byte-identical output on x86-64, arm64 and wasm32 rests on these rules:
 - **Output numbers.** Every coordinate is rounded to 1/100 px and printed by the core's own formatter: no exponent form, no trailing zeros, `-0` printed as `0`. The SVG text is canonical even when accumulated rounding differs in the last bit.
 - **Colour.** Palette mixes use the core's `oklab_mix`: sRGB↔linear through a 256-entry constant table and its binary-search inverse, `cbrt` by Newton iteration from a fixed seed, `oklch()` hue through the software `sin`/`cos`. No `powf`.
 - **Collections.** Only `Vec`, `BTreeMap` and `BTreeSet`; no hashed collection, so no iteration order depends on a seed.
-- **Enforcement.** CI renders the whole `compat` corpus natively and under wasmtime and Node, and fails on any byte difference.
+- **Enforcement.** CI renders the corpora natively and in Node with each of the two WASM modules, and fails on any byte difference.
 
 ## Boundaries
 

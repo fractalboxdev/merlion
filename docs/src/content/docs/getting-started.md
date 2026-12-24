@@ -77,7 +77,7 @@ npm install @fractalboxdev/merlion-wasm
 import { readFileSync } from "node:fs";
 import { initSync, render } from "@fractalboxdev/merlion-wasm";
 
-initSync(readFileSync(new URL(import.meta.resolve("@fractalboxdev/merlion-wasm/merlion.wasm"))));
+initSync(readFileSync(new URL(import.meta.resolve("@fractalboxdev/merlion-wasm/merlion-node.wasm"))));
 const { svg, diagnostics } = render("flowchart LR\n  a --> b\n", { width: 640, idPrefix: "d1" });
 ```
 
