@@ -126,7 +126,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo test --locked -p merlion-render -p merlion-cli
+      - run: cargo test --locked --no-fail-fast -p merlion-render -p merlion-cli
 
   wasm-js:
     runs-on: ubuntu-latest
