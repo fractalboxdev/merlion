@@ -7,7 +7,7 @@
 import { createSession } from "./session.js";
 
 export { fnv1a64, idPrefix, cacheKey } from "./fnv.js";
-export { compileStylesheetFile, diagramTitle } from "./session.js";
+export { compileStylesheetFile, svgCaption } from "./session.js";
 
 const classes = (node) => {
   const c = node.properties?.className;

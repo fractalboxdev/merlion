@@ -29,6 +29,7 @@ merlion --version
 - `--layer-map` reads the input as a `merlion-layer-map/1` JSON spec ([layer-map.md](layer-map.md)) and renders it through `render_layer_map`; `check --layer-map` checks every input as one. A layer map reads no layout hint, so `--layer-map` with `--hint` or `--batch` is a usage error, as is `--layer-map` with `--chart`.
 - `--architecture` reads the input as a `merlion-architecture/1` JSON spec ([architecture-map.md](architecture-map.md)) and renders it through `render_architecture`; `check --architecture` checks every input as one. `--view <id>` draws that view of the map; without `--architecture` it is a usage error. An architecture map reads no layout hint, so `--architecture` with `--hint` or `--batch` is a usage error, as is combining it with `--chart` or `--layer-map`.
 - Front matter and `%%{init}%%` never name a stylesheet.
+- `--id-prefix` outside `[a-z][a-z0-9-]{0,31}` is a usage error (exit 2) ([svg-output.md](svg-output.md#ids-and-data-attributes)).
 - Exit codes: `0` every diagram rendered (warnings allowed); `1` at least one diagram failed to parse or render; `2` usage error; `3` at least one input exceeds limits (`TooLarge`) and none failed otherwise.
 
 ### File handling
@@ -95,7 +96,7 @@ interface RenderResult {
 }
 ```
 
-- `packages/merlion-wasm/index.d.ts` is the authoritative JavaScript contract; the rehype plugin, the Astro integration and the docs site's playground use its names and shapes. Option names are camelCase. The core's own names (`target_width`, `id_prefix`, `edge_style`, `auto_tone`) and any other unknown key throw a `TypeError` naming the key (for the core's names, also the camelCase option), so an older module never silently ignores `palette`. A `css` string above 64 KiB returns `E013` without crossing the boundary.
+- `packages/merlion-wasm/index.d.ts` is the authoritative JavaScript contract; the rehype plugin, the Astro integration and the docs site's playground use its names and shapes. Option names are camelCase. The core's own names (`target_width`, `id_prefix`, `edge_style`, `auto_tone`) and any other unknown key throw a `TypeError` naming the key (for the core's names, also the camelCase option), so an older module never silently ignores `palette`. An `idPrefix` outside `[a-z][a-z0-9-]{0,31}` throws a `TypeError` too. A `css` string above 64 KiB returns `E013` without crossing the boundary.
 - `compileStylesheet` throws `RangeError` for a `theme` or `autoDark` the stylesheet does not define. The glue turns `palette` into the canonical string of `Palette::canonical` (shape and separators checked in JavaScript); the core parses it with `Palette::parse`, which checks every value against its token's grammar and refuses what no compiled stylesheet produces: more than 256 tones in one table, or a canonical string over 128 KiB. A compiled stylesheet is at most 64 KiB and every palette entry is shorter than the CSS line it comes from, so a light plus a dark table always fit. So a render from `compileStylesheet`'s palette and a CLI render with the same `--css`/`--theme` are byte-identical.
 - The module returns the JSON of `merlion render --json` (`merlion_render::json`, shared by both surfaces); the glue converts it to the camelCase shape above.
 
@@ -146,7 +147,7 @@ unified().use(remarkParse).use(remarkRehype).use(rehypeMerlion, {
   ```html
   <figure id="diagram-{n}" class="merlion-figure">
     <merlion-view>{svg}</merlion-view>
-    <figcaption>{accTitle or title, if any}</figcaption>
+    <figcaption>{the SVG <title>, unless it is the type's default}</figcaption>
     <details><summary>Diagram source</summary><pre><code class="language-mermaid">…</code></pre></details>
   </figure>
   ```
@@ -155,6 +156,7 @@ unified().use(remarkParse).use(remarkRehype).use(rehypeMerlion, {
 
 - It walks the tree by hand, so it has no `unist-util-visit` dependency; `@types/hast` is a development dependency only.
 - It passes `idPrefix` = `m` + the first 8 hex characters of FNV-1a 64 over the file's path relative to the project root + `-` + `n`, so diagrams from several files on one page keep unique ids ([svg-output.md](svg-output.md#ids-and-data-attributes)).
+- The caption is the text of the rendered SVG's `<title>` ([svg-output.md](svg-output.md#text-alternative)); the plugin does not read the source for it, so the caption and the accessible name agree. The type's default title ("Flowchart diagram", "Sequence diagram", "State diagram", "Gantt diagram", "Quadrant chart") gives no `figcaption`, and neither does a diagram titled with exactly that text.
 - The SVG enters the tree as hast elements parsed from the core's output. The core's serialiser writes a closed grammar ([svg-output.md](svg-output.md#text): double-quoted attributes, self-closing empty elements, `&amp;` `&lt;` `&gt;` `&quot;` and numeric references, no comments or CDATA), so a parser of about 60 lines with no dependencies covers it, and property names follow the hast SVG schema (`stroke-width` → `strokeWidth`, `data-merlion-rank` → `dataMerlionRank`). Elements rather than a `raw` string make the figure valid for hosts that compile hast instead of serialising it: MDX compiles hast to JSX and rejects `raw`. Input outside the grammar stays a `raw` node with a `svg-hast` warning, and so does `<` in `<style>` text: HTML serialisers write that text verbatim, so a decoded `<` could end the element, while the escaped raw string cannot. `figcaption` and the `<details>` source are hast text nodes, so the serialiser escapes them.
 - A parse error leaves the code block in place and reports the diagnostic through the unified `vfile` (`file.message`), which fails the build when `strict` is set.
 - `cacheDir` holds one entry per (file path, block index). The entry's filename is the FNV-1a 64 hash of that pair (with the path relative to the project root) in hex, so no source path can name a location outside `cacheDir`. It stores the last SVG and the content hash of the source that produced it. Every build renders every block, with the stored SVG as the layout hint; the stored SVG is never inlined, because anyone who can write `cacheDir` (a pull-request author committing it, for example) controls its bytes and can compute the public FNV hash ([security.md](security.md)). An entry is rewritten only when the hash or the SVG changes. When a diagram is inserted above others the indices shift and a hint lands on a different diagram; the core then discards it as having too few surviving nodes.

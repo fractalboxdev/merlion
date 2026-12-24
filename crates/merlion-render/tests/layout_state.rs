@@ -1183,3 +1183,50 @@ fn the_layout_hint_is_read_as_well_as_written() {
     );
     assert_eq!(fresh.geometry.graph.layers, first.geometry.graph.layers);
 }
+
+#[test]
+fn a_note_never_covers_a_transition_label() {
+    let tall = "a<br/>b<br/>c<br/>d<br/>e<br/>f<br/>g<br/>h";
+    for src in [
+        format!("stateDiagram-v2\nA --> B\nB --> A : go\nnote right of B : {tall}\n"),
+        format!("stateDiagram-v2\ndirection LR\nG --> F : retry later\nnote right of F : {tall}\n"),
+    ] {
+        for width in [360.0, 720.0] {
+            let o = RenderOptions {
+                target_width: width,
+                ..RenderOptions::default()
+            };
+            let po = merlion_render::parse::ParseOptions {
+                strict: false,
+                limits: o.limits,
+            };
+            let mut d = Diagnostics::new(false);
+            let Ok(merlion_render::model::Diagram::State(sm)) =
+                merlion_render::parse::parse(&src, &po, &mut d)
+            else {
+                panic!("state diagram");
+            };
+            let l = layout_state(&sm, &o, &mut Fuel::new(o.fuel), &mut d).unwrap();
+            for label in l
+                .geometry
+                .graph
+                .edges
+                .iter()
+                .filter_map(|e| e.label.as_ref())
+            {
+                let (w, h) = chip_size(&label.label);
+                for n in &l.geometry.notes {
+                    assert!(
+                        label.x + w / 2.0 <= n.x
+                            || label.x - w / 2.0 >= n.x + n.w
+                            || label.y + h / 2.0 <= n.y
+                            || label.y - h / 2.0 >= n.y + n.h,
+                        "{width} {src}: label at ({}, {}) under note {n:?}",
+                        label.x,
+                        label.y
+                    );
+                }
+            }
+        }
+    }
+}

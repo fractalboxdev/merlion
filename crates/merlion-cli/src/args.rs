@@ -281,7 +281,15 @@ fn parse_render(mut it: impl Iterator<Item = Tok>) -> Result<RenderArgs, String>
             "--no-hint" => r.no_hint = flag(&name, inline)?,
             "--strict" => r.strict = flag(&name, inline)?,
             "--outline" => r.outline = Some(value(&name, inline, &mut it)?.into()),
-            "--id-prefix" => r.id_prefix = Some(str_value(&name, inline, &mut it)?),
+            "--id-prefix" => {
+                let v = str_value(&name, inline, &mut it)?;
+                if !merlion_render::ids::is_valid_id_prefix(&v) {
+                    return Err(format!(
+                        "`--id-prefix` must match [a-z][a-z0-9-]{{0,31}}, got `{v}`"
+                    ));
+                }
+                r.id_prefix = Some(v);
+            }
             "--fuel" => {
                 let v = str_value(&name, inline, &mut it)?;
                 r.fuel = Some(

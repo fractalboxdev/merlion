@@ -13,16 +13,6 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 | 5 | **Label placement for many parallel labelled edges** (`layout/pipeline.rs`, `place_label`). | 64 parallel edges exhaust the fuel and leave 4 overlapping label pairs with no diagnostic. | Index placed boxes spatially, and report when an optional pass stops for lack of fuel. |
 | 6 | **Scaling checks.** The corpus is small (p95 5 ms), so none of the above shows in the benchmark or CI. | No test sets a fuel or time ceiling on large inputs for these paths. | Generated large cases that assert `fuel_used` ceilings, which are deterministic on shared runners. |
 
-## Rendering and API quality
-
-| Priority | Defect | Where |
-|---|---|---|
-| 1 | Two or more labelled self-loops on one node stack their labels on each other and over the node. | `layout/pipeline.rs`, self-loop labels all take `y = cy` |
-| 2 | A state note can cover a transition label, against [state.md](../state.md). | `layout/pipeline.rs`, edge label placement |
-| 3 | The message label after `create participant` overlaps the new participant's box, against [sequence.md](../sequence.md). | `layout/sequence.rs` |
-| 4 | The rehype figure caption disagrees with the SVG `<title>` in five cases, such as `title` in a sequence diagram. It re-parses the source in JavaScript. | `packages/merlion-rehype/session.js`, `diagramTitle`: read the title from the rendered SVG instead |
-| 5 | An invalid `idPrefix` is silently replaced by the hash id, so two identical diagrams can collide. | CLI `--id-prefix`, WASM options |
-
 ## Product decisions
 
 Both behave as specified, and both may surprise a user.

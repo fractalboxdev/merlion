@@ -615,7 +615,7 @@ fn place_notes(
 /// room at the edge of the diagram falls outside it. Everything shifts by the shortfall
 /// and the extent grows to hold the boxes with [`super::MARGIN`] around them; the note
 /// keeps its [`NOTE_GAP`] from its state, because state and note move together.
-fn fit_notes(geo: &mut Geometry, notes: &mut [StateNote]) {
+fn fit_notes(geo: &mut Geometry, notes: &mut [StateNote], moved: &[(f64, f64, f64, f64)]) {
     let Some(first) = notes.first() else { return };
     let (mut lo_x, mut lo_y) = (first.x, first.y);
     let (mut hi_x, mut hi_y) = (first.x + first.w, first.y + first.h);
@@ -624,6 +624,13 @@ fn fit_notes(geo: &mut Geometry, notes: &mut [StateNote]) {
         lo_y = crate::math::min(lo_y, n.y);
         hi_x = max(hi_x, n.x + n.w);
         hi_y = max(hi_y, n.y + n.h);
+    }
+    // A label moved off a note can leave the extent the layout measured.
+    for &(x0, y0, x1, y1) in moved {
+        lo_x = crate::math::min(lo_x, x0);
+        lo_y = crate::math::min(lo_y, y0);
+        hi_x = max(hi_x, x1);
+        hi_y = max(hi_y, y1);
     }
     let dx = max(super::MARGIN - lo_x, 0.0);
     let dy = max(super::MARGIN - lo_y, 0.0);
@@ -700,7 +707,12 @@ pub fn layout_state(
     }
     let mut graph = super::layout_graph(&lowering.graph, opts, fuel, diags)?;
     let mut placed = place_notes(&graph, &lowering, &rep, &notes);
-    fit_notes(&mut graph, &mut placed);
+    let boxes: Vec<_> = placed
+        .iter()
+        .map(|n| (n.x, n.y, n.x + n.w, n.y + n.h))
+        .collect();
+    let moved = super::pipeline::move_labels_off(&mut graph, &lowering.graph, &boxes, fuel);
+    fit_notes(&mut graph, &mut placed, &moved);
     Ok(StateLayout {
         lowering,
         geometry: StateGeometry {

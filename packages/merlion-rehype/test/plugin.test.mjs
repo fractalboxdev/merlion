@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { VFile } from "vfile";
 import { loadWasmRender } from "../wasm.js";
-import rehypeMerlion, { diagramTitle } from "../index.js";
+import rehypeMerlion, { svgCaption } from "../index.js";
 import { idPrefix } from "../fnv.js";
 import { readPlaygroundHash } from "../playground-read.js";
 import { el, text, root, mermaidBlock, fakeRender } from "./helpers.mjs";
@@ -79,15 +79,15 @@ test("the figcaption carries accTitle, else the front-matter title, as a text no
   const cap = tree.children[0].children[1];
   assert.deepEqual(cap, el("figcaption", {}, [text("Build <pipeline> & cache")]));
 
-  assert.equal(diagramTitle('---\ntitle: "Release flow"\n---\nflowchart LR\n a-->b'), "Release flow");
-  assert.equal(diagramTitle("---\ntitle: Plain\n---\nflowchart LR\n accTitle: Wins\n"), "Wins");
-  assert.equal(diagramTitle("flowchart LR\n a-->b"), null);
-  assert.equal(diagramTitle("flowchart LR\n title: not front matter"), null);
-  assert.equal(diagramTitle("gantt\n title Delivery milestones\n"), "Delivery milestones");
-  assert.equal(diagramTitle('---\ntitle: Fallback\n---\n%% comment\n%%{init: {}}%%\ngantt\n title Delivery\n'), "Delivery");
-  assert.equal(diagramTitle("gantt\n title Delivery\n accTitle: Accessible title\n"), "Accessible title");
-  assert.equal(diagramTitle("quadrantChart\n  title Reach and engagement\n  a: [0.1, 0.2]\n"), "Reach and engagement");
-  assert.equal(diagramTitle("flowchart LR\n  title Not a title\n"), null);
+});
+
+test("the caption is the SVG <title>, decoded, and omitted for a type's default", () => {
+  const svg = (title) => `<svg id="m1" class="merlion">\n<title id="m1-title">${title}</title>\n</svg>`;
+  assert.equal(svgCaption(svg("A &lt;b&gt; &amp; &quot;c&quot;")), 'A <b> & "c"');
+  for (const fallback of ["Flowchart diagram", "Sequence diagram", "State diagram", "Gantt diagram", "Quadrant chart"]) {
+    assert.equal(svgCaption(svg(fallback)), null);
+  }
+  assert.equal(svgCaption("<svg></svg>"), null);
 });
 
 test("source: 'none' drops the <details>; viewer: false drops <merlion-view>", async () => {

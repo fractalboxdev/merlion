@@ -375,3 +375,48 @@ fn fan_out_legs_stay_apart_and_sides_turn_together() {
     );
     assert_eq!(chips_on_own_bend(&g), 0);
 }
+
+/// Two boxes `(left, top, right, bottom)` share some area.
+fn overlap(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+    a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+}
+
+#[test]
+fn self_loop_labels_clear_each_other_and_the_node() {
+    for direction in ["TD", "BT", "LR", "RL"] {
+        for loops in [
+            "B -->|retry| B\n B -->|poll again| B",
+            "B -->|a| B\n B -->|b<br/>c| B\n B -->|poll once more| B",
+            "B -->|retry| B\n B --> B",
+        ] {
+            let src = format!("flowchart {direction}\n A --> B\n {loops}\n B --> C\n");
+            let o = RenderOptions::default();
+            let po = ParseOptions {
+                strict: false,
+                limits: o.limits,
+            };
+            let mut d = Diagnostics::new(false);
+            let Ok(Diagram::Flowchart(c)) = parse(&src, &po, &mut d) else {
+                panic!("flowchart");
+            };
+            let g = layout_flowchart(&c, &o, &mut Fuel::new(o.fuel), &mut d).unwrap();
+            let mut boxes: Vec<_> = g
+                .nodes
+                .iter()
+                .map(|n| {
+                    let (w, h) = (n.w / 2.0, n.h / 2.0);
+                    (n.x - w, n.y - h, n.x + w, n.y + h)
+                })
+                .collect();
+            for l in g.edges.iter().filter_map(|e| e.label.as_ref()) {
+                let (w, h) = chip_size(&l.label);
+                let chip = (l.x - w / 2.0, l.y - h / 2.0, l.x + w / 2.0, l.y + h / 2.0);
+                assert!(
+                    boxes.iter().all(|&b| !overlap(b, chip)),
+                    "{direction} {loops}: {chip:?} in {boxes:?}"
+                );
+                boxes.push(chip);
+            }
+        }
+    }
+}

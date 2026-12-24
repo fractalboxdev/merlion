@@ -20,7 +20,8 @@ export const root = (...children) => ({ type: "root", children });
 /**
  * A fake `render(source, options)` following the @fractalboxdev/merlion-wasm
  * contract (its index.d.ts). A source containing `BROKEN` fails to parse with E002 on line 2;
- * `WARN` succeeds with a W010 warning.
+ * `WARN` succeeds with a W010 warning. The SVG `<title>` is the source's `accTitle`, else
+ * the flowchart default.
  */
 export const fakeRender = () => {
   const calls = [];
@@ -59,8 +60,12 @@ export const fakeRender = () => {
           },
         ]
       : [];
+    const title = (/accTitle:[ \t]*(.*)/.exec(source)?.[1] ?? "Flowchart diagram")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
     return {
-      svg: `<svg xmlns="http://www.w3.org/2000/svg" id="${id}" viewBox="0 0 10 10"><title id="${id}-title">Flowchart diagram</title></svg>`,
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" id="${id}" viewBox="0 0 10 10"><title id="${id}-title">${title}</title></svg>`,
       outline: `outline of ${id}`,
       diagnostics,
     };

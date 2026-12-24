@@ -29,6 +29,7 @@ use crate::geometry::sequence::{
     SectionGeom, SequenceGeometry, ACTIVATION_NEST, ACTIVATION_W, COLUMN_GAP_MIN, FRAGMENT_TAB,
     NUMBER_R,
 };
+use crate::geometry::CHIP_PAD;
 use crate::math::{clamp, max, min};
 use crate::model::sequence::{
     Central, Fragment, Item, Message, Note, ParticipantKind, Placement, Sequence,
@@ -572,6 +573,9 @@ struct Build<'a> {
     stacks: Vec<Vec<Open>>,
     created: Vec<Option<f64>>,
     destroyed: Vec<Option<f64>>,
+    /// `(left, right, bottom)` of every head box a `create` has opened. A box is centred
+    /// on its creating row, so its lower half reaches into the rows that follow.
+    born: Vec<(f64, f64, f64)>,
     messages: Vec<MessageGeom>,
     notes: Vec<NoteGeom>,
     fragments: Vec<FragmentGeom>,
@@ -602,6 +606,7 @@ impl<'a> Build<'a> {
             stacks: vec![Vec::new(); n],
             created: vec![None; n],
             destroyed: vec![None; n],
+            born: Vec::new(),
             messages: vec![
                 MessageGeom {
                     from: (0.0, 0.0),
@@ -671,6 +676,17 @@ impl<'a> Build<'a> {
         }
     }
 
+    /// Moves the start of the innermost open bar on `p` down by `by`.
+    fn lower_open(&mut self, p: usize, by: f64) {
+        let Some(open) = self.stacks.get_mut(p).and_then(|s| s.last_mut()) else {
+            return;
+        };
+        open.start += by;
+        if let Some(bar) = self.activations.get_mut(open.slot) {
+            bar.bar.y += by;
+        }
+    }
+
     /// Closes the innermost bar on `p`. A `deactivate` with nothing open is dropped
     /// (`W023` is the parser's; the layout draws nothing).
     fn close(&mut self, p: usize, y: f64) {
@@ -680,6 +696,17 @@ impl<'a> Build<'a> {
         if let Some(bar) = self.activations.get_mut(open.slot) {
             bar.bar.h = max(y - open.start, 0.0);
         }
+    }
+
+    /// How far the cursor must move down so that content spanning `x0..x1`, starting
+    /// `top` below the cursor, clears every head box a `create` opened above it.
+    fn clearance(&self, x0: f64, x1: f64, top: f64) -> f64 {
+        self.born
+            .iter()
+            .filter(|&&(lo, hi, _)| x0 < hi && lo < x1)
+            .fold(0.0, |push, &(_, _, bottom)| {
+                max(push, bottom - (self.y + top))
+            })
     }
 
     fn column_extent(&self, p: usize) -> Extent {
@@ -745,6 +772,11 @@ impl<'a> Build<'a> {
         let (lw, lh) = label.as_ref().map_or((0.0, 0.0), |l| (l.width, l.height));
         let mut ext = Extent::EMPTY;
         let geom = if msg.from == msg.to {
+            let c = self.centre(msg.from);
+            // A label taller than the bracket starts above it.
+            let rise = min((SELF_HEIGHT - lh) / 2.0 - CHIP_PAD.1, 0.0);
+            let right = c + SELF_WIDTH + LABEL_PAD.0 + lw + CHIP_PAD.0;
+            self.y += self.clearance(c, right, ROW_GAP + rise);
             let h = max(SELF_HEIGHT, lh) + 2.0 * ROW_GAP;
             let top = self.y + ROW_GAP;
             let bottom = top + SELF_HEIGHT;
@@ -755,7 +787,6 @@ impl<'a> Build<'a> {
             if msg.deactivate {
                 self.close(msg.from, bottom + ROW_GAP / 2.0);
             }
-            let c = self.centre(msg.from);
             let label_x = c + SELF_WIDTH + LABEL_PAD.0 + lw / 2.0;
             ext.span(x, c + SELF_WIDTH + LABEL_PAD.0 + lw);
             self.y += h;
@@ -769,7 +800,7 @@ impl<'a> Build<'a> {
             }
         } else {
             let h = max(lh + 2.0 * ROW_GAP, 2.0 * ROW_GAP + self.m.line_height);
-            let arrow = self.y + h;
+            let mut arrow = self.y + h;
             if msg.activate {
                 self.open(msg.to, arrow);
             }
@@ -806,6 +837,19 @@ impl<'a> Build<'a> {
                 self.close(msg.from, arrow + ROW_GAP / 2.0);
             }
             let mid = (sx + tx) / 2.0;
+            if label.is_some() {
+                let half = lw / 2.0 + CHIP_PAD.0;
+                let top = h - ROW_GAP - lh - CHIP_PAD.1;
+                let push = self.clearance(mid - half, mid + half, top);
+                if push > 0.0 {
+                    self.y += push;
+                    arrow += push;
+                    // The bar this message opened starts on its row.
+                    if msg.activate {
+                        self.lower_open(msg.to, push);
+                    }
+                }
+            }
             ext.span(min(sx, tx), max(sx, tx));
             ext.span(mid - lw / 2.0, mid + lw / 2.0);
             let step = if rightwards { NUMBER_R } else { -NUMBER_R };
@@ -836,6 +880,11 @@ impl<'a> Build<'a> {
                 if let Some(slot) = self.created.get_mut(p) {
                     *slot = Some(y);
                 }
+                let (c, (w, h)) = (
+                    self.centre(p),
+                    self.m.head.get(p).copied().unwrap_or(HEAD_MIN),
+                );
+                self.born.push((c - w / 2.0, c + w / 2.0, y + h / 2.0));
             }
             if part.destroyed_by == Some(msg.index) {
                 if let Some(slot) = self.destroyed.get_mut(p) {
@@ -861,6 +910,7 @@ impl<'a> Build<'a> {
             Placement::LeftOf => (ca - NOTE_PAD.0 - w, w),
             Placement::RightOf => (ca + NOTE_PAD.0, w),
         };
+        self.y += self.clearance(x, x + w, 0.0);
         let box_ = Rect { x, y: self.y, w, h };
         self.y += h + ROW_GAP;
         let at = self.notes.len();

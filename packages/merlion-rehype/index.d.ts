@@ -110,8 +110,11 @@ export declare function compileStylesheetFile(
   root: string,
 ): Promise<{ css: string | null; messages: [string, string, boolean][] }>;
 
-/** Caption text: `accTitle`, else the front-matter `title`, else null. */
-export declare function diagramTitle(source: string): string | null;
+/**
+ * Caption text of a rendered diagram: its SVG `<title>`, else null when that is the
+ * type's default ("Flowchart diagram", …).
+ */
+export declare function svgCaption(svg: string): string | null;
 /** FNV-1a 64 of the UTF-8 bytes, 16 lowercase hex digits. */
 export declare function fnv1a64(str: string): string;
 /** `m` + first 8 hex of FNV-1a 64 over `relPath + "-" + n`. */

@@ -200,6 +200,8 @@ A row cursor starts below the tallest head box plus `ROW_GAP` and advances per i
 
 The arrow of a message row sits at the row's bottom, its label centred above it. A message's endpoints are the activation-bar edges of its participants when a bar is open there, else the lifelines. A message that `create`s its target ends at the near edge of the head box it opens, since that box sits on this very row and the lifeline starts below it.
 
+That head box is centred on its row, so its lower half reaches into the rows that follow. A following message label, self-message bracket or note that would cross it horizontally moves down until it clears the box, and the rows after it follow. A row that passes beside the box keeps the table's height.
+
 ### Activations, lifelines, create and destroy
 
 - An activation bar runs from the row of the message or `activate` that opened it to the row of the message or `deactivate` that closed it, plus `ROW_GAP / 2`. Nesting depth `d` shifts the bar right by `d × ACTIVATION_NEST` and the message endpoints with it.

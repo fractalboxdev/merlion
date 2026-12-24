@@ -208,6 +208,8 @@ A note is geometry, not a graph node, so no layout phase changes for it. The low
 | `NOTE_WRAP` | 180 px | Wrap width of note text |
 | `NOTE_STACK` | 8 px | Gap between two notes on the same state |
 
+A transition label is placed before the note boxes exist, and a note taller than its state reaches into the gap between layers, where a label may sit. After the boxes are placed, each label chip that covers one moves along its edge, under the placement rules of [layout.md](layout.md#6-edge-routing), until it clears the note boxes, nodes, cluster titles and other labels; a chip that covers no note stays where it was. With no such position the label stays.
+
 Because the space comes out of the node's own extent, a note box overlaps no node, no cluster title and no routed edge: the layout already treats that rectangle as occupied. Placing the note on the order axis, never the layer axis, keeps it clear of the ports a transition attaches to, which sit on the layer-axis sides of the node in every direction.
 
 The reserved room is nothing the layout draws, so a component's drawing — measured from what it draws — ends inside it. Component packing therefore packs each component's drawn box grown by the room it reserved, and the guarantee holds across components as well as inside one: a note on a state in one component never lands on a node or cluster of the next.

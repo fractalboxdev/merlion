@@ -35,7 +35,7 @@ const PROPERTY = {
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /** Decodes entities; null for an unknown or malformed reference. */
-const decode = (s) => {
+export const decodeEntities = (s) => {
   if (!s.includes("&")) return s;
   let bad = false;
   const out = s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);|&/g, (m, ref) => {
@@ -69,7 +69,7 @@ export const svgToHast = (svg) => {
     const lt = svg.indexOf("<", i);
     const end = lt === -1 ? svg.length : lt;
     if (end > i) {
-      const value = decode(svg.slice(i, end));
+      const value = decodeEntities(svg.slice(i, end));
       if (value === null) return null;
       const parent = stack[stack.length - 1];
       // HTML serialisers write <style> text verbatim, so a decoded `<` there could close
@@ -91,7 +91,7 @@ export const svgToHast = (svg) => {
     }
     const properties = {};
     for (const [, name, raw] of attrs.matchAll(ATTR)) {
-      const value = decode(raw);
+      const value = decodeEntities(raw);
       if (value === null) return null;
       const key = property(name);
       if (key in properties) return null;

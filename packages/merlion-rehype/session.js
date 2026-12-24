@@ -6,7 +6,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { cacheKey, contentHash, idPrefix } from "./fnv.js";
 import { CacheRefused, openCache, readEntry, writeEntry } from "./cache.js";
 import { readStylesheet, StylesheetRefused } from "./stylesheet.js";
-import { svgToHast } from "./svg-hast.js";
+import { decodeEntities, svgToHast } from "./svg-hast.js";
 import { playgroundHref } from "./playground-link.js";
 
 const DEFAULTS = { width: 720, strict: false, source: "details", viewer: true, fontCss: false, playground: false };
@@ -14,98 +14,20 @@ const DEFAULTS = { width: 720, strict: false, source: "details", viewer: true, f
 const text = (value) => ({ type: "text", value });
 const el = (tagName, properties, children) => ({ type: "element", tagName, properties, children });
 
-/**
- * The text of a captured rest of line without its trailing blanks. The patterns capture
- * to the end of the line and trim here: a lazy `(.*?)[ \t]*$` backtracks quadratically
- * over a long run of blanks.
- */
-const trimEndBlanks = (s) => {
-  let end = s.length;
-  while (end > 0 && (s[end - 1] === " " || s[end - 1] === "\t")) end--;
-  return s.slice(0, end);
-};
-
-/** The value of the first match of `pattern`, whose one group runs to the end of the line. */
-const lineValue = (pattern, source) => {
-  const m = pattern.exec(source);
-  return m ? trimEndBlanks(m[1]) : "";
-};
-
-const unquote = (s) => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) : s);
-
-/** Quadrant metadata uses case-insensitive statements and the last value wins. */
-const quadrantTitles = (source) => {
-  let title = null;
-  let acc = null;
-  let description = false;
-  for (let line of source.split(/\r?\n/)) {
-    if (description) {
-      const end = line.indexOf("}");
-      if (end < 0) continue;
-      description = false;
-      line = line.slice(end + 1);
-    }
-    // `trimStart` only: `trim` would rescan trailing blanks once per `;` statement.
-    while ((line = line.trimStart())) {
-      if (line.startsWith("%%")) break;
-      const t = /^title(?:[ \t]+(.*)|$)/i.exec(line);
-      if (t) { title = (t[1] ?? "").trim(); break; }
-      const a = /^accTitle[ \t]*:[ \t]*(.*)/i.exec(line);
-      if (a) { acc = a[1].trim(); break; }
-      if (/^accDescr[ \t]*:/i.test(line)) break;
-      const d = /^accDescr[ \t]*\{/i.exec(line);
-      if (d) {
-        const end = line.indexOf("}", d[0].length);
-        if (end < 0) { description = true; break; }
-        line = line.slice(end + 1);
-        continue;
-      }
-      let quote = false;
-      let end = 0;
-      for (; end < line.length; end++) {
-        if (line[end] === '"') quote = !quote;
-        if (!quote && (line[end] === ";" || line.startsWith("%%", end))) break;
-      }
-      if (line[end] !== ";") break;
-      line = line.slice(end + 1);
-    }
-  }
-  return { title, acc };
-};
+/** The `<title>` the core writes when the source gives the diagram none. */
+const DEFAULT_TITLES = new Set(["Flowchart diagram", "Sequence diagram", "State diagram", "Gantt diagram", "Quadrant chart"]);
 
 /**
- * The diagram's caption: `accTitle`, else a Gantt or quadrant chart title, else the
- * front-matter title
- * (specs/svg-output.md#text-alternative uses the same precedence for `<title>`).
+ * The diagram's caption: the text of the rendered SVG's `<title>`
+ * (specs/svg-output.md#text-alternative), else null when it is the type's default. The
+ * core is the one parser of the source, so the caption and the accessible name agree.
+ * @param {string} svg
  */
-export const diagramTitle = (source) => {
-  const fm = /^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
-  const body = source.slice(fm?.[0].length ?? 0);
-  let directive = false;
-  const header = body.split(/\r?\n/).find((line) => {
-    const t = line.trim();
-    if (directive) { directive = !t.includes("}%%"); return false; }
-    if (t.startsWith("%%{")) { directive = !t.includes("}%%"); return false; }
-    return t && !t.startsWith("%%");
-  });
-  const h = header?.trim() ?? "";
-  const fmTitle = fm ? lineValue(/^title[ \t]*:[ \t]*(.*)$/m, fm[1]) : "";
-  const fallback = fmTitle ? unquote(fmTitle) : null;
-  if (/^quadrantChart(?:\s|;|$)/.test(h)) {
-    const start = body.indexOf(header) + header.indexOf("quadrantChart") + "quadrantChart".length;
-    const { title, acc } = quadrantTitles(body.slice(start));
-    const fmAcc = fm ? lineValue(/^accTitle[ \t]*:[ \t]*(.*)$/m, fm[1]) : "";
-    const accessible = fmAcc ? unquote(fmAcc) : null;
-    return (acc ?? accessible ?? title ?? fallback) || null;
-  }
-  const acc = lineValue(/^[ \t]*accTitle[ \t]*:[ \t]*(.*)$/m, source);
-  if (acc) return acc;
-  if (/^gantt(?:\s|$)/i.test(h)) {
-    // The first title line with any text.
-    const ganttTitle = lineValue(/^[ \t]*title[ \t]+([^ \t\r\n\u2028\u2029].*)$/m, body);
-    if (ganttTitle) return ganttTitle;
-  }
-  return fallback;
+export const svgCaption = (svg) => {
+  // The root's first child; attribute values hold no literal `>` or `<`.
+  const m = /^<svg\b[^<>]*>\s*<title\b[^<>]*>([^<]*)<\/title>/.exec(svg);
+  const title = m ? decodeEntities(m[1]) : null;
+  return title && !DEFAULT_TITLES.has(title) ? title : null;
 };
 
 /** A path relative to the project root, `/`-separated; '' without a path. */
@@ -357,7 +279,7 @@ export const createSession = (options) => {
             });
           }
           const children = [o.viewer ? el("merlion-view", {}, [graphic]) : graphic];
-          const title = diagramTitle(source);
+          const title = svgCaption(svg);
           if (title) children.push(el("figcaption", {}, [text(title)]));
           const sourceRow = [];
           if (o.source === "details") {
