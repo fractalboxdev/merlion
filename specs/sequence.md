@@ -216,7 +216,7 @@ A fragment box spans from the leftmost to the rightmost column its items touch, 
 Container fit follows [layout.md](layout.md#5-container-fit) in spirit and in this order:
 
 1. Shrink every column gap proportionally toward `COLUMN_GAP_MIN`, keeping the requirements of step 3 above satisfied.
-2. Reduce the label wrap width in steps of 20 px down to 120 px and lay out again, charging optional fuel for each re-measurement. The widest wrap width that brings the drawing to `target_width` wins.
+2. Reduce the label wrap width in steps of 20 px down to 120 px and lay out again, charging optional fuel for each re-measurement. The widest wrap width that brings the drawing to `target_width` wins. When the narrowest columns that meet every requirement are still wider than the target at the full wrap width, the engine measures at 120 px at once; if they remain too wide there, no wrap can fit and the search ends ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
 3. A diagram that no wrap width brings to `target_width` keeps the layout at the full wrap width: wrapping a label buys a fit the diagram never reaches, and costs a line of text and the height it adds. The result stays wider than `target_width`; `<merlion-view>` zooms it ([viewer.md](viewer.md)).
 
 Height is never fitted: a sequence diagram scrolls.

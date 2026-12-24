@@ -1281,6 +1281,38 @@ fn fit_gaps(seq: &Sequence, o: &Opts, m: &Meas, fuel: &mut Fuel) -> SequenceGeom
     best
 }
 
+/// Whether no wrap width down to the one `m` was measured at reaches `target_width`.
+///
+/// The bound is the narrowest columns that meet every requirement: the longest path
+/// over `gap a..b ≥ need` with the minimum column gap. Narrower wraps never widen a
+/// label, so no wider wrap has narrower columns. The slack covers the kerning between
+/// runs that a different line break can move, and sizes where one glyph could overflow
+/// the narrowest wrap are left to the full search.
+fn never_fits(seq: &Sequence, o: &Opts, m: &Meas) -> bool {
+    let n = m.head.len();
+    if o.font_size * 2.5 > MIN_WRAP_WIDTH {
+        return false;
+    }
+    let pads = box_pads(seq, seq.participants.len());
+    let mut ending: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+    for r in &m.reqs {
+        if let Some(list) = ending.get_mut(r.b) {
+            list.push((r.a, r.need));
+        }
+    }
+    // Least sum of the gaps left of each column.
+    let mut at = vec![0.0f64; n];
+    for b in 1..n {
+        let gap = pads.get(b - 1).copied().unwrap_or(0.0) + COLUMN_GAP_MIN;
+        at[b] = ending[b]
+            .iter()
+            .fold(at[b - 1] + gap, |x, &(a, need)| max(x, at[a] + need));
+    }
+    let heads: f64 = m.head.iter().map(|h| h.0).sum();
+    let slack = o.font_size / 4.0 * (n + 1) as f64;
+    heads + at.last().copied().unwrap_or(0.0) + 2.0 * MARGIN > o.target_width + slack
+}
+
 /// Measures, lays out and fits a sequence diagram. Fuel exhaustion in a mandatory phase
 /// is `TooLarge`; an optional pass stops and keeps the previous result.
 pub fn layout_sequence(
@@ -1306,8 +1338,16 @@ pub fn layout_sequence(
     // Narrowing a label buys a fit the diagram never reaches, and costs legibility and
     // height (specs/sequence.md#fragments-and-container-fit).
     let mut best: Option<SequenceGeometry> = None;
+    // The narrowest wrap's measurement, taken early to tell a hopeless fit.
+    let mut narrowest: Option<Meas> = None;
     loop {
-        let m = measure(seq, &o, wrap, diags);
+        let m = match narrowest.take() {
+            Some(m) if wrap <= MIN_WRAP_WIDTH => m,
+            other => {
+                narrowest = other;
+                measure(seq, &o, wrap, diags)
+            }
+        };
         let g = fit_gaps(seq, &o, &m, fuel);
         let fits = g.width <= o.target_width;
         if fits {
@@ -1317,6 +1357,17 @@ pub fn layout_sequence(
         best.get_or_insert(g);
         if wrap <= MIN_WRAP_WIDTH {
             break;
+        }
+        // The bound only falls as the wrap narrows, so ask this measurement first.
+        if wrap == o.wrap_width && never_fits(seq, &o, &m) {
+            // After the first miss, the narrowest wrap: when even its narrowest
+            // columns are too wide, no wrap fits. The probe is one measurement and
+            // draws no fuel, so no diagram pays for it.
+            let probe = measure(seq, &o, MIN_WRAP_WIDTH, diags);
+            if never_fits(seq, &o, &probe) {
+                break;
+            }
+            narrowest = Some(probe);
         }
         // Each re-measurement is optional work, charged per byte.
         if fuel.burn_optional(bytes).is_err() {

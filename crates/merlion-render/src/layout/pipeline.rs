@@ -1067,6 +1067,18 @@ fn centred(x: f64, y: f64, w: f64, h: f64, pad: f64) -> BoxF {
     )
 }
 
+/// Above this many boxes near an edge, [`place_label`] charges a spot for the box tests
+/// it makes rather than for a scan of them all.
+const COUNT_TESTS_ABOVE: usize = 64;
+
+/// Whether any of `boxes` overlaps `b`, adding the boxes tested to `tests`.
+fn hits(boxes: &[BoxF], b: BoxF, tests: &mut u64) -> bool {
+    // Counted after the search, which keeps its loop free of the counter.
+    let hit = boxes.iter().position(|&o| boxes_overlap(o, b));
+    *tests += hit.map_or(boxes.len(), |i| i + 1) as u64;
+    hit.is_some()
+}
+
 /// Label position on `points` (screen frame): the midpoint of the longest segment,
 /// moved along the edge in both directions until the chip (with [`LABEL_CLEAR`]/2
 /// around it) overlaps no node, no box in `avoid` (the edge's own markers) and no
@@ -1143,6 +1155,13 @@ fn place_label(
         .copied()
         .filter(|&b| boxes_overlap(b, area))
         .collect();
+    let count = near.len() + near_avoid.len() + near_labels.len();
+    // A spot is listed at a scan of the boxes, three times each. Among many boxes
+    // (parallel labelled edges) most spots are refused after a few tests, so those
+    // are charged as made, never more than the list price.
+    let scan = 3 * count as u64 + 1;
+    let counted = count > COUNT_TESTS_ABOVE;
+    let mut tests;
     let step = max(2.0, total / MAX_LABEL_SAMPLES as f64);
     let mut node_free: Option<(f64, f64)> = None;
     let mut label_free: Option<(f64, f64)> = None;
@@ -1159,17 +1178,16 @@ fn place_label(
         if s < 0.0 || s > total {
             continue;
         }
-        if fuel
-            .burn_optional(3 * (near.len() + near_avoid.len() + near_labels.len()) as u64 + 1)
-            .is_err()
-        {
+        if !counted && fuel.burn_optional(scan).is_err() {
             break;
         }
+        tests = 0;
         let p = at(s);
         let b = centred(p.0, p.1, w, h, LABEL_CLEAR / 2.0);
         // A shared source or target can leave two connectors side by side for their
         // full length. Keep a nearby position beside the route when no position on
         // it can show the other connector. Node and label clearance still applies.
+        let mut beside_here = None;
         if beside.is_none() {
             let next = at(min(s + 0.5, total));
             let prev = at(max(s - 0.5, 0.0));
@@ -1181,22 +1199,26 @@ fn place_label(
                     (p.0 + sign * (w / 2.0 + LABEL_CLEAR), p.1)
                 };
                 let b = centred(q.0, q.1, w, h, LABEL_CLEAR / 2.0);
-                if near
-                    .iter()
-                    .chain(&near_avoid)
-                    .chain(&near_labels)
-                    .all(|&o| !boxes_overlap(o, b))
+                if !hits(&near, b, &mut tests)
+                    && !hits(&near_avoid, b, &mut tests)
+                    && !hits(&near_labels, b, &mut tests)
                 {
-                    beside = Some(q);
+                    beside_here = Some(q);
                     break;
                 }
             }
         }
-        if near.iter().any(|&n| boxes_overlap(n, b)) {
+        let on_node = hits(&near, b, &mut tests);
+        let clear_of_labels = !on_node && !hits(&near_labels, b, &mut tests);
+        let clear_of_avoid = !on_node && !hits(&near_avoid, b, &mut tests);
+        // Counted tests are charged once the spot's are known.
+        if counted && fuel.burn_discounted(tests + 1, scan).is_err() {
+            break;
+        }
+        beside = beside.or(beside_here);
+        if on_node {
             continue;
         }
-        let clear_of_labels = near_labels.iter().all(|&l| !boxes_overlap(l, b));
-        let clear_of_avoid = near_avoid.iter().all(|&a| !boxes_overlap(a, b));
         match (clear_of_labels, clear_of_avoid) {
             (true, true) => return Some(p),
             (true, false) if label_free.is_none() => label_free = Some(p),
@@ -1870,6 +1892,86 @@ fn aspect_ok(g: &Geometry, o: &Opts) -> bool {
     g.height <= o.max_aspect * g.width
 }
 
+/// Lower bound on the width of a `TB`/`BT` drawing with this layering, whatever the
+/// order: per layer the node widths and the gaps `coords::separation` keeps between
+/// neighbours, a dummy (one per edge passing through) having no width.
+fn layering_width(base: &Base, m: &Meas, layer: &[usize]) -> f64 {
+    let through = edges_through(base, layer);
+    let mut real = vec![(0usize, 0.0f64); through.len()];
+    for (&l, &(w, _)) in layer.iter().zip(&m.size) {
+        real[l].0 += 1;
+        real[l].1 += w;
+    }
+    let half = base.o.node_spacing / 2.0;
+    let widest = real
+        .iter()
+        .zip(&through)
+        .map(|(&(r, w), &d)| {
+            let gaps = (r + d).saturating_sub(1) + r.saturating_sub(d + 1);
+            w + half * gaps as f64
+        })
+        .fold(0.0, max);
+    widest + 2.0 * MARGIN
+}
+
+/// Edges passing through each layer, one dummy each.
+fn edges_through(base: &Base, layer: &[usize]) -> Vec<usize> {
+    let nl = layer.iter().max().map_or(0, |&l| l + 1);
+    let mut delta = vec![0isize; nl + 1];
+    for &e in &base.normal {
+        let Some((u, v)) = base.endpoints(e) else {
+            continue;
+        };
+        if layer[v] > layer[u] + 1 {
+            delta[layer[u] + 1] += 1;
+            delta[layer[v]] -= 1;
+        }
+    }
+    let mut open = 0isize;
+    delta
+        .iter()
+        .take(nl)
+        .map(|&d| {
+            open += d;
+            open.max(0) as usize
+        })
+        .collect()
+}
+
+/// Lower bound on the width of any drawing of `m`, in any direction: its widest node.
+fn node_width_bound(m: &Meas) -> f64 {
+    m.size.iter().map(|s| s.0).fold(0.0, max) + 2.0 * MARGIN
+}
+
+/// Lower bound on the dummies of the densest layer under any row split: a split only
+/// pushes layers apart, so an edge passing through a layer still passes through its
+/// first row.
+fn passing_width(base: &Base, layer: &[usize]) -> f64 {
+    let most = edges_through(base, layer).into_iter().max().unwrap_or(0);
+    base.o.node_spacing / 2.0 * most.saturating_sub(1) as f64 + 2.0 * MARGIN
+}
+
+/// Whether a drawing at least `bound` wide is certainly wider than the target. The slack
+/// absorbs rounding in the coordinate sums.
+fn too_wide(bound: f64, o: &Opts) -> bool {
+    bound > o.target_width + 1e-6
+}
+
+/// Whether no container-fit candidate of `m`, laid out in `dir` or derived from it,
+/// can reach the target width.
+fn hopeless(base: &Base, m: &Meas, layer: &[usize], dir: Direction) -> bool {
+    let nodes = node_width_bound(m);
+    let vertical = too_wide(max(nodes, passing_width(base, layer)), &base.o);
+    let horizontal = too_wide(nodes, &base.o);
+    let own = if dir.is_horizontal() {
+        horizontal
+    } else {
+        vertical
+    };
+    // `auto` also tries the other direction.
+    own && (!base.o.auto || (vertical && horizontal))
+}
+
 /// Container-fit attempts are skipped once the fuel left would not cover another
 /// candidate of the size of the first one; a candidate that runs out of fuel is
 /// dropped and ends the search.
@@ -1885,12 +1987,14 @@ impl Budget {
         f: impl FnOnce(&mut Fuel) -> Result<T, OutOfFuel>,
     ) -> Option<T> {
         if self.done || fuel.remaining() < self.unit {
+            fuel.mark_short();
             self.done = true;
             return None;
         }
         match f(fuel) {
             Ok(v) => Some(v),
             Err(OutOfFuel) => {
+                fuel.mark_short();
                 self.done = true;
                 None
             }
@@ -1916,11 +2020,14 @@ fn plain(
     apply_extents(&mut lay, base, m, dir);
     let mut co = coordinates(base, m, &lay, dir, fuel)?;
     let zeros = vec![0usize; lay.g.layers.len()];
-    let before = fuel.used();
+    let (before, list_before) = (fuel.used(), fuel.list_used());
     let mut geom = finish(base, m, &lay, dir, &co, &zeros, fuel)?;
     let unit = fuel.used() - before;
+    let list_unit = fuel.list_used() - list_before;
     if let Some((extra, groups)) = colliding_gap_space(base, m, &lay.g, &co, &geom, dir, fuel) {
-        if !groups.is_empty() && fuel.remaining() >= unit {
+        if !groups.is_empty() && fuel.remaining() < unit {
+            fuel.mark_short();
+        } else if !groups.is_empty() {
             let mut next = co.clone();
             next.label_groups = groups;
             let mut shift = 0.0;
@@ -1936,7 +2043,8 @@ fn plain(
                 &next.y,
             );
             // The optional repair is bounded by the first routing pass's work.
-            let mut repair_fuel = Fuel::new(unit);
+            // The cap ignores the index's discount, so it cuts the same labels.
+            let mut repair_fuel = Fuel::at_list_price(list_unit);
             let repaired = finish(base, m, &lay, dir, &next, &zeros, &mut repair_fuel);
             fuel.burn_optional(repair_fuel.used())?;
             if let Ok(repaired) = repaired {
@@ -2013,6 +2121,25 @@ fn colliding_gap_space(
     Some((extra, repaired_groups))
 }
 
+/// Lower bound on the width of an `LR`/`RL` drawing wrapped into `parts`: the nodes of
+/// the part that reaches furthest along the layer axis.
+fn wrapped_width(m: &Meas, layer: &[usize], y: &[f64], parts: &[(usize, usize)]) -> f64 {
+    let widest = parts
+        .iter()
+        .map(|&(a, b)| {
+            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+            for (&l, &(w, _)) in layer.iter().zip(&m.size) {
+                if (a..b).contains(&l) {
+                    lo = min(lo, y[l] - w / 2.0);
+                    hi = max(hi, y[l] + w / 2.0);
+                }
+            }
+            max(hi - lo, 0.0)
+        })
+        .fold(0.0, max);
+    widest + 2.0 * MARGIN
+}
+
 /// Step 2 (`LR`/`RL`): wrap the layer sequence while the drawing is too wide and the
 /// aspect ratio allows. Only a wrap that fits is returned; a partial wrap is dropped.
 fn wrap_layers(
@@ -2044,9 +2171,8 @@ fn wrap_layers(
             }
         }
     }
-    let mut parts: Vec<(usize, usize)> = vec![(0, nl)];
-    for _ in 0..MAX_FIT_ROUNDS {
-        // Split the part that is longest along the layer axis.
+    // Splits the part that is longest along the layer axis.
+    let split = |parts: &[(usize, usize)]| -> Option<Vec<(usize, usize)>> {
         let (i, &(a, b)) = parts.iter().enumerate().max_by(|x, y| {
             cmp_f(
                 end[x.1 .1 - 1] - start[x.1 .0],
@@ -2055,9 +2181,23 @@ fn wrap_layers(
             .then(y.0.cmp(&x.0))
         })?;
         let s = fit::wrap_split(a, b, &start, &end, &crossing, &blocked)?;
-        let mut next = parts.clone();
+        let mut next = parts.to_vec();
         next[i] = (a, s);
         next.insert(i + 1, (s, b));
+        Some(next)
+    };
+    // Parts only shorten, so when the last partition is too long none can fit.
+    let mut last = vec![(0, nl)];
+    for _ in 0..MAX_FIT_ROUNDS {
+        let Some(next) = split(&last) else { break };
+        last = next;
+    }
+    if too_wide(wrapped_width(m, &c.lay.layer, &c.co.y, &last), &base.o) {
+        return None;
+    }
+    let mut parts: Vec<(usize, usize)> = vec![(0, nl)];
+    for _ in 0..MAX_FIT_ROUNDS {
+        let next = split(&parts)?;
         let mut part_of = vec![0usize; nl];
         for (p, &(a, b)) in next.iter().enumerate() {
             for po in part_of.iter_mut().take(b).skip(a) {
@@ -2082,6 +2222,9 @@ fn wrap_layers(
 /// candidate; the first round that fits wins, and a round beyond `max_aspect` ends the
 /// search. When no round fits, the unsplit candidate stands.
 fn split_layers(base: &Base, m: &Meas, c: Cand, budget: &mut Budget, fuel: &mut Fuel) -> Cand {
+    if too_wide(passing_width(base, &c.lay.layer), &base.o) {
+        return c;
+    }
     let inner = base.o.target_width - 2.0 * MARGIN;
     let g = &c.lay.g;
     let wide: Vec<(usize, f64)> = g
@@ -2106,9 +2249,8 @@ fn split_layers(base: &Base, m: &Meas, c: Cand, budget: &mut Budget, fuel: &mut 
         .collect();
     let prev_x: Vec<f64> = g.real.iter().map(|&v| c.co.x[v]).collect();
     let mut narrowest_w = c.geom.width;
-    for round in 0..MAX_FIT_ROUNDS {
-        let splits: Vec<(usize, Vec<Vec<usize>>)> = wide
-            .iter()
+    let splits_for = |round: usize| -> Vec<(usize, Vec<Vec<usize>>)> {
+        wide.iter()
             .filter_map(|&(l, w)| {
                 let need = if inner > 1.0 {
                     crate::math::ceil(w / inner)
@@ -2119,7 +2261,17 @@ fn split_layers(base: &Base, m: &Meas, c: Cand, budget: &mut Budget, fuel: &mut 
                 let rows = (need as usize).saturating_add(round).max(2);
                 fit::layer_rows(g, l, &c.co.x, rows).map(|r| (l, r))
             })
-            .collect();
+            .collect()
+    };
+    // No round after the last one that could fit can be returned.
+    let Some(last) = (0..MAX_FIT_ROUNDS).rev().find(|&round| {
+        let new_layer = fit::apply_splits(&c.lay.layer, &splits_for(round));
+        !too_wide(layering_width(base, m, &new_layer), &base.o)
+    }) else {
+        return c;
+    };
+    for round in 0..=last {
+        let splits = splits_for(round);
         if splits.is_empty() {
             break;
         }
@@ -2185,8 +2337,15 @@ fn fit_steps(base: &Base, m: &Meas, first: Cand, budget: &mut Budget, fuel: &mut
         } else {
             Direction::LR
         };
-        let lay = best.lay.clone();
-        if let Some(c) = budget.attempt(fuel, |f| plain(base, m, lay, other, f)) {
+        // A candidate that is neither narrower nor fits changes nothing.
+        let useless = !other.is_horizontal() && {
+            let bound = layering_width(base, m, &best.lay.layer);
+            too_wide(bound, &base.o) && bound > best.geom.width + 1e-6
+        };
+        let tried = (!useless)
+            .then(|| best.lay.clone())
+            .and_then(|lay| budget.attempt(fuel, |f| plain(base, m, lay, other, f)));
+        if let Some(c) = tried {
             if fits(&c.geom, &base.o) {
                 return c;
             }
@@ -2720,6 +2879,10 @@ fn reduce_wrap(
         if m == prev {
             continue;
         }
+        if hopeless(base, &m, &lay.layer, dir) {
+            prev = m;
+            continue;
+        }
         let lay = lay.clone();
         let c = budget.attempt(fuel, |f| plain(base, &m, lay, dir, f))?;
         let c = fit_steps(base, &m, c, budget, fuel);
@@ -2752,6 +2915,25 @@ mod tests {
         assert_eq!(o.font_size, 1.0);
         assert_eq!(o.wrap_width, 100_000.0);
         assert_eq!(o.target_width, 720.0);
+    }
+
+    #[test]
+    fn a_crowded_label_is_charged_its_tests_and_never_more_than_a_scan() {
+        let pts = [(0.0, 0.0), (0.0, 1_000.0)];
+        let scan = 3 * 100 + 1;
+        // The first spot is free: one test per box for each of the three questions
+        // that are asked, plus the spot.
+        let clear = vec![(12.0, -100.0, 40.0, 1_100.0); 100];
+        let mut fuel = Fuel::new(1_000_000);
+        place_label(&pts, 10.0, 10.0, &clear, &[], &[], &mut fuel).unwrap();
+        assert!(fuel.used() <= scan);
+        assert_eq!(fuel.list_used(), scan);
+        // Every spot covered: each is refused at the first box.
+        let covered = vec![(-20.0, -100.0, 20.0, 1_100.0); 100];
+        let mut fuel = Fuel::new(1_000_000);
+        place_label(&pts, 10.0, 10.0, &covered, &[], &[], &mut fuel).unwrap();
+        assert_eq!(fuel.list_used() % scan, 0);
+        assert!(fuel.used() * 10 < fuel.list_used(), "{}", fuel.used());
     }
 
     #[test]

@@ -128,6 +128,19 @@ fn map_parse_error(e: parse::ParseError) -> RenderError {
     }
 }
 
+/// `I036` when the layout left optional work out for lack of fuel: the drawing is
+/// valid, but a larger `fuel` may give a better one.
+fn note_short_fuel(fuel: &fuel::Fuel, diags: &mut diag::Diagnostics) {
+    if fuel.ran_short() {
+        diags.emit_once(
+            diag::Severity::Info,
+            "I036",
+            diag::Span::default(),
+            "layout fuel ran out, so some optional improvement was skipped",
+        );
+    }
+}
+
 /// The SVG root id: the `id_prefix` when valid, else `m` + 8 hex of FNV-1a 64 over
 /// (source, options, palette digest when a palette is given, layout). `layout` is the
 /// drawn layout's hint string, not the input hint: re-rendering in place with the
@@ -222,6 +235,7 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
                     )
                 }
             };
+            note_short_fuel(&fuel, &mut diags);
             let id = diagram_id(source, opts, &svg::layout_hint(chart, &geom));
             let out = svg::draw_flowchart(chart, &geom, opts, &id, &mut diags);
             if diags.has_errors() {
@@ -246,6 +260,7 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
                     )
                 }
             };
+            note_short_fuel(&fuel, &mut diags);
             let id = diagram_id(source, opts, &svg::sequence::layout_hint(seq));
             let out = svg::draw_sequence(seq, &geom, opts, &id, &mut diags);
             if diags.has_errors() {
@@ -279,6 +294,7 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
                     )
                 }
             };
+            note_short_fuel(&fuel, &mut diags);
             let id = diagram_id(source, opts, &svg::gantt::layout_hint(chart));
             let out = svg::draw_gantt(chart, &geom, opts, &id, &mut diags);
             if diags.has_errors() {
@@ -310,6 +326,7 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
                     )
                 }
             };
+            note_short_fuel(&fuel, &mut diags);
             let id = diagram_id(source, opts, &svg::quadrant::layout_hint(chart));
             let out = svg::draw_quadrant(chart, &geom, opts, &id, &mut diags);
             if diags.has_errors() {
@@ -343,6 +360,7 @@ pub fn render(source: &str, opts: &RenderOptions) -> RenderResult {
                     )
                 }
             };
+            note_short_fuel(&fuel, &mut diags);
             let id = diagram_id(source, opts, &svg::state::layout_hint(&layout));
             let out = svg::draw_state(sm, &layout, opts, &id, &mut diags);
             if diags.has_errors() {
