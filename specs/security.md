@@ -61,4 +61,4 @@ On stable Rust, `crates/merlion-render/tests/pipeline_mutation.rs` and `styleshe
 
 ## Reporting
 
-TODO(owner): the security contact and disclosure policy, published as `SECURITY.md` at the repository root before the first release.
+Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
