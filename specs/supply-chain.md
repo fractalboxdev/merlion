@@ -17,7 +17,8 @@ Development dependencies (the test runner, fuzzer, benchmark harness, `wasm-opt`
 
 ## Controls
 
-- **Rust:** `cargo-deny` checks licences (allow-list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, Zlib), advisories, duplicate versions and sources (crates.io only, no git dependencies). `cargo-vet` records an audit for every development dependency.
+- **Rust:** `cargo-deny` checks licences (allow-list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, Zlib), advisories, duplicate versions and sources (crates.io only, no git dependencies).
+- **Rust audits:** CI's security job runs `cargo vet --locked` (0.10.5, pinned by SHA-256) over both lockfiles, with the stores in `supply-chain/` and `fuzz/supply-chain/`. Each third-party crate version must be covered by an audit, either our own or one imported from Bytecode Alliance, Embark Studios, Google, ISRG, Mozilla or Zcash as recorded in `imports.lock`, or be listed as an exemption in that store's `config.toml`; a new or updated crate fails CI until it is one or the other. An exemption means nobody has audited that version. When `cargo-vet` was set up (2026-12-24), imported audits covered 2 of the 11 third-party crate versions (`arbitrary` and `shlex`), the other 9 were exempted and Merlion had recorded no audit of its own. All of these are development dependencies; `cargo-vet` does not look at npm packages.
 - **npm:** the lockfile is committed and CI installs with `--ignore-scripts`. Every published package's `files` field is an allow-list.
 - **No network in builds:** `build.rs` scripts don't exist in the published crates, and generated sources (the font tables) are committed. A build needs only `rustc` and the crate sources.
 - **Font inputs:** the Inter source files are pinned by SHA-256 in `tools/fontgen`. The generator refuses a font whose hash differs.

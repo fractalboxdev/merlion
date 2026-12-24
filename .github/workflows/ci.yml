@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Install gitleaks, zizmor and cargo-deny, pinned by SHA-256
+      - name: Install gitleaks, zizmor, cargo-deny and cargo-vet, pinned by SHA-256
         run: |
           fetch() {
             curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/$1" "$2"
@@ -44,9 +44,11 @@ jobs:
           fetch gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
           fetch zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
           fetch deny.tgz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+          fetch vet.txz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
           tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1
+          tar -xJf "$RUNNER_TEMP/vet.txz" -C "$RUNNER_TEMP/bin" --strip-components=1
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Secrets in history
         run: gitleaks git --no-banner --redact .
@@ -57,6 +59,11 @@ jobs:
         run: |
           cargo deny check
           cargo deny --manifest-path fuzz/Cargo.toml check
+      - name: Rust audits and exemptions, both lockfiles
+        # --locked checks against the committed imports.lock and fetches no new audits.
+        run: |
+          cargo vet --locked
+          cargo vet --locked --manifest-path fuzz/Cargo.toml --store-path fuzz/supply-chain
       - run: corepack enable
       - name: npm advisories, both lockfiles
         run: |
