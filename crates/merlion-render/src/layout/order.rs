@@ -659,6 +659,57 @@ pub fn minimise(
     Ok(())
 }
 
+/// Optional fuel for [`max_segment_crossings`] over `n` segments whose lower positions
+/// are below `width`: four Fenwick walks per segment, never more than the `n²` pairs.
+fn crossing_cost(n: usize, width: usize) -> u64 {
+    let n = n as u64;
+    let steps = u64::from(u64::BITS - (width as u64).leading_zeros()).max(1);
+    n.saturating_mul(n).min(n.saturating_mul(4 * steps)) + 1
+}
+
+/// Largest number of other segments any one segment `(upper, lower)` crosses, `lower`
+/// below `width`. Two segments cross when their ends are in opposite strict orders. A
+/// sweep over the upper positions counts, in a Fenwick tree over the lower positions,
+/// the segments already passed that end further along; a second sweep mirrors it.
+fn max_segment_crossings(segs: &mut [(usize, usize)], width: usize) -> usize {
+    segs.sort_unstable();
+    let mut count = vec![0usize; segs.len()];
+    let mut tree = vec![0usize; width + 1];
+    for mirrored in [false, true] {
+        tree.fill(0);
+        let mut done = 0;
+        while done < segs.len() {
+            // Segments sharing an upper position never cross: query all, then insert.
+            let at = |k: usize| {
+                let i = if mirrored { segs.len() - 1 - k } else { k };
+                (i, segs[i].0, segs[i].1)
+            };
+            let upper = at(done).1;
+            let mut end = done;
+            while end < segs.len() && at(end).1 == upper {
+                let (i, _, lower) = at(end);
+                // Lower ends strictly beyond `lower`, against the sweep.
+                let mut x = if mirrored { lower } else { width - 1 - lower };
+                while x > 0 {
+                    count[i] += tree[x];
+                    x &= x - 1;
+                }
+                end += 1;
+            }
+            for k in done..end {
+                let lower = at(k).2;
+                let mut x = if mirrored { lower + 1 } else { width - lower };
+                while x <= width {
+                    tree[x] += 1;
+                    x += x & x.wrapping_neg();
+                }
+            }
+            done = end;
+        }
+    }
+    count.into_iter().max().unwrap_or(0)
+}
+
 /// Largest number of crossings on one segment between layers `l` and `l + 1`.
 fn max_edge_crossings(
     g: &LGraph,
@@ -669,21 +720,14 @@ fn max_edge_crossings(
     let Some(upper) = g.layers.get(l) else {
         return Ok(0);
     };
-    let segs: Vec<(usize, usize)> = upper
+    let mut segs: Vec<(usize, usize)> = upper
         .iter()
         .flat_map(|&u| g.down[u].iter().map(move |&w| (u, w)))
         .map(|(u, w)| (pos[u], pos[w]))
         .collect();
-    fuel.burn_optional((segs.len() * segs.len()) as u64 + 1)?;
-    let mut best = 0;
-    for &(a, b) in &segs {
-        let c = segs
-            .iter()
-            .filter(|&&(x, y)| (x < a && y > b) || (x > a && y < b))
-            .count();
-        best = best.max(c);
-    }
-    Ok(best)
+    let width = segs.iter().map(|s| s.1 + 1).max().unwrap_or(0);
+    fuel.burn_optional(crossing_cost(segs.len(), width))?;
+    Ok(max_segment_crossings(&mut segs, width))
 }
 
 /// Passes 2, 3 and 4 (optional). Every change is kept only if it lowers its objective,
@@ -1054,6 +1098,28 @@ mod tests {
     use crate::model::{Flowchart, Node, Shape, Style, Subgraph};
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn segment_crossing_sweep_matches_all_pairs() {
+        let mut rng = Lcg(7);
+        for _ in 0..2_000 {
+            let n = rng.next() % 40;
+            let width = 1 + rng.next() % 20;
+            let mut segs: Vec<(usize, usize)> = (0..n)
+                .map(|_| (rng.next() % 20, rng.next() % width))
+                .collect();
+            let pairs = segs
+                .iter()
+                .map(|&(a, b)| {
+                    segs.iter()
+                        .filter(|&&(x, y)| (x < a && y > b) || (x > a && y < b))
+                        .count()
+                })
+                .max()
+                .unwrap_or(0);
+            assert_eq!(max_segment_crossings(&mut segs, width), pairs, "{:?}", segs);
+        }
+    }
 
     struct Lcg(u64);
     impl Lcg {

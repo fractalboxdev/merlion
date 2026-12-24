@@ -10,6 +10,8 @@ pub struct Fuel {
     used: u64,
     /// Units held back for mandatory phases; optional passes may not dip into them.
     reserve: u64,
+    /// Whether optional work has been refused or skipped for lack of fuel.
+    short: bool,
 }
 
 impl Fuel {
@@ -18,6 +20,7 @@ impl Fuel {
             limit,
             used: 0,
             reserve: 0,
+            short: false,
         }
     }
 
@@ -27,6 +30,16 @@ impl Fuel {
 
     pub fn remaining(&self) -> u64 {
         self.limit.saturating_sub(self.used)
+    }
+
+    /// Whether any optional work was left out for lack of fuel (`I036`).
+    pub fn ran_short(&self) -> bool {
+        self.short
+    }
+
+    /// Records optional work skipped without a [`Fuel::burn_optional`] call.
+    pub fn mark_short(&mut self) {
+        self.short = true;
     }
 
     pub fn set_reserve(&mut self, units: u64) {
@@ -48,6 +61,7 @@ impl Fuel {
     pub fn burn_optional(&mut self, units: u64) -> Result<(), OutOfFuel> {
         let next = self.used.saturating_add(units);
         if next > self.limit.saturating_sub(self.reserve) {
+            self.short = true;
             return Err(OutOfFuel);
         }
         self.used = next;

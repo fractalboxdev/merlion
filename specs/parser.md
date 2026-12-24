@@ -150,6 +150,7 @@ The `fix` field lets an editor or an LLM loop apply the repair to the source tex
 | `I032` StylesheetRulesIgnored | Info | Count of stylesheet rules declaring no `--merlion-*` token |
 | `I033` ToneMasked | Info | A source `style` colour, or a `classDef` colour whose token the stylesheet leaves unset, overrides a stylesheet tone on the same element |
 | `I034` DiagnosticsTruncated | Info | Count of diagnostics past `limits.diagnostics`, which are counted rather than kept; always the last diagnostic |
+| `I036` LayoutFuelShort | Info | Optional layout work of a Mermaid diagram was left out for lack of fuel; a larger `fuel` may draw it better ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)) |
 | `I037` NeutralCalendarOrigin | Info | Gantt dates omit calendar components and use the Unix epoch origin instead of the current date |
 | `I038` TodayMarkerOmitted | Info | Gantt's live today marker is omitted for deterministic output |
 | `I039` AxisIntervalCoarsened | Info | An overly dense Gantt axis uses an aligned multiple of the requested interval; task dates stay unchanged |

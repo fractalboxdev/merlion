@@ -37,7 +37,7 @@ Four passes. Pass 1 is mandatory; passes 2, 3 and 4 are optional and stop when t
 
 1. **Layer sweeps.** Alternate downward and upward sweeps ordering each layer by the median of its neighbours' positions, with the barycenter as the tie-breaker, and stop after 24 sweeps or after 4 sweeps without improvement. Transpose adjacent nodes greedily after each sweep.
 2. **Exact refinement.** For each adjacent pair of layers with at most `k = 8` crossings between them, solve one-sided crossing minimisation exactly (the other layer fixed) by branch and bound over the pairwise crossing matrix, and keep the result if it lowers the total. One-sided crossing minimisation is fixed-parameter tractable in the number of crossings k, in O(φ^k · n²) time with φ the golden ratio (Dujmović and Whitesides, 2004); at k ≤ 8 the search stays small, and it draws fuel like every other pass. The engine refines one pair at a time and never solves more than two layers jointly: exact multi-layer minimisation has no subexponential algorithm for 5 or more layers unless the Exponential Time Hypothesis fails (Fomin et al., SODA 2026). The `k` threshold is a default to be tuned by the benchmark.
-3. **Local objective.** Keep an allowed adjacent-node swap when it lowers the maximum crossings on a single segment across the affected layer gaps and preserves the total. [ADR-0029](adr/0029-local-crossing-minimisation.md) records the choice of adjacent swaps.
+3. **Local objective.** Keep an allowed adjacent-node swap when it lowers the maximum crossings on a single segment across the affected layer gaps and preserves the total. [ADR-0029](adr/0029-local-crossing-minimisation.md) records the choice of adjacent swaps. The crossings per segment are counted with two sweeps over a Fenwick tree ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
 4. **Cluster sides.** A dummy node belongs to the lowest cluster that holds both ends of its edge, so it can sit on either side of each sibling cluster box in its layer. The sweeps place it beside a box by the position of one neighbour alone, and transposition and passes 2 and 3 never move it across a box. For each dummy, the pass tries every position that puts a different set of sibling boxes on its left. A position scores the crossings of the dummy's two segments with other segments, plus 2 for every cluster box a segment passes through: both layers hold the cluster, neither end is inside it, and the ends lie on opposite sides of it. Moving a dummy changes no other segment's crossings or boxes, so the score difference equals the drawing's. A move is kept when it lowers the score, the leftmost of equal scores wins, and rounds alternate downwards and upwards, at most 4, until one moves nothing. [ADR-0030](adr/0030-cluster-sides.md) records the choice.
 
 ### 4. Coordinate assignment
@@ -55,6 +55,8 @@ After coordinates are assigned, if the drawing's width exceeds `target_width`, t
 3. **`TB` / `BT` — split wide layers.** Layers are rows, so width grows with the widest layer. Split each layer wider than `target_width` into two sub-rows at the position that separates the fewest edges, inserting a pseudo-layer so that edges stay downward. Repeat under the same `max_aspect` rule as step 2.
 4. Reduce the label wrap width in steps of 20 px, down to 120 px, and lay out again.
 5. When nothing fits, no wrap, split or narrower label wrap is kept: the result is the step-1 drawing, wider than the container, and `<merlion-view>` handles it by zooming ([viewer.md](viewer.md)). A partial wrap or split that stays too wide routes edges around every wrap and splits layers into staircases, and costs more crossings, bends and edge length than zooming the whole drawing.
+
+A candidate that a lower bound on its width proves wider than `target_width` is not laid out, and a diagnostic `I036` reports a render whose optional work ran out of fuel ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
 
 Aspect ratio is a soft constraint, following ARCOL (Alsuwaykit et al., 2026).
 
@@ -78,7 +80,9 @@ a node or a label. Placement avoids cluster borders and other connectors;
 when no on-edge position clears them, a nearby position beside the connector takes
 priority over an overlapping position. Labelled layer gaps reserve two chip heights,
 marker space and the padding of crossed cluster boundaries. Placement is bounded by
-fuel; exhausted placement retains its best available position.
+fuel; exhausted placement retains its best available position. An edge with more
+than 64 obstacles nearby looks them up on a grid and draws one unit per box
+tested ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
 
 After unwrapped routing, adjacent-layer label chips that still collide form a group with separate slots. Only affected gaps gain the additional space those chips require. Each layout candidate permits one such repair, with a fuel limit equal to its first routing pass; without that fuel, the original candidate stands.
 
