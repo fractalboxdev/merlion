@@ -1,0 +1,6 @@
+gantt
+ dateFormat YYYY-MM-DD
+ excludes weekends
+ section s
+ T: t, 2026-01-01, 3d
+ U: after t, 1w

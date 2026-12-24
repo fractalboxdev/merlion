@@ -227,11 +227,54 @@ struct SubB {
     span: Span,
 }
 
+/// The first occurrence of each item, in order.
+pub(super) fn distinct(items: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    items
+        .into_iter()
+        .filter(|item| seen.insert(item.clone()))
+        .collect()
+}
+
+/// Adds `names` to an element's classes up to [`MAX_CLASSES`]; the index of the first
+/// name that did not fit. It stops there, so one element costs at most 2 × the cap.
+pub(super) fn add_classes(classes: &mut Vec<String>, names: &[String]) -> Option<usize> {
+    for (k, name) in names.iter().enumerate() {
+        if classes.contains(name) {
+            continue;
+        }
+        if classes.len() >= MAX_CLASSES {
+            return Some(k);
+        }
+        classes.push(name.clone());
+    }
+    None
+}
+
+/// Runs `add` (an [`add_classes`] on the element `id` names, if any) for every id, and
+/// returns the ids that dropped a class, ordered by the name that overflowed and then
+/// by id: the order in which `W020` is reported. `names` holds no duplicates.
+pub(super) fn add_classes_to_all<'a>(
+    ids: &'a [String],
+    names: &[String],
+    mut add: impl FnMut(&str, &[String]) -> Option<usize>,
+) -> Vec<&'a String> {
+    let mut over: Vec<(usize, usize, &String)> = ids
+        .iter()
+        .enumerate()
+        .filter_map(|(at, id)| add(id, names).map(|k| (k, at, id)))
+        .collect();
+    over.sort_unstable();
+    over.into_iter().map(|(_, _, id)| id).collect()
+}
+
 /// Statements about nodes that apply once every node is known, in source order.
 enum Op {
+    /// Every class for every id. Kept as two lists, not one op per pair: a statement of
+    /// n ids and m names would otherwise take n × m memory.
     Class {
-        id: String,
-        class: String,
+        ids: Vec<String>,
+        classes: Vec<String>,
     },
     Style {
         id: String,
@@ -291,6 +334,8 @@ struct P<'a, 'd> {
     sub_ids: BTreeSet<String>,
     stack: Vec<usize>,
     class_defs: Vec<ClassDef>,
+    /// Index into `class_defs` by name.
+    class_def_at: BTreeMap<String, usize>,
     default_link_style: Style,
     link_styles: Vec<(Vec<(usize, Span)>, Style)>,
     ops: Vec<Op>,
@@ -324,6 +369,7 @@ pub(crate) fn parse_flowchart(
         sub_ids: BTreeSet::new(),
         stack: Vec::new(),
         class_defs: Vec::new(),
+        class_def_at: BTreeMap::new(),
         default_link_style: Style::default(),
         link_styles: Vec::new(),
         ops: Vec::new(),
@@ -988,8 +1034,8 @@ impl P<'_, '_> {
         }
         for class in classes {
             self.ops.push(Op::Class {
-                id: id.clone(),
-                class,
+                ids: alloc::vec![id.clone()],
+                classes: alloc::vec![class],
             });
         }
         self.assign_subgraph(n);
@@ -1711,12 +1757,23 @@ impl P<'_, '_> {
         }
         let style = self.style_list();
         for name in valid {
-            match self.class_defs.iter_mut().find(|c| c.name == name) {
-                Some(existing) => existing.style.merge(&style),
-                None => self.class_defs.push(ClassDef {
-                    name,
-                    style: style.clone(),
-                }),
+            match self.class_def_at.get(&name) {
+                Some(&i) => {
+                    if let Some(existing) = self.class_defs.get_mut(i) {
+                        existing.style.merge(&style);
+                    }
+                }
+                None => {
+                    if self.class_defs.len() >= self.opts.limits.nodes {
+                        return Err(Stop::TooLarge("classes"));
+                    }
+                    self.class_def_at
+                        .insert(name.clone(), self.class_defs.len());
+                    self.class_defs.push(ClassDef {
+                        name,
+                        style: style.clone(),
+                    });
+                }
             }
         }
         Ok(())
@@ -1757,6 +1814,7 @@ impl P<'_, '_> {
         }
         let names = self.src.get(start..self.pos).unwrap_or("").to_string();
         let mut offset = start;
+        let mut classes = Vec::new();
         for name in names.split(',') {
             let (ns, ne) = (offset, offset + name.len());
             offset = ne + 1;
@@ -1772,13 +1830,12 @@ impl P<'_, '_> {
                 );
                 continue;
             }
-            for (id, _) in &ids {
-                self.ops.push(Op::Class {
-                    id: id.clone(),
-                    class: name.to_string(),
-                });
-            }
+            classes.push(name.to_string());
         }
+        self.ops.push(Op::Class {
+            ids: distinct(ids.into_iter().map(|(id, _)| id)),
+            classes: distinct(classes),
+        });
         Ok(())
     }
 
@@ -2210,37 +2267,34 @@ impl P<'_, '_> {
         let mut capped: BTreeSet<String> = BTreeSet::new();
         for op in core::mem::take(&mut self.ops) {
             match op {
-                Op::Class { id, class } => {
-                    let classes = if let Some(node) = by_id.get(&id).and_then(|&i| nodes.get_mut(i))
-                    {
-                        Some(&mut node.classes)
-                    } else if sub_by_id.contains_key(&id) {
-                        Some(&mut sub_look.entry(id.clone()).or_default().0)
-                    } else {
-                        edge_by_id
-                            .get(&id)
-                            .and_then(|&i| edges.get_mut(i))
-                            .map(|e| &mut e.classes)
-                    };
-                    let Some(classes) = classes else {
-                        continue;
-                    };
-                    if classes.contains(&class) {
-                        continue;
-                    }
-                    if classes.len() < MAX_CLASSES {
-                        classes.push(class);
-                    } else if capped.insert(id.clone()) {
-                        self.diags.emit(
-                            Severity::Warning,
-                            "W020",
-                            Span::default(),
-                            alloc::format!(
-                                "`{}` already has {} classes; further classes dropped",
-                                excerpt(&id),
-                                MAX_CLASSES
-                            ),
-                        );
+                Op::Class {
+                    ids,
+                    classes: names,
+                } => {
+                    let over = add_classes_to_all(&ids, &names, |id, names| {
+                        let classes =
+                            if let Some(node) = by_id.get(id).and_then(|&i| nodes.get_mut(i)) {
+                                &mut node.classes
+                            } else if sub_by_id.contains_key(id) {
+                                &mut sub_look.entry(id.into()).or_default().0
+                            } else {
+                                &mut edges.get_mut(*edge_by_id.get(id)?)?.classes
+                            };
+                        add_classes(classes, names)
+                    });
+                    for id in over {
+                        if capped.insert(id.clone()) {
+                            self.diags.emit(
+                                Severity::Warning,
+                                "W020",
+                                Span::default(),
+                                alloc::format!(
+                                    "`{}` already has {} classes; further classes dropped",
+                                    excerpt(id),
+                                    MAX_CLASSES
+                                ),
+                            );
+                        }
                     }
                 }
                 Op::Style { id, span, style } => {

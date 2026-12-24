@@ -1,0 +1,53 @@
+# The cargo-fuzz targets (specs/security.md#fuzzing): 5 minutes each on pull requests that touch
+# the renderer, 1 hour each nightly.
+name: Fuzz
+
+on:
+  pull_request:
+    paths: ["crates/merlion-render/**", "fuzz/**", ".github/workflows/fuzz.yml"]
+  schedule:
+    - cron: "41 1 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  NIGHTLY: nightly-2026-12-20
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [render, stylesheet, front_matter, init_directive, layout_hint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$NIGHTLY" --profile minimal
+      - name: Install cargo-fuzz
+        run: cargo "+$NIGHTLY" install cargo-fuzz --version 0.13.2 --locked
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_PER_TARGET: ${{ github.event_name == 'schedule' && '3600' || '300' }}
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          seeds="fuzz/seeds/$TARGET"
+          if [ "$TARGET" = render ]; then seeds="$seeds $(echo bench/corpus/compat*)"; fi
+          # shellcheck disable=SC2086
+          cargo "+$NIGHTLY" fuzz run "$TARGET" "fuzz/corpus/$TARGET" $seeds -- -max_total_time="$SECONDS_PER_TARGET"
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts

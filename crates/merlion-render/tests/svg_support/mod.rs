@@ -219,7 +219,7 @@ pub fn assert_safe(svg: &str, id: &str) {
         assert!(
             rest[i..].starts_with(&prefix),
             "external url: {}",
-            &rest[i..i + 30.min(rest.len() - i)]
+            rest[i..].chars().take(30).collect::<String>()
         );
         rest = &rest[i + 4..];
     }
@@ -299,4 +299,40 @@ pub fn assert_safe_style(css: &str, id: &str) {
         }
         rest = &r[2..];
     }
+}
+
+/// The SVG with what a browser only reads as inert text removed: character data outside
+/// `<style>`, and `data-*` and `aria-*` values. Source labels and ids may legitimately
+/// spell `url(` or `javascript:` there, which `assert_safe`'s substring checks would
+/// report. Text is escaped, so no markup can hide in what is removed; check
+/// well-formedness on the whole SVG first.
+pub fn markup_only(svg: &str) -> String {
+    let mut out = String::new();
+    let mut rest = svg;
+    while let Some(open) = rest.find('<') {
+        let end = open + rest[open..].find('>').expect("tag end") + 1;
+        let mut tag = &rest[open..end];
+        let in_style = tag == "<style>";
+        // Attribute values hold no `"`, so splitting on it alternates names and values.
+        while let Some((before, after)) = tag.split_once('"') {
+            out.push_str(before);
+            out.push('"');
+            let name = before.rsplit(' ').next().unwrap_or("");
+            let inert = name.starts_with("data-") || name.starts_with("aria-");
+            let (value, tail) = after.split_once('"').expect("closing quote");
+            if !inert {
+                out.push_str(value);
+            }
+            out.push('"');
+            tag = tail;
+        }
+        out.push_str(tag);
+        rest = &rest[end..];
+        if in_style {
+            let close = rest.find('<').expect("</style>");
+            out.push_str(&rest[..close]);
+            rest = &rest[close..];
+        }
+    }
+    out
 }

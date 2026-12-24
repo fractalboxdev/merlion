@@ -1,0 +1,25 @@
+# BASE-083: advisories, licences, bans and sources for every workspace crate
+# (specs/supply-chain.md#controls). CI runs `cargo deny check`.
+
+[advisories]
+version = 2
+yanked = "deny"
+# ttf-parser is unmaintained; the advisory reports no vulnerability. Only tools/fontgen uses it,
+# offline, on Inter files pinned by SHA-256. Ignores this id alone; move to skrifa to drop it.
+ignore = [{ id = "RUSTSEC-2026-0192", reason = "unmaintained, no vulnerability; fontgen only" }]
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
+unused-allowed-license = "allow"
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

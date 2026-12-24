@@ -37,7 +37,7 @@
 //! | `DividedRect`, `WindowPane`, `TaggedRect`, `LinedRect`, `TextBlock`, `BraceLeft`, `BraceRight`, `Braces`, `DataStore` | The `w × h` rectangle (bars, folds and braces lie inside it; `TextBlock` and `DataStore` draw no outline around it) |
 
 use crate::math::{abs, hypot, max, min, sqrt};
-use crate::model::{Flowchart, FontStyle, FontWeight, Node, Shape, Style};
+use crate::model::{ClassIndex, Flowchart, FontStyle, FontWeight, Node, Shape, Style};
 use crate::text::{TextStyle, Weight};
 
 /// Horizontal padding between the label box and a rectangular outline, per side.
@@ -539,9 +539,13 @@ pub fn boundary_toward(shape: Shape, w: f64, h: f64, dx: f64, dy: f64) -> (f64, 
 
 /// The node's own style over its classes' styles, in `class` order (a later class wins).
 pub fn effective_style(chart: &Flowchart, node: &Node) -> Style {
+    merged_style(&ClassIndex::new(&chart.class_defs), node)
+}
+
+fn merged_style(classes: &ClassIndex, node: &Node) -> Style {
     let mut style = Style::default();
     for class in &node.classes {
-        for def in chart.class_defs.iter().filter(|d| &d.name == class) {
+        for def in classes.named(class) {
             style.merge(&def.style);
         }
     }
@@ -552,7 +556,12 @@ pub fn effective_style(chart: &Flowchart, node: &Node) -> Style {
 /// Text style of a node label: SemiBold when the node style or one of its classes sets a
 /// bold weight, italic likewise.
 pub fn text_style(chart: &Flowchart, node: &Node, font_size: f64) -> TextStyle {
-    style_to_text(&effective_style(chart, node), font_size)
+    text_style_in(&ClassIndex::new(&chart.class_defs), node, font_size)
+}
+
+/// [`text_style`] over an index built once, for a caller that measures every node.
+pub(crate) fn text_style_in(classes: &ClassIndex, node: &Node, font_size: f64) -> TextStyle {
+    style_to_text(&merged_style(classes, node), font_size)
 }
 
 pub fn style_to_text(style: &Style, font_size: f64) -> TextStyle {

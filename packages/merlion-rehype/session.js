@@ -14,6 +14,23 @@ const DEFAULTS = { width: 720, strict: false, source: "details", viewer: true, f
 const text = (value) => ({ type: "text", value });
 const el = (tagName, properties, children) => ({ type: "element", tagName, properties, children });
 
+/**
+ * The text of a captured rest of line without its trailing blanks. The patterns capture
+ * to the end of the line and trim here: a lazy `(.*?)[ \t]*$` backtracks quadratically
+ * over a long run of blanks.
+ */
+const trimEndBlanks = (s) => {
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === " " || s[end - 1] === "\t")) end--;
+  return s.slice(0, end);
+};
+
+/** The value of the first match of `pattern`, whose one group runs to the end of the line. */
+const lineValue = (pattern, source) => {
+  const m = pattern.exec(source);
+  return m ? trimEndBlanks(m[1]) : "";
+};
+
 const unquote = (s) => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) : s);
 
 /** Quadrant metadata uses case-insensitive statements and the last value wins. */
@@ -28,8 +45,8 @@ const quadrantTitles = (source) => {
       description = false;
       line = line.slice(end + 1);
     }
-    while (line.trim()) {
-      line = line.trimStart();
+    // `trimStart` only: `trim` would rescan trailing blanks once per `;` statement.
+    while ((line = line.trimStart())) {
       if (line.startsWith("%%")) break;
       const t = /^title(?:[ \t]+(.*)|$)/i.exec(line);
       if (t) { title = (t[1] ?? "").trim(); break; }
@@ -72,20 +89,21 @@ export const diagramTitle = (source) => {
     return t && !t.startsWith("%%");
   });
   const h = header?.trim() ?? "";
-  const title = fm && /^title[ \t]*:[ \t]*(.*?)[ \t]*$/m.exec(fm[1]);
-  const fallback = title && title[1] ? unquote(title[1]) : null;
+  const fmTitle = fm ? lineValue(/^title[ \t]*:[ \t]*(.*)$/m, fm[1]) : "";
+  const fallback = fmTitle ? unquote(fmTitle) : null;
   if (/^quadrantChart(?:\s|;|$)/.test(h)) {
     const start = body.indexOf(header) + header.indexOf("quadrantChart") + "quadrantChart".length;
     const { title, acc } = quadrantTitles(body.slice(start));
-    const fmAcc = fm && /^accTitle[ \t]*:[ \t]*(.*?)[ \t]*$/m.exec(fm[1]);
-    const accessible = fmAcc && fmAcc[1] ? unquote(fmAcc[1]) : null;
+    const fmAcc = fm ? lineValue(/^accTitle[ \t]*:[ \t]*(.*)$/m, fm[1]) : "";
+    const accessible = fmAcc ? unquote(fmAcc) : null;
     return (acc ?? accessible ?? title ?? fallback) || null;
   }
-  const acc = /^[ \t]*accTitle[ \t]*:[ \t]*(.*?)[ \t]*$/m.exec(source);
-  if (acc && acc[1]) return acc[1];
+  const acc = lineValue(/^[ \t]*accTitle[ \t]*:[ \t]*(.*)$/m, source);
+  if (acc) return acc;
   if (/^gantt(?:\s|$)/i.test(h)) {
-    const ganttTitle = /^[ \t]*title[ \t]+(.+?)[ \t]*$/m.exec(body);
-    if (ganttTitle) return ganttTitle[1];
+    // The first title line with any text.
+    const ganttTitle = lineValue(/^[ \t]*title[ \t]+([^ \t\r\n\u2028\u2029].*)$/m, body);
+    if (ganttTitle) return ganttTitle;
   }
   return fallback;
 };

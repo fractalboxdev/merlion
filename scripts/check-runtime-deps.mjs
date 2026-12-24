@@ -25,16 +25,27 @@ export const checkCrates = ({ workspace_root, packages }) => {
   return problems;
 };
 
+// A published package ships what "files" names and nothing else (specs/supply-chain.md), so
+// every package needs the list, with at least one entry that is not a `!` exclusion.
+export const checkPackage = (file, { dependencies, files }) => {
+  const problems = [];
+  if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies) || Object.keys(dependencies).length) {
+    problems.push(`${file}: "dependencies" must be {}`);
+  }
+  const listed = Array.isArray(files) && files.every((f) => typeof f === "string" && f !== "");
+  if (!listed || !files.some((f) => !f.startsWith("!"))) {
+    problems.push(`${file}: "files" must be a non-empty allow-list`);
+  }
+  return problems;
+};
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const metadata = execFileSync("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], { cwd: root, encoding: "utf8" });
   const problems = checkCrates(JSON.parse(metadata));
   for (const entry of readdirSync(join(root, "packages"), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const file = `packages/${entry.name}/package.json`;
-    const { dependencies } = JSON.parse(readFileSync(join(root, file), "utf8"));
-    if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies) || Object.keys(dependencies).length) {
-      problems.push(`${file}: "dependencies" must be {}`);
-    }
+    problems.push(...checkPackage(file, JSON.parse(readFileSync(join(root, file), "utf8"))));
   }
   for (const problem of problems) console.error(problem);
   if (problems.length) process.exitCode = 1;

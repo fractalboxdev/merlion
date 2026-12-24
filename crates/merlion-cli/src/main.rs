@@ -32,7 +32,8 @@ fn main() -> ExitCode {
 }
 
 fn usage_error(msg: &str) -> u8 {
-    eprintln!("merlion: {msg}\n\n{}", args::USAGE);
+    // The message can quote an argument or a path.
+    eprintln!("merlion: {}\n\n{}", printable(msg), args::USAGE);
     2
 }
 
@@ -134,6 +135,11 @@ fn display(path: Option<&Path>) -> String {
     path.map_or_else(|| "<stdin>".to_string(), |p| p.display().to_string())
 }
 
+/// A path for a message on the terminal: a hostile file name must not drive it.
+fn shown(path: &Path) -> String {
+    printable(&path.display().to_string())
+}
+
 /// Where inputs may be read from: paths are checked like hint paths
 /// (specs/integrations.md#file-handling).
 #[derive(Clone, Copy)]
@@ -147,7 +153,7 @@ fn read_input(path: Option<&Path>, cap: u64, guard: ReadGuard) -> Result<Input, 
     let name = display(path);
     let resolved = match path {
         Some(p) => Some(fsio::guard_read(p, guard.cwd, guard.follow).map_err(|msg| {
-            eprintln!("merlion: {name}: refusing to read: {msg}");
+            eprintln!("merlion: {}: refusing to read: {msg}", printable(&name));
         })?),
         None => None,
     };
@@ -157,14 +163,14 @@ fn read_input(path: Option<&Path>, cap: u64, guard: ReadGuard) -> Result<Input, 
         None => io::stdin().lock().take(cap + 1).read_to_end(&mut buf),
     };
     if let Err(e) = res {
-        eprintln!("merlion: {name}: cannot read: {e}");
+        eprintln!("merlion: {}: cannot read: {e}", printable(&name));
         return Err(());
     }
     if buf.len() as u64 > cap {
         return Ok(Input::TooLarge);
     }
     String::from_utf8(buf).map(Input::Text).map_err(|_| {
-        eprintln!("merlion: {name}: input is not UTF-8");
+        eprintln!("merlion: {}: input is not UTF-8", printable(&name));
     })
 }
 
@@ -264,7 +270,7 @@ fn guard_or_report(path: &Path, cwd: &Path, follow: bool) -> Option<PathBuf> {
     match fsio::guard_target(path, cwd, follow) {
         Ok(p) => Some(p),
         Err(msg) => {
-            eprintln!("merlion: {}: refusing to write: {msg}", path.display());
+            eprintln!("merlion: {}: refusing to write: {msg}", shown(path));
             None
         }
     }
@@ -274,7 +280,7 @@ fn write_or_report(target: &Path, bytes: &[u8]) -> bool {
     match fsio::atomic_write(target, bytes) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("merlion: {}: cannot write: {e}", target.display());
+            eprintln!("merlion: {}: cannot write: {e}", shown(target));
             false
         }
     }
@@ -319,7 +325,10 @@ fn options(r: &RenderArgs, palette: Option<Palette>) -> RenderOptions {
 fn load_hint(path: &Path, cwd: &Path, follow: bool) -> Result<Option<String>, ()> {
     let name = path.display().to_string();
     let resolved = fsio::guard_read(path, cwd, follow).map_err(|msg| {
-        eprintln!("merlion: {name}: refusing to read hint: {msg}");
+        eprintln!(
+            "merlion: {}: refusing to read hint: {msg}",
+            printable(&name)
+        );
     })?;
     let ignored = |why: String| {
         print_diagnostics(
@@ -479,7 +488,7 @@ fn render_batch(r: &RenderArgs, base: &RenderOptions, dir: &Path, cwd: &Path, st
             .filter(|p| p.is_file())
             .collect(),
         Err(e) => {
-            eprintln!("merlion: {}: cannot read directory: {e}", dir.display());
+            eprintln!("merlion: {}: cannot read directory: {e}", shown(dir));
             return status.failed = true;
         }
     };
@@ -582,7 +591,7 @@ fn load_stylesheet(
         let resolved = match fsio::guard_read(p, guard.cwd, guard.follow) {
             Ok(r) => r,
             Err(msg) => {
-                eprintln!("merlion: {name}: refusing to read: {msg}");
+                eprintln!("merlion: {}: refusing to read: {msg}", printable(&name));
                 status.failed = true;
                 return None;
             }
@@ -767,7 +776,7 @@ fn apply_fixes(
             };
             let ok = write_or_report(&target, fixed.as_bytes());
             if ok {
-                eprintln!("merlion: {}: applied {applied} fix(es)", path.display());
+                eprintln!("merlion: {}: applied {applied} fix(es)", shown(path));
             }
             ok
         }

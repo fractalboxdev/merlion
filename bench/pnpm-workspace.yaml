@@ -1,0 +1,6 @@
+# bench installs on its own with `--ignore-workspace`, which skips this file: its overrides and
+# install-script allowlist are in package.json, and .npmrc repeats the release age.
+packages: []
+
+# BASE-082: a new version resolves only after 72 h (minutes).
+minimumReleaseAge: 4320

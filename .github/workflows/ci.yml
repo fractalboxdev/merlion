@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A new advisory can affect an unchanged tree.
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -18,6 +21,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  security:
+    # The scanners of shachi's security gate (.shachi-ci.json runs the gate itself, which lives
+    # in a private repository), plus dependency advisories. Versions match the gate's bundle.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install gitleaks, zizmor and cargo-deny, pinned by SHA-256
+        run: |
+          fetch() {
+            curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/$1" "$2"
+            echo "$3  $RUNNER_TEMP/$1" | sha256sum --check --strict
+          }
+          mkdir -p "$RUNNER_TEMP/bin"
+          fetch gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          fetch zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+          fetch deny.tgz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
+          tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Secrets in history
+        run: gitleaks git --no-banner --redact .
+      - name: Workflow audit
+        run: zizmor --offline .
+      - run: rustup toolchain install --profile minimal
+      - name: Rust advisories, licences, bans and sources
+        run: |
+          cargo deny check
+          cargo deny --manifest-path fuzz/Cargo.toml check
+      - run: corepack enable
+      - name: npm advisories, both lockfiles
+        run: |
+          pnpm audit
+          pnpm audit --dir bench --ignore-workspace
+
   rust:
     runs-on: ubuntu-latest
     steps:
@@ -38,6 +83,50 @@ jobs:
         # merlion-render has an empty [dependencies] table; merlion-cli and merlion-wasm
         # depend on merlion-render only; every npm package has "dependencies": {}.
         run: node scripts/check-runtime-deps.mjs
+
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup component add llvm-tools-preview
+      - name: Install cargo-llvm-cov, pinned by SHA-256
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/llvm-cov.tgz" https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
+          echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $RUNNER_TEMP/llvm-cov.tgz" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/llvm-cov.tgz" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Rust line coverage, at least 94%
+        run: cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 94
+
+  msrv:
+    # Cargo.toml's rust-version, which the published crates promise.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85 --profile minimal
+      - run: cargo +1.85 check --locked -p merlion-render -p merlion-cli
+
+  platforms:
+    # Release builds the CLI for these; its file handling differs per OS.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # Fixtures are compared byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked -p merlion-render -p merlion-cli
 
   wasm-js:
     runs-on: ubuntu-latest

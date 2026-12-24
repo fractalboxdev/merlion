@@ -1,6 +1,7 @@
 //! Diagram model: the parser's output and the input to measure, layout and draw
 //! (specs/architecture.md#pipeline). One variant per diagram type.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -359,6 +360,47 @@ pub struct Subgraph {
     /// `style <subgraph id> …`; it styles the cluster box and title only.
     pub style: Style,
     pub span: Span,
+}
+
+/// `classDef`s by name, so an element looks up the classes it carries instead of
+/// scanning every definition.
+#[derive(Default)]
+pub(crate) struct ClassIndex<'a> {
+    defs: &'a [ClassDef],
+    by_name: BTreeSet<(&'a str, usize)>,
+}
+
+impl<'a> ClassIndex<'a> {
+    pub(crate) fn new(defs: &'a [ClassDef]) -> Self {
+        let by_name = defs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.name.as_str(), i))
+            .collect();
+        ClassIndex { defs, by_name }
+    }
+
+    /// The definitions of `name`.
+    pub(crate) fn named<'s>(&'s self, name: &'s str) -> impl Iterator<Item = &'a ClassDef> + 's {
+        self.by_name
+            .range((name, 0)..=(name, usize::MAX))
+            .filter_map(|&(_, i)| self.defs.get(i))
+    }
+
+    /// The definitions of any of `names`, each once, in definition order.
+    pub(crate) fn any_of(&self, names: &[String]) -> Vec<&'a ClassDef> {
+        let mut at: Vec<usize> = names
+            .iter()
+            .flat_map(|n| {
+                self.by_name
+                    .range((n.as_str(), 0)..=(n.as_str(), usize::MAX))
+                    .map(|&(_, i)| i)
+            })
+            .collect();
+        at.sort_unstable();
+        at.dedup();
+        at.into_iter().filter_map(|i| self.defs.get(i)).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

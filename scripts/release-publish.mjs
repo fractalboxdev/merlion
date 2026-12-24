@@ -61,7 +61,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     verifyAssets(TAG, (name) => readFileSync(join(process.argv[3], name)), readFileSync("packages/merlion-wasm/merlion.wasm"));
   } else if (process.argv[2] === "crates") {
     await publishCrates(TAG.slice(1), published, (name) =>
-      execFileSync("cargo", ["publish", "--locked", "-p", name], { stdio: "inherit" }));
+      // The pack job verified the packaged sources; nothing compiles with the token set.
+      execFileSync("cargo", ["publish", "--locked", "--no-verify", "-p", name], { stdio: "inherit" }));
   } else {
     throw new Error("Expected verify or crates");
   }

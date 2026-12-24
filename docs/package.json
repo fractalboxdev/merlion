@@ -16,17 +16,17 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.10",
-    "@astrojs/markdown-satteri": "0.4.1",
+    "@astrojs/markdown-satteri": "0.5.0",
     "@astrojs/starlight": "0.42.2",
     "@fractalboxdev/merlion-astro": "workspace:*",
     "@fractalboxdev/merlion-rehype": "workspace:*",
     "@fractalboxdev/merlion-themes": "workspace:*",
     "@fractalboxdev/merlion-view": "workspace:*",
     "@fractalboxdev/merlion-wasm": "workspace:*",
-    "astro": "7.3.3",
+    "astro": "7.5.2",
     "cookie": "2.0.1",
     "starlight-links-validator": "0.26.0",
     "typescript": "5.9.3",
-    "wrangler": "4.136.2"
+    "wrangler": "4.176.0"
   }
 }

@@ -24,7 +24,7 @@ use crate::diag::{Diagnostics, Severity, Span};
 use crate::layout::state::ClusterOrigin;
 use crate::layout::{StateLayout, CLUSTER_PAD};
 use crate::model::state::{StateKind, StateMachine};
-use crate::model::Stroke;
+use crate::model::{ClassIndex, Stroke};
 use crate::numfmt::push_num;
 use crate::options::{FontMode, RenderOptions};
 
@@ -201,7 +201,7 @@ fn push_state(out: &mut String, cx: &StateCtx, i: usize, diags: &mut Diagnostics
     let _ = write!(out, " data-merlion-rank=\"{}\"", rank);
     let _ = write!(out, " id=\"{}-n{}\">", cx.base.id, i);
 
-    let mut paint = super::node_paint(chart, node, cx.base.roles.node(i), &cx.base.light);
+    let mut paint = super::node_paint(node, cx.base.roles.node(i), &cx.base.light);
     if draws_in_ink(kind) {
         paint.fill = cx.base.light.lit(Role::Fg);
         paint.stroke = cx.base.light.lit(Role::NodeBorder);
@@ -226,7 +226,7 @@ fn push_state(out: &mut String, cx: &StateCtx, i: usize, diags: &mut Diagnostics
         g.y + crate::layout::measure::label_offset(node.shape, g.w, g.h, g.label.height),
         "merlion-label",
         &paint.text,
-        &super::node_detail(chart, node, cx.base.roles.node(i), &cx.base.light, &paint),
+        &super::node_detail(node, cx.base.roles.node(i), &cx.base.light, &paint),
     );
     out.push_str("</g>");
     if href.is_some() {
@@ -265,7 +265,7 @@ fn push_transition(out: &mut String, cx: &StateCtx, ei: usize) {
     let _ = write!(out, " data-merlion-index=\"{}\"", index);
     let _ = write!(out, " id=\"{}-e{}\">", cx.base.id, index);
     let d = super::path::edge_d(&g.points, cx.base.opts.edge_style);
-    let paint = super::edge_paint(chart, e, cx.base.roles.edge(ei), &cx.base.light);
+    let paint = super::edge_paint(e, cx.base.roles.edge(ei), &cx.base.light);
     super::push_edge_path(out, &cx.base, ei, e, &d, &paint);
     super::push_edge_label(out, g, &paint.text, &cx.base.light);
     out.push_str("</g>\n");
@@ -294,7 +294,7 @@ fn push_composite_open(out: &mut String, cx: &StateCtx, si: usize) {
     let Some(g) = cx.base.geom.clusters.get(si) else {
         return;
     };
-    let paint = super::cluster_paint(cx.base.chart, sg, cx.base.roles.cluster(si), &cx.base.light);
+    let paint = super::cluster_paint(sg, cx.base.roles.cluster(si), &cx.base.light);
     out.push_str("<rect class=\"merlion-cluster-box\"");
     attr_num(out, "x", finite(g.x));
     attr_num(out, "y", finite(g.y));
@@ -494,12 +494,15 @@ pub fn draw_state(
     // Literal tables and roles: the lowered graph is a flowchart, so every rule of
     // specs/svg-output.md applies to it unchanged.
     let builtins = super::active_builtins(chart);
-    let light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
-    let dark = opts
+    let mut light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
+    let mut dark = opts
         .palette
         .as_ref()
         .and_then(|p| p.dark.as_ref())
         .map(|d| Layer::new(Some(d), builtins));
+    for layer in core::iter::once(&mut light).chain(dark.as_mut()) {
+        layer.defs = ClassIndex::new(&chart.class_defs);
+    }
     let roles = super::Roles::new(
         chart,
         super::auto::enabled(chart, opts.auto_tone).then_some(light.builtins.as_slice()),

@@ -2,6 +2,7 @@
 resolver = "2"
 members = ["crates/merlion-render", "crates/merlion-cli", "crates/merlion-wasm", "tools/fontgen"]
 default-members = ["crates/merlion-render", "crates/merlion-cli"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.7.1"

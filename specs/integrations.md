@@ -33,7 +33,7 @@ merlion --version
 
 ### File handling
 
-The CLI runs in CI against repositories it doesn't control, so every write assumes the tree is hostile.
+The CLI runs in CI against repositories it doesn't control, so every write assumes the tree is hostile. Every file name, path and argument printed to stderr has its control and bidirectional formatting characters escaped, so a hostile name can't drive the terminal or forge a line of output.
 
 - Every write (`-o`, `--outline`, `--fix`) goes to a temporary file in the target's directory, is flushed, and is renamed over the target. The rename replaces a symbolic link rather than writing through it, and a crash never leaves a half-written file.
 - Unless `--follow-symlinks` is given, the CLI refuses to read an input or a hint from, or write to, a path that is a symbolic link or whose resolved directory lies outside the current working directory. This covers `render`, `check`, `outline` and `css` inputs, `--css` stylesheets, Markdown files, and every `--batch` directory entry; a symbolic link in a `--batch` directory is skipped. A link planted in the tree therefore cannot echo a file from outside it (`/proc/self/environ`, a credentials file) into CI logs through a diagnostic. Standard input is always read.
