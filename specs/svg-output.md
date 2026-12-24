@@ -74,6 +74,7 @@ Mermaid style statements are free-form CSS in the source. The parser reads each 
 | `font-style` | `normal`, `italic` |
 
 - Any other property or value is dropped with `W010 StyleRejected` (an `Error` under `strict`).
+- A diagram declares at most `limits.nodes` (2,000) distinct `classDef` names; one more is `E004 TooLarge`.
 - A `classDef` name must match `[A-Za-z_][A-Za-z0-9_-]{0,63}`; otherwise the statement is dropped with `W011 ClassNameRejected`. It is emitted as the class `merlion-c-{name}`, so it can't collide with the host page's classes.
 - Source-style rules target the shapes and `text` elements inside the class (`#{id} .merlion-c-{name} text { … }`), which is more specific than the text reset below, so a source `font-weight` or `color` applies. On an edge, the stroke properties apply to the path and `color` to the label.
 - A `classDef` colour reads a per-class token with the source literal as fallback: `fill: var(--merlion-c-{name}-fill, <literal>)`, and likewise `--merlion-c-{name}-stroke` for `stroke` and `--merlion-c-{name}-color` for `color`. The presentation attribute carries the literal. A stylesheet ([Stylesheet](#stylesheet)) or the host page re-themes the class by setting the token on `:root`, a `[data-theme]` block or the role; unset, the literal shows. The embedded style reads these tokens and never declares them. Other `classDef` properties, and every `style` and `linkStyle` value, are literals.

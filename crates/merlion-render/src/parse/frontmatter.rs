@@ -5,6 +5,7 @@
 //! multi-document markers and duplicate keys are rejected, which rules out
 //! alias-expansion attacks. The caller reports a rejection as `E011`.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -111,7 +112,7 @@ pub fn parse_yaml(
         let Some(top) = stack.last_mut() else {
             return fail("inconsistent indentation");
         };
-        if top.has_key(&key) {
+        if !top.keys.insert(key.clone()) {
             return Err(FrontMatterError {
                 start: k_start,
                 end: k_end,
@@ -148,6 +149,8 @@ pub fn parse_yaml(
 struct Frame {
     indent: usize,
     entries: Vec<Entry>,
+    /// The keys of `entries` and of `pending`, for the duplicate check.
+    keys: BTreeSet<String>,
     /// A key whose value is on the following, more indented lines.
     pending: Option<(String, usize, usize)>,
 }
@@ -157,6 +160,7 @@ impl Frame {
         Frame {
             indent,
             entries: Vec::new(),
+            keys: BTreeSet::new(),
             pending: None,
         }
     }
@@ -171,11 +175,6 @@ impl Frame {
                 value: Value::Null,
             });
         }
-    }
-
-    fn has_key(&self, key: &str) -> bool {
-        self.entries.iter().any(|e| e.key == key)
-            || self.pending.as_ref().is_some_and(|(k, _, _)| k == key)
     }
 }
 

@@ -223,8 +223,8 @@ struct P<'a, 'd> {
     stack: Vec<Frame>,
     autonumber: Option<Autonumber>,
     messages: u32,
-    /// Items that take a row: messages, notes, fragments and activations. `limits.edges`
-    /// bounds them together, so a document cannot draw more rows than it declares
+    /// Items that take a row: messages, notes, fragments, fragment sections and
+    /// activations. `limits.edges` bounds them together, so a document cannot draw more rows than it declares
     /// messages (specs/sequence.md#diagnostics).
     rows: u32,
     /// `create`d participants waiting for the message that names them.
@@ -941,6 +941,10 @@ impl P<'_, '_> {
             .stack
             .iter()
             .rposition(|f| matches!(f.kind, FrameKind::Fragment { .. }));
+        if at.is_some() {
+            // A section draws its own band, so it takes a row like any other item.
+            self.charge_row()?;
+        }
         match at.and_then(|i| self.stack.get_mut(i)) {
             Some(Frame {
                 kind:

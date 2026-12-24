@@ -492,8 +492,11 @@ fn batch_prints_one_json_line_per_file() {
     let out = stdout(&o);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 2, "{out}");
+    // The path is native, so its separator is JSON-escaped on Windows.
+    let first = Path::new("corpus").join("a.mmd");
+    let first = first.display().to_string().replace('\\', "\\\\");
     assert!(
-        lines[0].starts_with(r#"{"file":"corpus/a.mmd","ok":"#),
+        lines[0].starts_with(&format!(r#"{{"file":"{first}","ok":"#)),
         "{out}"
     );
     assert!(lines[1].contains(r#""ok":false,"micros":"#), "{out}");

@@ -47,7 +47,7 @@ use core::fmt::Write;
 use crate::diag::{Diagnostics, Severity, Span};
 use crate::geometry::{EdgeGeom, Geometry};
 use crate::ids;
-use crate::model::{Arrow, Edge, Flowchart, Node, Stroke, Style};
+use crate::model::{Arrow, ClassIndex, Edge, Flowchart, Node, Stroke, Style};
 use crate::numfmt::push_num;
 use crate::options::{FontMode, RenderOptions};
 
@@ -111,6 +111,8 @@ struct Layer<'a> {
     builtins: Vec<&'static BuiltIn>,
     /// Each palette tone's index in cascade order, by (cluster, role name).
     tone_at: BTreeMap<(bool, &'a str), usize>,
+    /// The chart's `classDef`s by name; empty for diagrams that carry none.
+    defs: ClassIndex<'a>,
 }
 
 /// The built-in roles a diagram gets: a `classDef` of the same name replaces one.
@@ -134,6 +136,7 @@ impl<'a> Layer<'a> {
             palette,
             builtins,
             tone_at,
+            defs: ClassIndex::default(),
         }
     }
 
@@ -564,13 +567,10 @@ impl Paint {
 
     /// Applies the `classDef` styles of `roles`, in `classDef` order (the rule order); a
     /// palette value for a class token replaces the source literal.
-    fn class_defs(&mut self, chart: &Flowchart, roles: &[String], with_fill: bool, layer: &Layer) {
+    fn class_defs(&mut self, roles: &[String], with_fill: bool, layer: &Layer) {
         let sets =
             |c: &Option<crate::model::Color>| c.as_ref().and_then(color::color_css).is_some();
-        for cd in &chart.class_defs {
-            if !roles.contains(&cd.name) {
-                continue;
-            }
+        for cd in layer.defs.any_of(roles) {
             self.style(&cd.style, with_fill);
             if with_fill && sets(&cd.style.fill) {
                 if let Some(v) = layer.class_value(&cd.name, ClassProp::Fill) {
@@ -753,7 +753,7 @@ fn push_node(out: &mut String, cx: &Ctx, i: usize, diags: &mut Diagnostics) {
     }
     let rank = if g.rank > MAX_RANK { MAX_RANK } else { g.rank };
     let _ = write!(out, " data-merlion-rank=\"{}\">", rank);
-    let paint = node_paint(cx.chart, node, cx.roles.node(i), &cx.light);
+    let paint = node_paint(node, cx.roles.node(i), &cx.light);
     out.push_str("<path class=\"merlion-shape\"");
     attr(out, "d", &shapes::shape_d(node.shape, g.x, g.y, g.w, g.h));
     attr(out, "fill", &paint.fill);
@@ -770,7 +770,7 @@ fn push_node(out: &mut String, cx: &Ctx, i: usize, diags: &mut Diagnostics) {
         g.y + crate::layout::measure::label_offset(node.shape, g.w, g.h, g.label.height),
         "merlion-label",
         &paint.text,
-        &node_detail(cx.chart, node, cx.roles.node(i), &cx.light, &paint),
+        &node_detail(node, cx.roles.node(i), &cx.light, &paint),
     );
     out.push_str("</g>");
     if href.is_some() {
@@ -788,13 +788,7 @@ fn has_detail_lines(geom: &Geometry) -> bool {
 
 /// The literal fill of a node's detail lines: its text colour when a source `color` (its
 /// `style`, or a `classDef` it carries) sets that colour, else the muted detail colour.
-fn node_detail(
-    chart: &Flowchart,
-    node: &Node,
-    roles: &[String],
-    layer: &Layer,
-    paint: &Paint,
-) -> String {
+fn node_detail(node: &Node, roles: &[String], layer: &Layer, paint: &Paint) -> String {
     let sets = |c: &Option<crate::model::Color>| {
         c.as_ref()
             .filter(|c| **c != crate::model::Color::None)
@@ -802,10 +796,11 @@ fn node_detail(
             .is_some()
     };
     let source = sets(&node.style.color)
-        || chart
-            .class_defs
+        || layer
+            .defs
+            .any_of(roles)
             .iter()
-            .any(|cd| roles.contains(&cd.name) && sets(&cd.style.color));
+            .any(|cd| sets(&cd.style.color));
     if source {
         paint.text.clone()
     } else {
@@ -813,7 +808,7 @@ fn node_detail(
     }
 }
 
-fn node_paint(chart: &Flowchart, node: &Node, roles: &[String], layer: &Layer) -> Paint {
+fn node_paint(node: &Node, roles: &[String], layer: &Layer) -> Paint {
     let mut p = Paint {
         fill: layer.lit(Role::NodeBg),
         stroke: layer.lit(Role::NodeBorder),
@@ -828,12 +823,12 @@ fn node_paint(chart: &Flowchart, node: &Node, roles: &[String], layer: &Layer) -
         TONE_FILL,
         Role::NodeText,
     );
-    p.class_defs(chart, roles, true, layer);
+    p.class_defs(roles, true, layer);
     p.style(&node.style, true);
     p
 }
 
-fn edge_paint(chart: &Flowchart, e: &Edge, roles: &[String], layer: &Layer) -> Paint {
+fn edge_paint(e: &Edge, roles: &[String], layer: &Layer) -> Paint {
     let mut p = Paint {
         fill: String::from("none"),
         stroke: layer.lit(Role::Edge),
@@ -841,17 +836,12 @@ fn edge_paint(chart: &Flowchart, e: &Edge, roles: &[String], layer: &Layer) -> P
         dash: (e.stroke == Stroke::Dotted).then(|| String::from("3 3")),
     };
     p.roles(layer, Kind::Edge, roles, Role::Edge, 0, Role::Fg);
-    p.class_defs(chart, roles, false, layer);
+    p.class_defs(roles, false, layer);
     p.style(&e.style, false);
     p
 }
 
-fn cluster_paint(
-    chart: &Flowchart,
-    sg: &crate::model::Subgraph,
-    roles: &[String],
-    layer: &Layer,
-) -> Paint {
+fn cluster_paint(sg: &crate::model::Subgraph, roles: &[String], layer: &Layer) -> Paint {
     let mut p = Paint {
         fill: layer.lit(Role::ClusterBg),
         stroke: layer.lit(Role::ClusterBorder),
@@ -866,7 +856,7 @@ fn cluster_paint(
         TONE_CLUSTER_FILL,
         Role::Fg,
     );
-    p.class_defs(chart, roles, true, layer);
+    p.class_defs(roles, true, layer);
     p.style(&sg.style, true);
     p
 }
@@ -918,7 +908,7 @@ fn push_edge(out: &mut String, cx: &Ctx, ei: usize) {
         out.push_str(" data-merlion-wrap=\"true\"");
     }
     out.push('>');
-    let paint = edge_paint(cx.chart, e, cx.roles.edge(ei), &cx.light);
+    let paint = edge_paint(e, cx.roles.edge(ei), &cx.light);
     push_edge_path(out, cx, ei, e, &d, &paint);
     push_edge_label(out, g, &paint.text, &cx.light);
     out.push_str("</g>\n");
@@ -1016,7 +1006,7 @@ fn push_cluster_open(out: &mut String, cx: &Ctx, si: usize) {
     attr_num(out, "width", nonneg(g.w));
     attr_num(out, "height", nonneg(g.h));
     attr_num(out, "rx", CLUSTER_RADIUS);
-    let paint = cluster_paint(cx.chart, sg, cx.roles.cluster(si), &cx.light);
+    let paint = cluster_paint(sg, cx.roles.cluster(si), &cx.light);
     attr(out, "fill", &paint.fill);
     attr(out, "stroke", &paint.stroke);
     attr(out, "stroke-width", &stroke_attr(&cx.light.table));
@@ -1167,11 +1157,10 @@ fn tone_masked(chart: &Flowchart, roles: &Roles, layer: &Layer) -> bool {
     }
     let masks = |roles: &[String], own: &Style| {
         colours(own).iter().any(|(_, c)| color::is_fixed(c))
-            || chart.class_defs.iter().any(|cd| {
-                roles.contains(&cd.name)
-                    && colours(&cd.style).iter().any(|(p, c)| {
-                        color::is_fixed(c) && layer.class_value(&cd.name, *p).is_none()
-                    })
+            || layer.defs.any_of(roles).iter().any(|cd| {
+                colours(&cd.style)
+                    .iter()
+                    .any(|(p, c)| color::is_fixed(c) && layer.class_value(&cd.name, *p).is_none())
             })
     };
     let node = chart.nodes.iter().enumerate().any(|(i, n)| {
@@ -1213,6 +1202,7 @@ fn source_rules(
     let values = |name: &str| {
         [ClassProp::Fill, ClassProp::Stroke, ClassProp::Color].map(|p| layer.class_value(name, p))
     };
+    let edge_roles: BTreeSet<&String> = roles.edge.iter().flatten().collect();
     for cd in &chart.class_defs {
         if !color::is_valid_class_name(&cd.name) {
             continue;
@@ -1226,7 +1216,7 @@ fn source_rules(
         };
         let class = alloc::format!(".merlion-c-{}", cd.name);
         src.add(&class, &cd.style, ".merlion-shape", true, Some(&token));
-        if roles.edge.iter().any(|r| r.contains(&cd.name)) {
+        if edge_roles.contains(&cd.name) {
             let body = color::shape_decls(&cd.style, false, Some(&token));
             if !body.is_empty() {
                 src.rules.push(SourceRule {
@@ -1344,12 +1334,15 @@ pub fn draw_flowchart(
 
     // Literal tables: the built-in defaults, or the palette's light and dark tables.
     let builtins = active_builtins(chart);
-    let light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
-    let dark = opts
+    let mut light = Layer::new(opts.palette.as_ref().map(|p| &p.light), builtins.clone());
+    let mut dark = opts
         .palette
         .as_ref()
         .and_then(|p| p.dark.as_ref())
         .map(|d| Layer::new(Some(d), builtins));
+    for layer in core::iter::once(&mut light).chain(dark.as_mut()) {
+        layer.defs = ClassIndex::new(&chart.class_defs);
+    }
     let roles = Roles::new(
         chart,
         auto::enabled(chart, opts.auto_tone).then_some(light.builtins.as_slice()),

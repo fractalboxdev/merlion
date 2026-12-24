@@ -38,19 +38,27 @@ Limits on input size, declared and layered graph size, layer count, nesting dept
 
 ## Fuzzing
 
-Each hand-written parser has its own `cargo-fuzz` target, plus one for the whole pipeline. CI runs every target for 5 minutes per pull request that touches its code and for 1 hour nightly, from a committed seed corpus that includes the `compat` diagrams.
+Each hand-written parser has its own `cargo-fuzz` target, plus one for the whole pipeline. The targets live in `fuzz/`, a crate outside the workspace with its own lockfile and `deny.toml`, built with a nightly toolchain. Seeds are committed in `fuzz/seeds/<target>/`; the `compat` diagrams are passed to a run as further seed directories:
 
-| Target | Property checked |
-|---|---|
-| `parse_flowchart` and one per diagram type | No panic; every `Repair` fix applied to the source parses without that diagnostic |
-| `front_matter` | No panic; subset violations return `E011` |
-| `init_directive` | No panic; limits return `E012` |
-| `layout_hint` | No panic; any rejected hint returns `I022` |
-| `render` | Takes (source, stylesheet) pairs. No panic; output is well-formed XML; output contains none of the forbidden elements, attributes or selectors; the embedded style contains no `<`, `&` or `\`, every rule starts with an allowed prefix, and it declares no custom property other than `--merlion-tone` and `--merlion-dash`; every `url(#…)` names an id defined in the same SVG |
-| `stylesheet` | No panic; limits return `E013`; `compile(to_css(compile(x))) == compile(x)`; every emitted selector matches an allowed shape and every value the token's grammar |
-| `lsp_message` | No panic; oversized or deeply nested messages are rejected before allocating for the body |
-| `markdown_fences` | No panic; block boundaries round-trip |
+```sh
+cargo +nightly-2026-12-20 fuzz run render fuzz/corpus/render fuzz/seeds/render bench/corpus/compat* -- -max_total_time=300
+```
+
+CI (`.github/workflows/fuzz.yml`) runs every existing target for 5 minutes per pull request that touches the renderer and for 1 hour nightly.
+
+On stable Rust, `crates/merlion-render/tests/pipeline_mutation.rs` and `stylesheet_fuzz.rs` run a fixed set of mutated inputs through the same checks in every `cargo test`.
+
+| Target | Status | Property checked |
+|---|---|---|
+| `parse_flowchart` and one per diagram type | Planned | No panic; every `Repair` fix applied to the source parses without that diagnostic |
+| `front_matter` | In `fuzz/` | No panic; subset violations return `E011` |
+| `init_directive` | In `fuzz/` | No panic; limits return `E012` |
+| `layout_hint` | In `fuzz/` | No panic; any rejected hint returns `I022` |
+| `render` | In `fuzz/` | Takes (source, stylesheet) pairs. No panic; output is well-formed XML; output contains none of the forbidden elements, attributes or selectors; the embedded style contains no `<`, `&` or `\`, every rule starts with an allowed prefix, and it declares no custom property other than `--merlion-tone` and `--merlion-dash`; every `url(#…)` names an id defined in the same SVG |
+| `stylesheet` | In `fuzz/` | No panic; limits return `E013`; `compile(to_css(compile(x))) == compile(x)`; every emitted selector matches an allowed shape and every value the token's grammar |
+| `lsp_message` | Planned | No panic; oversized or deeply nested messages are rejected before allocating for the body |
+| `markdown_fences` | Planned | No panic; block boundaries round-trip |
 
 ## Reporting
 
-TODO(owner): the security contact and disclosure policy, published as `SECURITY.md` at the repository root before the first release.
+Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).

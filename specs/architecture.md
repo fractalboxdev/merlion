@@ -80,6 +80,8 @@ Byte-identical output on x86-64, arm64 and wasm32 rests on these rules:
 | Input size | 1 MiB | `TooLarge` |
 | Declared nodes / edges | 2,000 / 4,000 | `TooLarge` |
 | State-diagram notes | 2,000 | `TooLarge` |
+| Distinct `classDef` names (flowchart, state diagram, quadrant chart) | The declared-node limit, 2,000 | `TooLarge` |
+| Sequence rows: messages, notes, activations, fragments and fragment sections | The declared-edge limit, 4,000 | `TooLarge` |
 | Layered graph: nodes plus dummy nodes, after layer assignment | 20,000 | `TooLarge` |
 | Layer count | 500 | `TooLarge` |
 | Nesting depth: subgraphs / front matter / `%%{init}%%` | 64 | `Error` `E010` / `E011` / `E012` ([parser.md](parser.md#codes)) |

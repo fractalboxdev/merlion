@@ -7,12 +7,13 @@
 //! in one column. A component therefore moves only when a component declared before
 //! it in the same row changes size.
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::geometry::{ClusterGeom, EdgeGeom, Geometry, NodeGeom, Point};
 use crate::math::max;
-use crate::model::Flowchart;
+use crate::model::{ClassDef, ClassIndex, Flowchart};
 use crate::options::Direction;
 use crate::text::LabelLayout;
 
@@ -127,8 +128,24 @@ pub fn components(chart: &Flowchart) -> Option<Vec<Component>> {
     Some(comps)
 }
 
+/// The `classDef`s the nodes of `c` carry: all that laying the component out reads.
+/// Copying every definition into every component costs components × definitions.
+fn used_class_defs(chart: &Flowchart, classes: &ClassIndex, c: &Component) -> Vec<ClassDef> {
+    let names: Vec<String> = c
+        .nodes
+        .iter()
+        .flat_map(|&v| chart.nodes[v].classes.iter().cloned())
+        .collect();
+    classes.any_of(&names).into_iter().cloned().collect()
+}
+
 /// The flowchart of one component in direction `dir`, with indices renumbered.
-pub fn sub_chart(chart: &Flowchart, c: &Component, dir: Direction) -> Flowchart {
+pub(crate) fn sub_chart(
+    chart: &Flowchart,
+    classes: &ClassIndex,
+    c: &Component,
+    dir: Direction,
+) -> Flowchart {
     let mut node_map = vec![usize::MAX; chart.nodes.len()];
     for (i, &v) in c.nodes.iter().enumerate() {
         node_map[v] = i;
@@ -180,7 +197,7 @@ pub fn sub_chart(chart: &Flowchart, c: &Component, dir: Direction) -> Flowchart 
         nodes,
         edges,
         subgraphs,
-        class_defs: chart.class_defs.clone(),
+        class_defs: used_class_defs(chart, classes, c),
         default_link_style: chart.default_link_style.clone(),
     }
 }

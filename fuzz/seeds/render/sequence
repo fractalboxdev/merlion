@@ -1,0 +1,6 @@
+sequenceDiagram
+ participant a
+ a->>+b: hi
+ loop twice
+  b-->>-a: yo
+ end

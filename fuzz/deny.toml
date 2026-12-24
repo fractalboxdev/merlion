@@ -1,0 +1,22 @@
+# `cargo deny --manifest-path fuzz/Cargo.toml check`: the root deny.toml, plus the one
+# licence libfuzzer-sys adds (libFuzzer's own). Nothing here reaches a published artifact.
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0"]
+exceptions = [{ name = "libfuzzer-sys", allow = ["NCSA"] }]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

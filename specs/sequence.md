@@ -151,7 +151,7 @@ Codes shared with flowcharts keep their meaning: `E002`, `E004`, `E010`, `E011`,
 
 Every repair carries a `fix` that edits the source, as in flowcharts. An implicit participant is **not** repaired: `R005`'s flowchart reasoning (an undeclared edge endpoint often hides a typo) does not hold here, because declaring participants only to name them is not idiomatic in sequence diagrams.
 
-Limits reuse the fields of `options::Limits`: `nodes` bounds participants, `edges` bounds messages, `nesting` bounds fragment depth. Exceeding `nodes` or `edges` is `E004 TooLarge`; exceeding `nesting` is `E010`.
+Limits reuse the fields of `options::Limits`: `nodes` bounds participants, `edges` bounds messages, `nesting` bounds fragment depth. Every item that takes a row (message, note, activation, fragment and each `else`, `and` or `option` section) counts against `edges` together, because each one grows the drawing. Exceeding `nodes` or `edges` is `E004 TooLarge`; exceeding `nesting` is `E010`.
 
 ## Layout
 

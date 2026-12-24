@@ -24,18 +24,28 @@ case "${1:-}" in
     ;;
 esac
 
+# Where cargo writes. A relative CARGO_TARGET_DIR is relative to the caller's directory,
+# so it is made absolute before leaving it.
+target_dir=${CARGO_TARGET_DIR:-$root/target}
+case "$target_dir" in
+  /*) ;;
+  *) target_dir="$(pwd)/$target_dir" ;;
+esac
+
 cd "$root"
 # One flag per variable entry, so a checkout path with spaces stays one argument.
 CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$root=."
 export CARGO_ENCODED_RUSTFLAGS
 
 if [ "$mode" = "release" ]; then
+  CARGO_TARGET_DIR="$target_dir"
+  export CARGO_TARGET_DIR
   cargo build --locked --profile release-wasm --target wasm32-unknown-unknown -p merlion-wasm
-  cp target/wasm32-unknown-unknown/release-wasm/merlion_wasm.wasm "$pkg_dir/merlion.wasm"
+  cp "$target_dir/wasm32-unknown-unknown/release-wasm/merlion_wasm.wasm" "$pkg_dir/merlion.wasm"
   node "$pkg_dir/scripts/record-sha256.mjs" "$pkg_dir"
 else
   # A separate target dir keeps the feature build from invalidating the release one.
-  CARGO_TARGET_DIR="$root/target/wasm-test-trap"
+  CARGO_TARGET_DIR="$target_dir/wasm-test-trap"
   export CARGO_TARGET_DIR
   cargo build --locked --profile release-wasm --target wasm32-unknown-unknown \
     -p merlion-wasm --features test-trap

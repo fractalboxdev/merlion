@@ -1,0 +1,6 @@
+stateDiagram-v2
+ [*] --> a
+ state a {
+  b --> c
+ }
+ note right of a : n

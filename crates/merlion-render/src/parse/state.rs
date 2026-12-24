@@ -31,7 +31,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use super::cursor::LineIndex;
-use super::flowchart::MAX_CLASSES;
+use super::flowchart::{add_classes, add_classes_to_all, distinct, MAX_CLASSES};
 use super::label::{self, QuoteScan};
 use super::{link, style, ParseOptions, Stop};
 use crate::diag::{excerpt, Diagnostic, Diagnostics, Fix, Severity, Span};
@@ -237,9 +237,10 @@ struct Frame {
 /// Statements about states that apply once every state and every generated id is known,
 /// in source order.
 enum Op {
+    /// Every class for every id (as in flowcharts, one op per statement).
     Class {
-        id: String,
-        class: String,
+        ids: Vec<String>,
+        classes: Vec<String>,
     },
     Style {
         id: String,
@@ -281,6 +282,8 @@ struct P<'a, 'd> {
     scopes: Vec<Scope>,
     stack: Vec<Frame>,
     class_defs: Vec<ClassDef>,
+    /// Index into `class_defs` by name.
+    class_def_at: BTreeMap<String, usize>,
     ops: Vec<Op>,
 }
 
@@ -315,6 +318,7 @@ pub(crate) fn parse_state(
         }],
         stack: Vec::new(),
         class_defs: Vec::new(),
+        class_def_at: BTreeMap::new(),
         ops: Vec::new(),
     };
     p.header_direction();
@@ -623,8 +627,8 @@ impl P<'_, '_> {
                 let i = self.state_ref(&id, span)?;
                 for c in classes {
                     self.ops.push(Op::Class {
-                        id: id.clone(),
-                        class: c,
+                        ids: alloc::vec![id.clone()],
+                        classes: alloc::vec![c],
                     });
                 }
                 Ok(i)
@@ -1072,8 +1076,8 @@ impl P<'_, '_> {
         let i = self.state_ref(&id, span)?;
         for c in classes {
             self.ops.push(Op::Class {
-                id: id.clone(),
-                class: c,
+                ids: alloc::vec![id.clone()],
+                classes: alloc::vec![c],
             });
         }
         if let Some((s, e)) = described {
@@ -1355,8 +1359,8 @@ impl P<'_, '_> {
         let state = self.state_ref(&id, span)?;
         for c in classes {
             self.ops.push(Op::Class {
-                id: id.clone(),
-                class: c,
+                ids: alloc::vec![id.clone()],
+                classes: alloc::vec![c],
             });
         }
         let (raw, text_start, text_end, stmt_end) = match colon {
@@ -1522,12 +1526,23 @@ impl P<'_, '_> {
         let names = self.name_list("classDef")?;
         let style = self.style_list();
         for name in names {
-            match self.class_defs.iter_mut().find(|c| c.name == name) {
-                Some(existing) => existing.style.merge(&style),
-                None => self.class_defs.push(ClassDef {
-                    name,
-                    style: style.clone(),
-                }),
+            match self.class_def_at.get(&name) {
+                Some(&i) => {
+                    if let Some(existing) = self.class_defs.get_mut(i) {
+                        existing.style.merge(&style);
+                    }
+                }
+                None => {
+                    if self.class_defs.len() >= self.opts.limits.nodes {
+                        return Err(Stop::TooLarge("classes"));
+                    }
+                    self.class_def_at
+                        .insert(name.clone(), self.class_defs.len());
+                    self.class_defs.push(ClassDef {
+                        name,
+                        style: style.clone(),
+                    });
+                }
             }
         }
         Ok(())
@@ -1561,14 +1576,10 @@ impl P<'_, '_> {
     fn class_stmt(&mut self) -> Result<(), Stop> {
         let ids = self.id_list("class")?;
         let names = self.name_list("the state ids")?;
-        for name in names {
-            for (id, _) in &ids {
-                self.ops.push(Op::Class {
-                    id: id.clone(),
-                    class: name.clone(),
-                });
-            }
-        }
+        self.ops.push(Op::Class {
+            ids: distinct(ids.into_iter().map(|(id, _)| id)),
+            classes: distinct(names),
+        });
         Ok(())
     }
 
@@ -1832,25 +1843,23 @@ impl P<'_, '_> {
         let mut capped: BTreeSet<String> = BTreeSet::new();
         for op in core::mem::take(&mut self.ops) {
             match op {
-                Op::Class { id, class } => {
-                    let Some(s) = by_id.get(&id).and_then(|&i| self.states.get_mut(i)) else {
-                        continue;
-                    };
-                    if s.classes.contains(&class) {
-                        continue;
-                    }
-                    if s.classes.len() < MAX_CLASSES {
-                        s.classes.push(class);
-                    } else if capped.insert(id.clone()) {
-                        self.diags.emit(
-                            Severity::Warning,
-                            "W020",
-                            Span::default(),
-                            alloc::format!(
-                                "`{}` already has {MAX_CLASSES} classes; further classes dropped",
-                                excerpt(&id)
-                            ),
-                        );
+                Op::Class { ids, classes } => {
+                    let over = add_classes_to_all(&ids, &classes, |id, names| {
+                        let state = self.states.get_mut(*by_id.get(id)?)?;
+                        add_classes(&mut state.classes, names)
+                    });
+                    for id in over {
+                        if capped.insert(id.clone()) {
+                            self.diags.emit(
+                                Severity::Warning,
+                                "W020",
+                                Span::default(),
+                                alloc::format!(
+                                    "`{}` already has {MAX_CLASSES} classes; further classes dropped",
+                                    excerpt(id)
+                                ),
+                            );
+                        }
                     }
                 }
                 Op::Style { id, span, style } => {

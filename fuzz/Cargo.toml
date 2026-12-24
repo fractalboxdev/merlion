@@ -1,0 +1,52 @@
+# cargo-fuzz targets (specs/security.md#fuzzing). Outside the workspace: it needs a
+# nightly toolchain, and libfuzzer-sys never enters the workspace lockfile.
+[package]
+name = "merlion-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+merlion-render = { path = "../crates/merlion-render" }
+
+[[bin]]
+name = "render"
+path = "fuzz_targets/render.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stylesheet"
+path = "fuzz_targets/stylesheet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "front_matter"
+path = "fuzz_targets/front_matter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "init_directive"
+path = "fuzz_targets/init_directive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layout_hint"
+path = "fuzz_targets/layout_hint.rs"
+test = false
+doc = false
+bench = false

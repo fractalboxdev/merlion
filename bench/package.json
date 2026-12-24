@@ -13,28 +13,34 @@
   },
   "devDependencies": {
     "@effect/cli": "0.77.2",
-    "@effect/cluster": "0.60.2",
-    "@effect/experimental": "0.61.1",
-    "@effect/platform": "0.97.2",
+    "@effect/cluster": "0.60.5",
+    "@effect/experimental": "0.61.2",
+    "@effect/platform": "0.97.4",
     "@effect/platform-node": "0.108.2",
     "@effect/printer": "0.51.0",
     "@effect/printer-ansi": "0.51.0",
-    "@effect/rpc": "0.76.2",
-    "@effect/sql": "0.52.1",
+    "@effect/rpc": "0.76.4",
+    "@effect/sql": "0.52.2",
     "@effect/typeclass": "0.41.0",
     "@effect/vitest": "0.30.0",
     "@effect/workflow": "0.19.1",
     "@types/node": "22.20.4",
-    "effect": "3.22.2",
+    "effect": "3.22.6",
     "mermaid": "12.0.0",
     "playwright": "1.63.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "3.2.7"
+    "vitest": "4.1.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "lodash-es@<4.18.1": "4.18.1",
+      "katex@<0.18.2": "0.18.2",
+      "toml@<5.0.1": "5.0.1",
+      "vite@>=7.0.0 <7.3.8": "7.3.8"
+    }
   }
 }

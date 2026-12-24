@@ -2,14 +2,28 @@
   "version": 1,
   "runs": [
     {
+      "recipe": "security-gate",
+      "checkName": "shachi/security-gate",
+      "triggers": ["pull_request", "push", "dispatch"],
+      "params": {
+        "bundleDir": "policies/bundle",
+        "exceptions": "posture-exceptions.yaml"
+      }
+    },
+    {
       "recipe": "check",
       "checkName": "shachi/ci",
       "triggers": ["dispatch"],
       "params": {
         "steps": [
+          { "label": "cargo-deny", "command": "cargo deny check", "dependsOn": [] },
+          { "label": "cargo-deny-fuzz", "command": "cargo deny --manifest-path fuzz/Cargo.toml check", "dependsOn": [] },
+          { "label": "npm-audit", "command": "pnpm audit && pnpm audit --dir bench --ignore-workspace", "dependsOn": [] },
           { "label": "format", "command": "cargo fmt --all --check", "dependsOn": [] },
           { "label": "clippy", "command": "cargo clippy --workspace --all-targets --locked -- -D warnings", "dependsOn": [] },
           { "label": "rust-test", "command": "cargo test --workspace --locked", "dependsOn": ["clippy"] },
+          { "label": "coverage", "command": "cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 94", "dependsOn": ["rust-test"], "timeoutSec": 1800 },
+          { "label": "msrv", "command": "cargo +1.85 check --locked -p merlion-render -p merlion-cli", "dependsOn": ["rust-test"] },
           { "label": "wasm-debug", "command": "cargo build --locked -p merlion-wasm --target wasm32-unknown-unknown", "dependsOn": ["rust-test"] },
           { "label": "runtime-deps", "command": "node scripts/check-runtime-deps.mjs", "dependsOn": [] },
           { "label": "shellcheck", "command": "shellcheck scripts/*.sh packages/*/scripts/*.sh", "dependsOn": [] },

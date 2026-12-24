@@ -1,0 +1,10 @@
+title: "a"
+displayMode: compact
+config:
+  theme: dark
+  gantt:
+    topAxis: true
+    axisFormat: "%d"
+  flowchart: {}
+  layout: elk
+x: [a, b]

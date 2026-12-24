@@ -20,7 +20,7 @@ use crate::diag::Diagnostics;
 use crate::fuel::{Fuel, OutOfFuel};
 use crate::geometry::{chip_size, EdgeGeom, EdgeLabelGeom, Geometry, NodeGeom, Point};
 use crate::math::{abs, clamp, hypot, max, min, sin_cos_deg};
-use crate::model::{Flowchart, Node, Reserve, Shape, Stroke};
+use crate::model::{ClassIndex, Flowchart, Node, Reserve, Shape, Stroke};
 use crate::options::RenderOptions;
 use crate::text::{self, LabelLayout, TextStyle, Weight};
 
@@ -526,11 +526,12 @@ fn measure_ring(
     let mut cost: u64 = 0;
     let mut node = Vec::with_capacity(ring.members.len());
     let mut label = Vec::with_capacity(ring.members.len());
+    let classes = ClassIndex::new(&chart.class_defs);
     for &v in &ring.members {
         let n = &chart.nodes[v];
         let l = if n.shape.draws_label() {
             cost = cost.saturating_add(bytes(&n.label));
-            let style = measure::text_style(chart, n, font_size);
+            let style = measure::text_style_in(&classes, n, font_size);
             widen(text::layout_node_label(&n.label, &style, wrap, diags))
         } else {
             LabelLayout::default()

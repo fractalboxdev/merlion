@@ -133,14 +133,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  pack:
+    # Installs, tests and packs with read-only permissions, so no dependency runs in the
+    # job that can publish or sign (specs/supply-chain.md#releases).
     needs: [verify, build, build-cli]
     runs-on: ubuntu-24.04
-    environment: release
     permissions:
-      contents: write # the GitHub release
-      id-token: write # build attestations, npm and crates.io trusted publishing
-      attestations: write
+      contents: read
     env:
       MERLION_RELEASE: "1"
     steps:
@@ -152,8 +151,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: npm with trusted publishing (OIDC needs npm 11.5.1 or later)
-        run: npm install --global --ignore-scripts npm@11.21.3
+          package-manager-cache: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: wasm-*
@@ -171,17 +169,13 @@ jobs:
           cp packages/merlion-wasm/merlion.wasm "$RUNNER_TEMP/cli/"
           (cd "$RUNNER_TEMP/cli" && sha256sum merlion.wasm merlion-* > SHA256SUMS)
           node scripts/release-publish.mjs verify "$RUNNER_TEMP/cli"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: packages/merlion-wasm/merlion.wasm
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/cli/merlion-*
       - run: corepack enable
       - name: Install workspace (no install scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Package tests over the release merlion.wasm
         run: pnpm --filter "./packages/*" test
+      - name: Verify the crates build from their packaged sources
+        run: cargo package --locked -p merlion-render -p merlion-cli
       - name: Pack
         # pnpm pack rewrites workspace: ranges to the released version.
         run: |
@@ -189,6 +183,60 @@ jobs:
           for dir in $packages; do
             pnpm --dir "$dir" pack --pack-destination "$RUNNER_TEMP/dist"
           done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/cli
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [verify, pack]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # build attestations, npm and crates.io trusted publishing
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal
+      # Node 24 ships npm 11.5.1 or later, which trusted publishing needs.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/cli
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/dist
+      - name: Verify the downloaded assets against SHA256SUMS
+        run: |
+          cp "$RUNNER_TEMP/cli/merlion.wasm" packages/merlion-wasm/merlion.wasm
+          node scripts/release-publish.mjs verify "$RUNNER_TEMP/cli"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: packages/merlion-wasm/merlion.wasm
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/cli/merlion-*
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/dist/*.tgz

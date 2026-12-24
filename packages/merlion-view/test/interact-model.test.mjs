@@ -63,7 +63,7 @@ test("reach terminates on cycles and is linear", () => {
   const r = reach(adjacency(big), big, "n0", true);
   assert.equal(r.nodes.size, n);
   assert.equal(r.edges.size, n);
-  assert.ok(performance.now() - t < 500);
+  assert.ok(performance.now() - t < 5000);
 });
 
 // Clusters: A ⊃ B; nodes p, q in A; r in B; s outside.

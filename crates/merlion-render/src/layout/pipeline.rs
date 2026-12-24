@@ -24,6 +24,7 @@ use crate::diag::{Diagnostics, Severity, Span};
 use crate::fuel::{Fuel, OutOfFuel};
 use crate::geometry::{chip_size, ClusterGeom, EdgeGeom, EdgeLabelGeom, Geometry, NodeGeom, Point};
 use crate::math::{abs, clamp, hypot, max, min};
+use crate::model::ClassIndex;
 use crate::model::{Arrow, Flowchart, Reserve};
 use crate::options::{Direction, DirectionOption, EdgeStyle, RenderOptions};
 use crate::text::{self, LabelLayout, TextStyle, Weight};
@@ -199,6 +200,7 @@ fn remeasure(
     fuel: &mut Fuel,
 ) -> Result<Meas, OutOfFuel> {
     let mut m = prev.clone();
+    let classes = ClassIndex::new(&chart.class_defs);
     for (v, node) in chart.nodes.iter().enumerate() {
         let Some(old) = m.node_label.get(v) else {
             continue;
@@ -207,7 +209,7 @@ fn remeasure(
             continue;
         }
         fuel.burn_optional(measure_cost(core::iter::once(node.label.as_str())))?;
-        let style = measure::text_style(chart, node, o.font_size);
+        let style = measure::text_style_in(&classes, node, o.font_size);
         let l = measured(o, text::layout_label(&node.label, &style, wrap, diags));
         if let Some(sz) = m.size.get_mut(v) {
             *sz = measure::node_size(node.shape, l.width, l.height);
@@ -250,8 +252,9 @@ fn measure_all(chart: &Flowchart, o: &Opts, wrap: f64, diags: &mut Diagnostics) 
     let clean_label = |l: LabelLayout| measured(o, l);
     let mut node_label = Vec::with_capacity(chart.nodes.len());
     let mut size = Vec::with_capacity(chart.nodes.len());
+    let classes = ClassIndex::new(&chart.class_defs);
     for node in &chart.nodes {
-        let style = measure::text_style(chart, node, o.font_size);
+        let style = measure::text_style_in(&classes, node, o.font_size);
         let l = if node.fixed_size.is_none() && node.shape.draws_label() {
             clean_label(text::layout_node_label(&node.label, &style, wrap, diags))
         } else {
@@ -2251,6 +2254,7 @@ fn run_packed(
         Some(d) if o.auto => d,
         _ => chart.direction,
     };
+    let classes = ClassIndex::new(&chart.class_defs);
     let lay_out = |dir: Direction,
                    fit_components: bool,
                    fuel: &mut Fuel,
@@ -2268,7 +2272,7 @@ fn run_packed(
             ..opts.clone()
         };
         for c in comps {
-            let sub = pack::sub_chart(chart, c, dir);
+            let sub = pack::sub_chart(chart, &classes, c, dir);
             geoms.push(run_one(
                 &sub,
                 &sub_opts,

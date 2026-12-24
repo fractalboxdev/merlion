@@ -1,0 +1,10 @@
+# BASE-003 exceptions, read by shachi's security gate (.shachi-ci.json). Each entry names an owner,
+# a compensating control and an expiry; an expired entry counts as a fail.
+# BASE-120: CI installs from the public npm registry with no registry proxy.
+- repo: fractalboxdev/merlion
+  control: BASE-120
+  owner: person:debuggingfuture
+  compensating_control: >-
+    Frozen lockfiles, install scripts off, a 72 h minimum release age, and no publish or
+    signing credential in any job that installs dependencies.
+  expires: 2027-03-01

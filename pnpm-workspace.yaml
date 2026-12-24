@@ -2,3 +2,19 @@ packages:
   - packages/*
   - bench
   - docs
+
+onlyBuiltDependencies:
+  - esbuild
+
+# BASE-082: a new version resolves only after 72 h (minutes).
+minimumReleaseAge: 4320
+
+# Patched versions of transitive dev dependencies whose parents still pin an affected range.
+# Remove an entry once its parent accepts the patched version (`pnpm why -r <name>`).
+overrides:
+  "lodash-es@<4.18.1": 4.18.1
+  "katex@<0.18.2": 0.18.2
+  "toml@<5.0.1": 5.0.1
+  "css-what@<8.1.0": 8.1.0
+  "domutils@<4.1.0": 4.1.0
+  "parse5@<8.1.1": 8.1.1
