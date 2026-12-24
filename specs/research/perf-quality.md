@@ -4,8 +4,9 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 
 ## Performance
 
-Items 1–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md), [ADR-0032](../adr/0032-node-wasm-module.md)). Still open from items 2–6:
+Items 1–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md), [ADR-0032](../adr/0032-node-wasm-module.md)). Still open:
 
+- The Node module (item 1) saves no time on builds of up to about 100 diagrams, where V8 has not yet optimised it. `opt-level = "s"` was faster from about 10 diagrams up in the same measurements ([ADR-0032](../adr/0032-node-wasm-module.md)).
 - Label placement among hundreds of edges at one node or node pair still scans every nearby box; several hundred parallel labelled edges still exhaust the default fuel and overlap (now reported as `I036`). A uniform grid was slower on parallel edges.
 - Layer maps and architecture maps do not emit `I036`.
 - A 500-node DAG and a 500-node cyclic graph still reach the default fuel.

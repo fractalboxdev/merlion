@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { initSync, render, renderChart, renderLayerMap, renderArchitecture } from "../index.js";
+import { initSync, render, check, compileStylesheet, renderChart, renderLayerMap, renderArchitecture } from "../index.js";
 
 const fixtures = new URL("../../../crates/merlion-render/tests/fixtures/", import.meta.url);
 const load = (name) => new WebAssembly.Module(readFileSync(new URL(`../${name}`, import.meta.url)));
@@ -38,6 +38,21 @@ for (const depth of [64, 65]) {
   cases.push([`states ${depth} deep`, render, `stateDiagram-v2\n${open((i) => `state s${i} {`)}\na --> b\n--\nc --> d\n${close("}")}\n`]);
 }
 
+// The rehype plugin also compiles stylesheets with the Node module, and renders with the
+// compiled palette.
+const stylesheet = readFileSync(new URL("stylesheets/themes-with-roles.css", fixtures), "utf8");
+const themed = (source) => {
+  const compiled = compileStylesheet(stylesheet);
+  assert.ok(compiled.palette, "the stylesheet fixture compiles");
+  return [compiled, render(source, { palette: compiled.palette, font: "embed" })];
+};
+const flowchart = "flowchart LR\n  a[One]:::ok -->|go| b\n";
+cases.push(["compiled stylesheet and its palette", themed, flowchart]);
+cases.push(["rejected stylesheet", compileStylesheet, ":root { --merlion-bg: url(x); }"]);
+cases.push(["check", check, "flowchart LR\n  a --> \n  b[\n"]);
+// Running out of fuel depends on the charges, never on the build.
+cases.push(["out of fuel", (source) => render(source, { fuel: 50 }), flowchart]);
+
 const results = (module) => {
   initSync(module);
   return cases.map(([, draw, source]) => draw(source));
@@ -49,6 +64,7 @@ test("the Node module returns what the browser module returns", () => {
   for (const [i, [name]] of cases.entries()) assert.deepEqual(actual[i], expected[i], name);
   // A trap returns the same `E001` result from both, which would compare equal.
   for (const [i, [name]] of cases.entries()) {
-    assert.ok(!actual[i].diagnostics.some((d) => d.code === "E001"), `${name} trapped`);
+    const diagnostics = [actual[i]].flat().flatMap((r) => (Array.isArray(r) ? r : (r.diagnostics ?? [r])));
+    assert.ok(!diagnostics.some((d) => d.code === "E001"), `${name} trapped`);
   }
 });
