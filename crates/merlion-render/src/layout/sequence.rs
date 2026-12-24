@@ -1358,23 +1358,19 @@ pub fn layout_sequence(
         if wrap <= MIN_WRAP_WIDTH {
             break;
         }
-        // Each re-measurement is optional work, charged per byte.
         // The bound only falls as the wrap narrows, so ask this measurement first.
         if wrap == o.wrap_width && never_fits(seq, &o, &m) {
             // After the first miss, the narrowest wrap: when even its narrowest
-            // columns are too wide, no wrap fits.
-            if fuel.burn_optional(bytes).is_err() {
+            // columns are too wide, no wrap fits. The probe is one measurement and
+            // draws no fuel, so no diagram pays for it.
+            let probe = measure(seq, &o, MIN_WRAP_WIDTH, diags);
+            if never_fits(seq, &o, &probe) {
                 break;
             }
-            let m = measure(seq, &o, MIN_WRAP_WIDTH, diags);
-            if never_fits(seq, &o, &m) {
-                break;
-            }
-            narrowest = Some(m);
+            narrowest = Some(probe);
         }
-        // The narrowest wrap is already measured and paid for.
-        let next = max(wrap - WRAP_STEP_PX, MIN_WRAP_WIDTH);
-        if next > MIN_WRAP_WIDTH && fuel.burn_optional(bytes).is_err() {
+        // Each re-measurement is optional work, charged per byte.
+        if fuel.burn_optional(bytes).is_err() {
             break;
         }
         wrap = max(wrap - WRAP_STEP_PX, MIN_WRAP_WIDTH);

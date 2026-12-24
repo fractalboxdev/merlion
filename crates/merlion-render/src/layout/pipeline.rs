@@ -10,7 +10,6 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::Cell;
 
 use super::coords::{self, Pad, Rect};
 use super::fit;
@@ -1068,103 +1067,16 @@ fn centred(x: f64, y: f64, w: f64, h: f64, pad: f64) -> BoxF {
     )
 }
 
-/// [`place_label`] indexes its boxes above this many.
-const INDEX_MIN: usize = 64;
-/// Most grid cells per axis of a [`BoxIndex`].
-const INDEX_CELLS: usize = 32;
+/// Above this many boxes near an edge, [`place_label`] charges a spot for the box tests
+/// it makes rather than for a scan of them all.
+const COUNT_TESTS_ABOVE: usize = 64;
 
-/// Boxes on a uniform grid over `area`, for overlap queries. Coordinates outside the
-/// area fall in the edge cells, for boxes and queries alike, so no overlap is missed.
-struct BoxIndex<'a> {
-    boxes: &'a [BoxF],
-    origin: (f64, f64),
-    cell: (f64, f64),
-    n: (usize, usize),
-    /// Box numbers per cell; empty when the boxes are scanned instead.
-    cells: Vec<Vec<usize>>,
-}
-
-impl<'a> BoxIndex<'a> {
-    /// An index that scans until [`BoxIndex::build`] fills its grid.
-    fn new(boxes: &'a [BoxF], area: BoxF, cell: (f64, f64)) -> Self {
-        let (width, height) = (area.2 - area.0, area.3 - area.1);
-        // Saturating float-to-int conversion, then capped.
-        let along = |len: f64, c: f64| {
-            (crate::math::ceil(len / max(c, 1.0)) as usize).clamp(1, INDEX_CELLS)
-        };
-        let n = (along(width, cell.0), along(height, cell.1));
-        BoxIndex {
-            boxes,
-            origin: (area.0, area.1),
-            cell: (max(width / n.0 as f64, 1.0), max(height / n.1 as f64, 1.0)),
-            n,
-            cells: Vec::new(),
-        }
-    }
-
-    /// Fuel to build: the cells and one unit per box in each cell it touches.
-    fn cost(&self) -> u64 {
-        self.boxes
-            .iter()
-            .map(|&b| {
-                let (xs, ys) = self.span(b);
-                (xs.count() * ys.count()) as u64
-            })
-            .sum::<u64>()
-            + (self.n.0 * self.n.1) as u64
-    }
-
-    fn build(&mut self) {
-        self.cells = vec![Vec::new(); self.n.0 * self.n.1];
-        for (i, &b) in self.boxes.iter().enumerate() {
-            let (xs, ys) = self.span(b);
-            for y in ys {
-                for x in xs.clone() {
-                    self.cells[y * self.n.0 + x].push(i);
-                }
-            }
-        }
-    }
-
-    /// Cell columns and rows box `b` touches.
-    fn span(
-        &self,
-        b: BoxF,
-    ) -> (
-        core::ops::RangeInclusive<usize>,
-        core::ops::RangeInclusive<usize>,
-    ) {
-        let at = |v: f64, origin: f64, c: f64, n: usize| (((v - origin) / c) as usize).min(n - 1);
-        (
-            at(b.0, self.origin.0, self.cell.0, self.n.0)
-                ..=at(b.2, self.origin.0, self.cell.0, self.n.0),
-            at(b.1, self.origin.1, self.cell.1, self.n.1)
-                ..=at(b.3, self.origin.1, self.cell.1, self.n.1),
-        )
-    }
-
-    /// Whether any box overlaps `b`, adding the boxes tested to `tests`.
-    fn hits(&self, b: BoxF, tests: &Cell<u64>) -> bool {
-        let test = |o: BoxF| {
-            tests.set(tests.get() + 1);
-            boxes_overlap(o, b)
-        };
-        if self.cells.is_empty() {
-            return self.boxes.iter().any(|&o| test(o));
-        }
-        let (xs, ys) = self.span(b);
-        for y in ys {
-            for x in xs.clone() {
-                if self.cells[y * self.n.0 + x]
-                    .iter()
-                    .any(|&i| test(self.boxes[i]))
-                {
-                    return true;
-                }
-            }
-        }
-        false
-    }
+/// Whether any of `boxes` overlaps `b`, adding the boxes tested to `tests`.
+fn hits(boxes: &[BoxF], b: BoxF, tests: &mut u64) -> bool {
+    // Counted after the search, which keeps its loop free of the counter.
+    let hit = boxes.iter().position(|&o| boxes_overlap(o, b));
+    *tests += hit.map_or(boxes.len(), |i| i + 1) as u64;
+    hit.is_some()
 }
 
 /// Label position on `points` (screen frame): the midpoint of the longest segment,
@@ -1244,23 +1156,12 @@ fn place_label(
         .filter(|&b| boxes_overlap(b, area))
         .collect();
     let count = near.len() + near_avoid.len() + near_labels.len();
-    // Many boxes (parallel labelled edges) are looked up on a grid, and a spot is
-    // charged for the boxes it tests; a few are scanned, three times each.
-    let cell = (w + LABEL_CLEAR, h + LABEL_CLEAR);
-    let mut node_set = BoxIndex::new(&near, area, cell);
-    let mut avoid_set = BoxIndex::new(&near_avoid, area, cell);
-    let mut label_set = BoxIndex::new(&near_labels, area, cell);
-    // Building is charged per grid entry, before it happens.
-    let indexed = count > INDEX_MIN
-        && fuel
-            .burn_optional(node_set.cost() + avoid_set.cost() + label_set.cost())
-            .is_ok();
-    if indexed {
-        node_set.build();
-        avoid_set.build();
-        label_set.build();
-    }
-    let tests = Cell::new(0u64);
+    // A spot is listed at a scan of the boxes, three times each. Among many boxes
+    // (parallel labelled edges) most spots are refused after a few tests, so those
+    // are charged as made, never more than the list price.
+    let scan = 3 * count as u64 + 1;
+    let counted = count > COUNT_TESTS_ABOVE;
+    let mut tests;
     let step = max(2.0, total / MAX_LABEL_SAMPLES as f64);
     let mut node_free: Option<(f64, f64)> = None;
     let mut label_free: Option<(f64, f64)> = None;
@@ -1277,16 +1178,16 @@ fn place_label(
         if s < 0.0 || s > total {
             continue;
         }
-        let scan = 3 * count as u64 + 1;
-        if !indexed && fuel.burn_optional(scan).is_err() {
+        if !counted && fuel.burn_optional(scan).is_err() {
             break;
         }
-        tests.set(0);
+        tests = 0;
         let p = at(s);
         let b = centred(p.0, p.1, w, h, LABEL_CLEAR / 2.0);
         // A shared source or target can leave two connectors side by side for their
         // full length. Keep a nearby position beside the route when no position on
         // it can show the other connector. Node and label clearance still applies.
+        let mut beside_here = None;
         if beside.is_none() {
             let next = at(min(s + 0.5, total));
             let prev = at(max(s - 0.5, 0.0));
@@ -1298,22 +1199,23 @@ fn place_label(
                     (p.0 + sign * (w / 2.0 + LABEL_CLEAR), p.1)
                 };
                 let b = centred(q.0, q.1, w, h, LABEL_CLEAR / 2.0);
-                if !node_set.hits(b, &tests)
-                    && !avoid_set.hits(b, &tests)
-                    && !label_set.hits(b, &tests)
+                if !hits(&near, b, &mut tests)
+                    && !hits(&near_avoid, b, &mut tests)
+                    && !hits(&near_labels, b, &mut tests)
                 {
-                    beside = Some(q);
+                    beside_here = Some(q);
                     break;
                 }
             }
         }
-        let on_node = node_set.hits(b, &tests);
-        let clear_of_labels = !on_node && !label_set.hits(b, &tests);
-        let clear_of_avoid = !on_node && !avoid_set.hits(b, &tests);
-        // Indexed lookups are charged once the spot's tests are known.
-        if indexed && fuel.burn_optional(tests.get() + 1).is_err() {
+        let on_node = hits(&near, b, &mut tests);
+        let clear_of_labels = !on_node && !hits(&near_labels, b, &mut tests);
+        let clear_of_avoid = !on_node && !hits(&near_avoid, b, &mut tests);
+        // Counted tests are charged once the spot's are known.
+        if counted && fuel.burn_discounted(tests + 1, scan).is_err() {
             break;
         }
+        beside = beside.or(beside_here);
         if on_node {
             continue;
         }
@@ -2118,9 +2020,10 @@ fn plain(
     apply_extents(&mut lay, base, m, dir);
     let mut co = coordinates(base, m, &lay, dir, fuel)?;
     let zeros = vec![0usize; lay.g.layers.len()];
-    let before = fuel.used();
+    let (before, list_before) = (fuel.used(), fuel.list_used());
     let mut geom = finish(base, m, &lay, dir, &co, &zeros, fuel)?;
     let unit = fuel.used() - before;
+    let list_unit = fuel.list_used() - list_before;
     if let Some((extra, groups)) = colliding_gap_space(base, m, &lay.g, &co, &geom, dir, fuel) {
         if !groups.is_empty() && fuel.remaining() < unit {
             fuel.mark_short();
@@ -2140,7 +2043,8 @@ fn plain(
                 &next.y,
             );
             // The optional repair is bounded by the first routing pass's work.
-            let mut repair_fuel = Fuel::new(unit);
+            // The cap ignores the index's discount, so it cuts the same labels.
+            let mut repair_fuel = Fuel::at_list_price(list_unit);
             let repaired = finish(base, m, &lay, dir, &next, &zeros, &mut repair_fuel);
             fuel.burn_optional(repair_fuel.used())?;
             if let Ok(repaired) = repaired {
@@ -3014,28 +2918,22 @@ mod tests {
     }
 
     #[test]
-    fn box_index_answers_like_a_scan() {
-        let mut state = 9u64;
-        let mut next = move |m: u64| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-            ((state >> 33) % m) as f64
-        };
-        let area = (0.0, 0.0, 500.0, 300.0);
-        let boxes: Vec<BoxF> = (0..200)
-            .map(|_| {
-                let (x, y) = (next(600) - 50.0, next(400) - 50.0);
-                (x, y, x + next(60), y + next(200))
-            })
-            .collect();
-        let mut index = BoxIndex::new(&boxes, area, (40.0, 20.0));
-        index.build();
-        let tests = Cell::new(0);
-        for _ in 0..5_000 {
-            let (x, y) = (next(700) - 100.0, next(500) - 100.0);
-            let q = (x, y, x + next(40), y + next(20));
-            let scan = boxes.iter().any(|&b| boxes_overlap(b, q));
-            assert_eq!(index.hits(q, &tests), scan, "{:?}", q);
-        }
+    fn a_crowded_label_is_charged_its_tests_and_never_more_than_a_scan() {
+        let pts = [(0.0, 0.0), (0.0, 1_000.0)];
+        let scan = 3 * 100 + 1;
+        // The first spot is free: one test per box for each of the three questions
+        // that are asked, plus the spot.
+        let clear = vec![(12.0, -100.0, 40.0, 1_100.0); 100];
+        let mut fuel = Fuel::new(1_000_000);
+        place_label(&pts, 10.0, 10.0, &clear, &[], &[], &mut fuel).unwrap();
+        assert!(fuel.used() <= scan);
+        assert_eq!(fuel.list_used(), scan);
+        // Every spot covered: each is refused at the first box.
+        let covered = vec![(-20.0, -100.0, 20.0, 1_100.0); 100];
+        let mut fuel = Fuel::new(1_000_000);
+        place_label(&pts, 10.0, 10.0, &covered, &[], &[], &mut fuel).unwrap();
+        assert_eq!(fuel.list_used() % scan, 0);
+        assert!(fuel.used() * 10 < fuel.list_used(), "{}", fuel.used());
     }
 
     #[test]

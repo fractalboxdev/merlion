@@ -10,7 +10,7 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 
 Items 2–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md)). Still open from them:
 
-- Placing labels among many parallel edges costs the same wall-clock time as before; the grid index lowers only the fuel charged.
+- Label placement among hundreds of edges at one node or node pair still scans every nearby box; several hundred parallel labelled edges still exhaust the default fuel and overlap (now reported as `I036`). A uniform grid was slower on parallel edges.
 - Layer maps and architecture maps do not emit `I036`.
 - A 500-node DAG and a 500-node cyclic graph still reach the default fuel.
 

@@ -81,8 +81,8 @@ when no on-edge position clears them, a nearby position beside the connector tak
 priority over an overlapping position. Labelled layer gaps reserve two chip heights,
 marker space and the padding of crossed cluster boundaries. Placement is bounded by
 fuel; exhausted placement retains its best available position. An edge with more
-than 64 obstacles nearby looks them up on a grid and draws one unit per box
-tested ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
+than 64 obstacles nearby draws one unit per box test made, not for a scan of them
+all ([ADR-0031](adr/0031-fuel-for-scaling-paths.md)).
 
 After unwrapped routing, adjacent-layer label chips that still collide form a group with separate slots. Only affected gaps gain the additional space those chips require. Each layout candidate permits one such repair, with a fuel limit equal to its first routing pass; without that fuel, the original candidate stands.
 

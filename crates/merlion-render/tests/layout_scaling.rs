@@ -78,8 +78,9 @@ fn hopeless_sequence_fit_skips_the_wrap_search() {
     let free = draw(&s, 100_000.0, AMPLE);
     let narrow = draw(&s, 720.0, AMPLE);
     within(&narrow, CEILING_SEQUENCE);
-    // One extra measurement and no extra wrap step.
-    assert!(narrow.fuel_used <= 3 * free.fuel_used);
+    // The gap fit only: no wrap step, and the probe at the narrowest wrap draws nothing.
+    // Measuring once more would nearly double the fuel.
+    assert!(narrow.fuel_used < free.fuel_used * 6 / 5);
 }
 
 #[test]
@@ -91,6 +92,30 @@ fn parallel_labelled_edges_are_placed_within_the_default_fuel() {
     let r = draw(&s, 720.0, RenderOptions::default().fuel);
     within(&r, CEILING_PARALLEL);
     assert!(r.diagnostics.iter().all(|d| d.code != "I036"));
+    let chips = label_chips(r.svg.as_deref().unwrap_or_default());
+    assert_eq!(chips.len(), 64);
+    for (i, a) in chips.iter().enumerate() {
+        for b in &chips[i + 1..] {
+            let apart = a.0 >= b.2 || b.0 >= a.2 || a.1 >= b.3 || b.1 >= a.3;
+            assert!(apart, "{a:?} overlaps {b:?}");
+        }
+    }
+}
+
+/// The edge label rectangles of `svg`, as `(x0, y0, x1, y1)`.
+fn label_chips(svg: &str) -> Vec<(f64, f64, f64, f64)> {
+    svg.split("<rect class=\"merlion-edge-label-bg")
+        .skip(1)
+        .map(|tail| {
+            let tag = tail.split('>').next().unwrap_or_default();
+            let of = |name: &str| -> f64 {
+                let from = tag.split(&format!(" {name}=\"")).nth(1).unwrap_or_default();
+                from.split('"').next().unwrap_or_default().parse().unwrap()
+            };
+            let (x, y) = (of("x"), of("y"));
+            (x, y, x + of("width"), y + of("height"))
+        })
+        .collect()
 }
 
 #[test]
@@ -106,5 +131,5 @@ fn running_out_of_optional_fuel_is_reported_once() {
 
 const CEILING_DAG: u64 = 48_000_000;
 const CEILING_CYCLIC: u64 = 43_000_000;
-const CEILING_SEQUENCE: u64 = 470_000;
-const CEILING_PARALLEL: u64 = 3_000_000;
+const CEILING_SEQUENCE: u64 = 250_000;
+const CEILING_PARALLEL: u64 = 9_000_000;
