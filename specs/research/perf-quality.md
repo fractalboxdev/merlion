@@ -6,7 +6,7 @@ Snapshot of 2026-12-23 at `732b3ac` (v0.7.1). Each entry was reproduced by a sec
 
 | Priority | Opportunity | Evidence | Approach and catch |
 |---|---|---|---|
-| 1 | **A speed-optimised WASM for Node.** `merlion-rehype` and `merlion-astro` load the size-optimised browser module. | `opt-level = 3` renders the compat corpus 2.6–2.9× faster than `z`, with identical SVG. It is 1,025 KB gzip against 693 KB. | Ship a second module for Node only; the browser budget (720 KiB) rules out replacing the first. Costs packaging and a second determinism gate. The absolute saving is under 1.5 ms per typical diagram. |
+| 1 | **A speed-optimised WASM for Node. Measured, not worth it as proposed.** `merlion-rehype` and `merlion-astro` load the size-optimised browser module. | A second `opt-level = 3` module is 1.7–1.8× faster only once V8 has warmed up. A build rendering 1–10 diagrams takes 5–30 ms longer, 50–100 is about equal, and 811 saves 23–32%. It adds about 1 MB to each install. | Not shipped. `opt-level = "s"` did as well or better from about 10 diagrams and is smaller (835 KiB gzip); measure that first. |
 
 Items 2–6 are fixed ([ADR-0031](../adr/0031-fuel-for-scaling-paths.md)). Still open from them:
 
